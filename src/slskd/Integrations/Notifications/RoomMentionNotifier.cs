@@ -46,7 +46,7 @@ using slskd.Messaging;
 ///     Notifies a room message that mentions the operator by username.
 /// </summary>
 /// <remarks>
-///     A mention is the username as a word of its own, in any case: "hey Quim" is one, "quimby" is not. A busy room
+///     A mention is the username as a word of its own, in any case: "hey Alice" is one, "alicex" is not. A busy room
 ///     can mention someone often, so a room is notified at most once in <see cref="Quiet"/>.
 /// </remarks>
 public class RoomMentionNotifier
