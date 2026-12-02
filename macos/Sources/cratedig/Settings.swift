@@ -100,6 +100,16 @@ struct DesktopSettings: Codable {
     /// Whether first-run setup has been finished (or skipped where it can be).
     var setupComplete = false
 
+    /// Where finished downloads go, when the user chose somewhere other than `~/Downloads/cratedig`.
+    var downloadsFolder: String?
+
+    /// How many people can download from the user at once; the server's own default (10) when not set.
+    var uploadSlots: Int?
+
+    /// Speed limits in KiB/s; none when not set.
+    var uploadSpeedLimit: Int?
+    var downloadSpeedLimit: Int?
+
     var hasAccount: Bool { !(soulseekUsername ?? "").isEmpty && !(soulseekPassword ?? "").isEmpty }
 
     init(port: Int, webUsername: String, webPassword: String, jwtKey: String) {
@@ -121,6 +131,10 @@ struct DesktopSettings: Codable {
         shares = try c.decodeIfPresent([String].self, forKey: .shares) ?? []
         shareDownloads = try c.decodeIfPresent(Bool.self, forKey: .shareDownloads) ?? true
         setupComplete = try c.decodeIfPresent(Bool.self, forKey: .setupComplete) ?? false
+        downloadsFolder = try c.decodeIfPresent(String.self, forKey: .downloadsFolder)
+        uploadSlots = try c.decodeIfPresent(Int.self, forKey: .uploadSlots)
+        uploadSpeedLimit = try c.decodeIfPresent(Int.self, forKey: .uploadSpeedLimit)
+        downloadSpeedLimit = try c.decodeIfPresent(Int.self, forKey: .downloadSpeedLimit)
     }
 
     static func loadOrCreate(at file: URL) throws -> DesktopSettings {

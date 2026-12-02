@@ -66,10 +66,14 @@ final class ServerController {
 
     var baseURL: URL { URL(string: "http://127.0.0.1:\(settings.port)")! }
 
-    /// Where finished downloads go: `~/Downloads/cratedig`, or `SLSKD_DOWNLOADS_DIR` when the app is started with one.
+    /// Where finished downloads go: the folder the user chose in Settings, or `~/Downloads/cratedig`;
+    /// `SLSKD_DOWNLOADS_DIR` when the app is started with one, for testing.
     var downloads: URL {
-        ProcessInfo.processInfo.environment["SLSKD_DOWNLOADS_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
-            ?? paths.downloads
+        if let override = ProcessInfo.processInfo.environment["SLSKD_DOWNLOADS_DIR"] {
+            return URL(fileURLWithPath: override, isDirectory: true)
+        }
+
+        return settings.downloadsFolder.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? paths.downloads
     }
 
     /// Whether `error` is macOS refusing access, rather than anything else going wrong.
@@ -170,6 +174,19 @@ final class ServerController {
 
         if !shared.isEmpty {
             environment["SLSKD_SHARED_DIR"] = SharedFolders.serverValue(shared)
+        }
+
+        // how much the user gives and takes; the server's own defaults where they set nothing
+        if let slots = settings.uploadSlots {
+            environment["SLSKD_UPLOAD_SLOTS"] = String(slots)
+        }
+
+        if let limit = settings.uploadSpeedLimit {
+            environment["SLSKD_UPLOAD_SPEED_LIMIT"] = String(limit)
+        }
+
+        if let limit = settings.downloadSpeedLimit {
+            environment["SLSKD_DOWNLOAD_SPEED_LIMIT"] = String(limit)
         }
 
         environment["SLSKD_USERNAME"] = settings.webUsername
@@ -281,6 +298,62 @@ final class ServerController {
         }
 
         return .unreachable
+    }
+
+    // MARK: - Status
+
+    /// Where the server stands with Soulseek, as its application state says.
+    struct Status: Equatable {
+        var loggedIn: Bool
+        var connecting: Bool
+        var refusal: String?
+        var refusalReason: String?
+        var username: String?
+    }
+
+    private var token: String?
+
+    /// The server's state, or nil when it cannot be asked.
+    func status() async -> Status? {
+        guard let body = try? await authorized("api/v0/application", method: "GET"),
+              let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let server = json["server"] as? [String: Any] else { return nil }
+
+        let user = json["user"] as? [String: Any]
+        return Status(
+            loggedIn: server["isLoggedIn"] as? Bool == true,
+            connecting: server["isConnecting"] as? Bool == true || server["isLoggingIn"] as? Bool == true,
+            refusal: server["refusal"] as? String,
+            refusalReason: server["refusalReason"] as? String,
+            username: user?["username"] as? String)
+    }
+
+    /// Asks the server to sign in to Soulseek again with the account it has: after the account was signed in
+    /// elsewhere, the server waits for this rather than taking it back from the other app.
+    func reconnect() async {
+        _ = try? await authorized("api/v0/server", method: "PUT")
+    }
+
+    /// A request with the window's login, logging in again once if the server has forgotten it (it restarted).
+    private func authorized(_ path: String, method: String) async throws -> Data {
+        for attempt in 0..<2 {
+            if token == nil || attempt == 1 {
+                token = try await login()
+            }
+
+            var request = URLRequest(url: baseURL.appendingPathComponent(path))
+            request.httpMethod = method
+            request.setValue("Bearer \(token ?? "")", forHTTPHeaderField: "Authorization")
+
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+
+            if code == 401 { continue }
+            guard (200..<300).contains(code) else { throw URLError(.badServerResponse) }
+            return data
+        }
+
+        throw URLError(.userAuthenticationRequired)
     }
 
     // MARK: - Exiting

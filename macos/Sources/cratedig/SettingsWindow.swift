@@ -40,9 +40,18 @@ final class SettingsModel: ObservableObject {
     @Published var notice: String?
     @Published var username: String
     @Published var changingAccount: Bool
+    @Published var downloads: URL
+    @Published var downloadsNotice: String?
+
+    /// Speed and slots, as the form edits them: a limit is on or off, and a number while on.
+    @Published var uploadSlots: Int
+    @Published var limitUploads: Bool
+    @Published var uploadLimit: Int
+    @Published var limitDownloads: Bool
+    @Published var downloadLimit: Int
 
     let account: AccountSignIn
-    let downloads: URL
+    private let defaultDownloads: URL
     private let paths: Paths
     private var saved: DesktopSettings
     private let apply: (DesktopSettings) -> Void
@@ -56,7 +65,14 @@ final class SettingsModel: ObservableObject {
     ) {
         saved = settings
         self.paths = paths
-        downloads = server.downloads
+        // the setting, not where the server writes this moment: a testing override would read as a change
+        downloads = settings.downloadsFolder.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? paths.downloads
+        defaultDownloads = paths.downloads
+        uploadSlots = settings.uploadSlots ?? 10
+        limitUploads = settings.uploadSpeedLimit != nil
+        uploadLimit = settings.uploadSpeedLimit ?? 1000
+        limitDownloads = settings.downloadSpeedLimit != nil
+        downloadLimit = settings.downloadSpeedLimit ?? 5000
         self.apply = apply
         username = settings.soulseekUsername ?? ""
         changingAccount = !settings.hasAccount
@@ -84,8 +100,52 @@ final class SettingsModel: ObservableObject {
         }
     }
 
+    /// The settings as the form has them.
+    private var edited: DesktopSettings {
+        var settings = saved
+        settings.shares = folders.map(\.path)
+        settings.shareDownloads = shareDownloads
+        settings.downloadsFolder = downloads.standardizedFileURL == defaultDownloads.standardizedFileURL ? nil : downloads.path
+        settings.uploadSlots = uploadSlots == 10 ? nil : uploadSlots
+        settings.uploadSpeedLimit = limitUploads ? max(uploadLimit, 1) : nil
+        settings.downloadSpeedLimit = limitDownloads ? max(downloadLimit, 1) : nil
+        return settings
+    }
+
     var changed: Bool {
-        folders.map(\.path) != saved.shares || shareDownloads != saved.shareDownloads
+        let now = edited
+        return now.shares != saved.shares || now.shareDownloads != saved.shareDownloads
+            || now.downloadsFolder != saved.downloadsFolder || now.uploadSlots != saved.uploadSlots
+            || now.uploadSpeedLimit != saved.uploadSpeedLimit || now.downloadSpeedLimit != saved.downloadSpeedLimit
+    }
+
+    func chooseDownloads() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Use for Downloads"
+        panel.message = "Choose where finished downloads go."
+        panel.directoryURL = downloads.deletingLastPathComponent()
+
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+
+        switch SharedFolders.checkDownloads(folder, shares: folders, paths: paths) {
+        case let .refuse(reason), let .confirm(reason):
+            downloadsNotice = reason
+        case .ok:
+            downloadsNotice = nil
+            downloads = folder
+        }
+    }
+
+    func defaultDownloadsFolder() {
+        downloadsNotice = nil
+        downloads = defaultDownloads
+    }
+
+    var downloadsMoved: Bool {
+        downloads.standardizedFileURL != (saved.downloadsFolder.map { URL(fileURLWithPath: $0) } ?? defaultDownloads).standardizedFileURL
     }
 
     func addFolder() {
@@ -97,8 +157,7 @@ final class SettingsModel: ObservableObject {
     }
 
     func save() {
-        saved.shares = folders.map(\.path)
-        saved.shareDownloads = shareDownloads
+        saved = edited
         try? saved.save(to: paths.settingsFile)
         account.update(saved)
         apply(saved)
@@ -107,7 +166,14 @@ final class SettingsModel: ObservableObject {
     func revert() {
         folders = saved.shares.map { URL(fileURLWithPath: $0, isDirectory: true) }
         shareDownloads = saved.shareDownloads
+        downloads = saved.downloadsFolder.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? defaultDownloads
+        uploadSlots = saved.uploadSlots ?? 10
+        limitUploads = saved.uploadSpeedLimit != nil
+        uploadLimit = saved.uploadSpeedLimit ?? 1000
+        limitDownloads = saved.downloadSpeedLimit != nil
+        downloadLimit = saved.downloadSpeedLimit ?? 5000
         notice = nil
+        downloadsNotice = nil
     }
 
 }
@@ -177,12 +243,51 @@ struct SettingsView: View {
 
             Section("Downloads") {
                 LabeledContent("Finished downloads go to") {
-                    HStack {
-                        Text(model.downloads.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
-                            .foregroundStyle(.secondary)
-                        Button("Show in Finder") { NSWorkspace.shared.open(model.downloads) }
-                    }
+                    Text(model.downloads.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
+
+                HStack {
+                    Button("Change…") { model.chooseDownloads() }
+                    Button("Use Downloads \u{25B8} cratedig") { model.defaultDownloadsFolder() }
+                    Spacer()
+                    Button("Show in Finder") { NSWorkspace.shared.open(model.downloads) }
+                }
+
+                if let notice = model.downloadsNotice {
+                    Label(notice, systemImage: "hand.raised.fill")
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if model.downloadsMoved {
+                    Text("New downloads go to the new folder. Downloads already finished stay where they are.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section("Speed") {
+                Stepper(value: $model.uploadSlots, in: 1...30) {
+                    LabeledContent("People who can download from you at once", value: "\(model.uploadSlots)")
+                }
+
+                Toggle("Limit upload speed", isOn: $model.limitUploads)
+                if model.limitUploads {
+                    SpeedField(title: "Upload at most", kib: $model.uploadLimit)
+                }
+
+                Toggle("Limit download speed", isOn: $model.limitDownloads)
+                if model.limitDownloads {
+                    SpeedField(title: "Download at most", kib: $model.downloadLimit)
+                }
+
+                Text("Sharing generously keeps Soulseek working, and many people only let you download if you do. Limit uploads only if they slow your connection down.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .formStyle(.grouped)
@@ -206,6 +311,26 @@ struct SettingsView: View {
             .background(.bar)
         }
         .frame(minWidth: 560, minHeight: 520)
+    }
+}
+
+/// A speed limit in KiB/s, shown with what that is in the units people know.
+private struct SpeedField: View {
+    let title: String
+    @Binding var kib: Int
+
+    var body: some View {
+        LabeledContent(title) {
+            HStack(spacing: 6) {
+                TextField("", value: $kib, format: .number)
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 90)
+                Text("KB/s")
+                Text("(\(String(format: "%.1f", Double(kib) * 8 * 1.024 / 1000)) Mbit/s)")
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 }
 
@@ -247,6 +372,10 @@ final class SettingsWindow {
 
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+
+        if let path = Snapshot.path, let content = window.contentView {
+            Snapshot.write(content, to: path.replacingOccurrences(of: ".png", with: "-settings.png"), after: 2)
+        }
     }
 
     func close() {

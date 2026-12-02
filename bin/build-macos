@@ -72,6 +72,9 @@ for required in "$out/server/slskd" "$out/ffmpeg/ffmpeg" "$out/ffmpeg/ffprobe"; 
   fi
 done
 
+printf '\n%s\n' "checks"
+bin/check-macos
+
 printf '\n%s\n' "swift build"
 swift build -c release --arch arm64 --package-path macos
 shell=$(swift build -c release --arch arm64 --package-path macos --show-bin-path)/cratedig

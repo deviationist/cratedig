@@ -1,0 +1,110 @@
+// Checks for the parts of the Mac app that decide what is shared and what is read from elsewhere: the folder rules
+// (SharedFolders) and the Nicotine+ settings reader. Compiled with those sources and run by bin/check-macos, since the
+// Command Line Tools have no XCTest. Prints each failure, and exits non-zero if there is one.
+
+import Foundation
+
+var failures = 0
+
+func check(_ condition: Bool, _ what: String, file: String = #fileID, line: Int = #line) {
+    if !condition {
+        failures += 1
+        print("FAIL \(line): \(what)")
+    }
+}
+
+let home = FileManager.default.homeDirectoryForCurrentUser
+let paths = Paths(
+    home: home.appendingPathComponent("Library/Application Support/cratedig"),
+    downloads: home.appendingPathComponent("Downloads/cratedig"),
+    server: URL(fileURLWithPath: "/Applications/cratedig.app/Contents/Resources/server/slskd"),
+    ffmpeg: URL(fileURLWithPath: "/x/ffmpeg"),
+    ffprobe: URL(fileURLWithPath: "/x/ffprobe"))
+
+func folder(_ path: String) -> URL { URL(fileURLWithPath: path, isDirectory: true) }
+func inHome(_ path: String) -> URL { home.appendingPathComponent(path, isDirectory: true) }
+
+func verdict(_ url: URL, chosen: [URL] = []) -> SharedFolders.Verdict {
+    SharedFolders.check(url, against: chosen, paths: paths, downloads: paths.downloads)
+}
+
+func refused(_ v: SharedFolders.Verdict) -> Bool { if case .refuse = v { return true } else { return false } }
+func confirms(_ v: SharedFolders.Verdict) -> Bool { if case .confirm = v { return true } else { return false } }
+
+// MARK: - what may be shared
+
+check(verdict(inHome("Music")) == .ok, "~/Music is shared without a question")
+check(verdict(inHome("Music/Collection/Techno")) == .ok, "a folder inside Music is shared without a question")
+check(verdict(folder("/Volumes/MusicDrive/Albums")) == .ok, "a folder on another drive is shared without a question")
+
+for path in ["/", "/Users", "/Volumes", "/System", "/Library/Audio", "/Applications", "/private/var", "/private/tmp", "/usr/local", "/etc", "/tmp", "/dev"] {
+    check(refused(verdict(folder(path))), "\(path) is refused")
+}
+
+check(refused(verdict(home)), "the home folder is refused")
+check(refused(verdict(inHome("Library"))), "Library is refused")
+check(refused(verdict(inHome("Library/Preferences"))), "inside Library is refused")
+check(refused(verdict(inHome(".ssh"))), "a hidden folder is refused")
+check(refused(verdict(inHome("Music/.secret"))), "a hidden folder inside Music is refused")
+check(refused(verdict(paths.home)), "cratedig's own folder is refused")
+check(refused(verdict(paths.incomplete)), "the incomplete folder is refused")
+check(refused(verdict(paths.downloads)), "the downloads folder is refused (it has its own switch)")
+check(refused(verdict(inHome("Downloads"))), "a folder holding the downloads folder is refused")
+
+check(refused(verdict(inHome("Music"), chosen: [inHome("Music")])), "a folder already shared is refused")
+check(refused(verdict(inHome("Music/Techno"), chosen: [inHome("Music")])), "a folder inside one shared is refused")
+check(refused(verdict(inHome("Music"), chosen: [inHome("Music/Techno")])), "a folder around one shared is refused")
+
+for path in ["Documents", "Desktop", "Pictures", "Movies", "Library/Mobile Documents/com~apple~CloudDocs"] {
+    check(confirms(verdict(inHome(path))), "~/\(path) is shared only once confirmed")
+}
+
+check(confirms(verdict(folder("/Volumes/MusicDrive"))), "a whole drive is shared only once confirmed")
+check(verdict(inHome("Library/Mobile Documents/com~apple~CloudDocs/Music")) == .ok, "a music folder in iCloud Drive is shared")
+
+// MARK: - where downloads may go
+
+func downloadsVerdict(_ url: URL, shares: [URL] = []) -> SharedFolders.Verdict {
+    SharedFolders.checkDownloads(url, shares: shares, paths: paths)
+}
+
+check(downloadsVerdict(inHome("Downloads/cratedig")) == .ok, "Downloads/cratedig takes downloads")
+check(downloadsVerdict(inHome("Music/New")) == .ok, "a folder in Music takes downloads")
+check(refused(downloadsVerdict(home)), "the home folder does not take downloads")
+check(refused(downloadsVerdict(folder("/Applications"))), "Applications does not take downloads")
+check(refused(downloadsVerdict(inHome(".downloads"))), "a hidden folder does not take downloads")
+check(refused(downloadsVerdict(paths.home)), "cratedig's own folder does not take downloads")
+check(refused(downloadsVerdict(inHome("Music/New"), shares: [inHome("Music")])), "a shared folder does not take downloads")
+
+// MARK: - the shares as the server reads them
+
+check(
+    SharedFolders.serverValue([inHome("Music"), folder("/Volumes/Drive/Music"), folder("/Volumes/Other/music")])
+        == "[Music]\(inHome("Music").path);[Music (2)]/Volumes/Drive/Music;[music (3)]/Volumes/Other/music",
+    "shares with the same name get numbered aliases, case-insensitively")
+check(SharedFolders.serverValue([folder("/x/[weird] name")]) == "[(weird) name]/x/[weird] name", "brackets cannot close an alias early")
+
+// MARK: - Nicotine+
+
+let config = """
+[server]
+server = ('server.slsknet.org', 2242)
+login = some user
+passw = p@ss=word
+autoreply =
+
+[transfers]
+downloaddir = /Users/me/Downloads/Nicotine
+shared = [('Music', '/Users/me/Music'), ('Rips', "/Volumes/Drive/It's mine"), ('Odd', '/Users/me/it\\'s escaped')]
+buddyshared = []
+"""
+
+let nicotine = NicotineSettings.parse(config)
+check(nicotine.username == "some user", "the Nicotine+ username is read")
+check(nicotine.password == "p@ss=word", "the Nicotine+ password is read, = and all")
+check(nicotine.shares.map(\.path) == ["/Users/me/Music", "/Volumes/Drive/It's mine", "/Users/me/it's escaped"], "Nicotine+'s shared folders are read: \(nicotine.shares.map(\.path))")
+check(NicotineSettings.parse("[server]\nlogin = None\n").username == nil, "an unset Nicotine+ account is no account")
+check(NicotineSettings.sharedFolders("['/Users/me/Old']").map(\.path) == ["/Users/me/Old"], "old Nicotine+ shares, bare paths, are read")
+
+print(failures == 0 ? "all checks passed" : "\(failures) check(s) failed")
+exit(failures == 0 ? 0 : 1)

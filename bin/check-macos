@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Runs macos/Checks: the folder rules and the Nicotine+ reader, compiled with the app's own sources.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$root/dist/macos/.build/checks
+mkdir -p "$work"
+
+swiftc -O -o "$work/checks" \
+  "$root/macos/Checks/main.swift" \
+  "$root/macos/Sources/cratedig/Settings.swift" \
+  "$root/macos/Sources/cratedig/SharedFolders.swift" \
+  "$root/macos/Sources/cratedig/NicotineImport.swift"
+
+"$work/checks"

@@ -29,7 +29,41 @@
 //   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 
 import AppKit
+import SwiftUI
 import WebKit
+
+/// A line across the top of the page: something the user should know, and what to do about it.
+struct Banner: Equatable {
+    var symbol: String
+    var message: String
+    var action: String
+
+    /// Compared by what it says; the handler is the same for the same banner.
+    static func == (lhs: Banner, rhs: Banner) -> Bool {
+        lhs.symbol == rhs.symbol && lhs.message == rhs.message && lhs.action == rhs.action
+    }
+}
+
+private struct BannerView: View {
+    let banner: Banner
+    let act: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: banner.symbol)
+                .foregroundStyle(.orange)
+            Text(banner.message)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 12)
+            Button(banner.action, action: act)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.bar)
+        .overlay(alignment: .bottom) { Divider() }
+    }
+}
 
 /// The window: the server's own web UI, logged in, in Safari's engine.
 ///
@@ -38,6 +72,11 @@ import WebKit
 final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
     private let window: NSWindow
     private var webView: WKWebView?
+    private let page = NSView()
+    private var banner: Banner?
+    private var bannerAction: (() -> Void)?
+    private var bannerHost: NSView?
+    private var webViewTop: NSLayoutConstraint?
     private var base: URL?
     private let status = NSTextField(labelWithString: "")
     private let spinner = NSProgressIndicator()
@@ -111,21 +150,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
         // for testing, as for the page: a picture of what is on screen
         if let snapshotPath {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak view] in
-                guard let view, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
-
-                // the window draws the background, not the view: put it in, in the window's own appearance
-                NSGraphicsContext.saveGraphicsState()
-                NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
-                view.effectiveAppearance.performAsCurrentDrawingAppearance {
-                    NSColor.windowBackgroundColor.setFill()
-                    view.bounds.fill()
-                }
-                NSGraphicsContext.restoreGraphicsState()
-
-                view.cacheDisplay(in: view.bounds, to: bitmap)
-                try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: snapshotPath))
-            }
+            Snapshot.write(view, to: snapshotPath, after: 2)
         }
     }
 
@@ -149,11 +174,61 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
+        webView.translatesAutoresizingMaskIntoConstraints = false
 
-        window.contentView = webView
+        page.subviews.forEach { $0.removeFromSuperview() }
+        page.addSubview(webView)
+        NSLayoutConstraint.activate([
+            webView.leadingAnchor.constraint(equalTo: page.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: page.trailingAnchor),
+            webView.bottomAnchor.constraint(equalTo: page.bottomAnchor),
+        ])
+
+        window.contentView = page
         self.webView = webView
+        bannerHost = nil
+        layOutBanner()
 
         webView.load(URLRequest(url: base))
+    }
+
+    /// Shows `banner` above the page, or takes it away when nil. Kept across page loads until changed.
+    func setBanner(_ banner: Banner?, action: (() -> Void)? = nil) {
+        guard banner != self.banner || (banner != nil && bannerHost == nil) else { return }
+
+        self.banner = banner
+        bannerAction = action
+        layOutBanner()
+
+        // for testing: the window as the banner changes it
+        if let path = Snapshot.path {
+            Snapshot.write(page, to: path.replacingOccurrences(of: ".png", with: "-banner.png"), after: 1)
+        }
+    }
+
+    private func layOutBanner() {
+        guard let webView, webView.superview === page else { return }
+
+        webViewTop?.isActive = false
+        bannerHost?.removeFromSuperview()
+        bannerHost = nil
+
+        if let banner {
+            let host = NSHostingView(rootView: BannerView(banner: banner) { [weak self] in self?.bannerAction?() })
+            host.translatesAutoresizingMaskIntoConstraints = false
+            page.addSubview(host)
+            NSLayoutConstraint.activate([
+                host.topAnchor.constraint(equalTo: page.topAnchor),
+                host.leadingAnchor.constraint(equalTo: page.leadingAnchor),
+                host.trailingAnchor.constraint(equalTo: page.trailingAnchor),
+            ])
+            webViewTop = webView.topAnchor.constraint(equalTo: host.bottomAnchor)
+            bannerHost = host
+        } else {
+            webViewTop = webView.topAnchor.constraint(equalTo: page.topAnchor)
+        }
+
+        webViewTop?.isActive = true
     }
 
     private func tearDownWebView() {
@@ -200,12 +275,18 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
             return
         }
 
-        if isOwn(url) || url.scheme == "about" || url.scheme == "blob" || url.scheme == "data" {
+        // the UI, and an empty frame; nothing else runs in this window. A page that is not the UI never shares a
+        // window with the UI's login: other sites open in the browser, and anything that is not a web address at all
+        // (data:, blob:, file:) is not opened
+        if isOwn(url) || url.absoluteString == "about:blank" || url.absoluteString == "about:srcdoc" {
             decisionHandler(.allow)
             return
         }
 
-        NSWorkspace.shared.open(url)
+        if url.scheme == "https" || url.scheme == "http" || url.scheme == "mailto" {
+            NSWorkspace.shared.open(url)
+        }
+
         decisionHandler(.cancel)
     }
 
@@ -219,7 +300,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         if let url = navigationAction.request.url {
             if isOwn(url) {
                 webView.load(URLRequest(url: url))
-            } else {
+            } else if url.scheme == "https" || url.scheme == "http" || url.scheme == "mailto" {
                 NSWorkspace.shared.open(url)
             }
         }
@@ -239,6 +320,9 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
                 try? png.write(to: URL(fileURLWithPath: snapshotPath))
             }
         }
+
+        // the window as well: the page is drawn by another process and comes out blank here, but the banner does not
+        Snapshot.write(page, to: snapshotPath.replacingOccurrences(of: ".png", with: "-window.png"), after: 6)
     }
 
     /// The page's process ended (it ran out of memory, or crashed): load it again rather than show a blank window.
@@ -295,6 +379,30 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         let data = try? JSONSerialization.data(withJSONObject: [value])
         let array = data.flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
         return String(array.dropFirst().dropLast())
+    }
+}
+
+/// Pictures of what is on screen, for testing: `CRATEDIG_SNAPSHOT` names the file. Not used otherwise.
+enum Snapshot {
+    static let path = ProcessInfo.processInfo.environment["CRATEDIG_SNAPSHOT"]
+
+    /// `view` as drawn, over its window's background, to `file`, after `delay` seconds.
+    static func write(_ view: NSView, to file: String, after delay: TimeInterval) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak view] in
+            guard let view, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+
+            // the window draws the background, not the view: put it in, in the window's own appearance
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+            view.effectiveAppearance.performAsCurrentDrawingAppearance {
+                NSColor.windowBackgroundColor.setFill()
+                view.bounds.fill()
+            }
+            NSGraphicsContext.restoreGraphicsState()
+
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file))
+        }
     }
 }
 

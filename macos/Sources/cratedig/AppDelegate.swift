@@ -45,9 +45,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// keeps showing the setup through that rather than the usual "Starting".
     private var setup: SetupModel?
 
+    /// Watches where the server stands with Soulseek, for the banner and the menu bar.
+    private var watching: Task<Void, Never>?
+    private var lastStatus: ServerController.Status?
+    private let statusLine = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
+
     /// Whether the setup is still to be shown this launch: once, when the server first answers, if it has not been
     /// finished. Not again after it is left with Not Now or for Settings, however often the server restarts.
     private var setupPending = false
+    private var shownSettingsForTesting = false
     private let window = MainWindow()
     private let settingsWindow = SettingsWindow()
     private var statusItem: NSStatusItem?
@@ -78,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         server = ServerController(paths: paths, settings: settings)
         server.onStateChange = { [weak self] state in self?.serverChanged(state) }
         server.start()
+        watch()
     }
 
     // MARK: - Server
@@ -94,6 +101,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 showSetup()
             } else if setup == nil && window.isVisible {
                 openPage()
+            }
+
+            // for testing: Settings at launch, to see it (CRATEDIG_SHOW_SETTINGS)
+            if ProcessInfo.processInfo.environment["CRATEDIG_SHOW_SETTINGS"] == "1", !shownSettingsForTesting {
+                shownSettingsForTesting = true
+                showSettings(nil)
             }
         case let .failed(message, folderAccess):
             window.showStatus(message, busy: false)
@@ -151,6 +164,72 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// hears that it has on the main queue: called from inside a block on that queue, it would wait forever.
     static func quit() {
         RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } }
+    }
+
+    // MARK: - Status
+
+    /// Every few seconds, while the server runs and the setup is not on screen: one request to the server on this Mac.
+    private func watch() {
+        watching?.cancel()
+        watching = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                if let self, case .running = self.server.state, self.setup == nil, let status = await self.server.status() {
+                    self.statusChanged(status)
+                }
+
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
+    }
+
+    private func statusChanged(_ status: ServerController.Status) {
+        defer { lastStatus = status }
+
+        let name = status.username ?? settings.soulseekUsername ?? ""
+        let trouble: Bool
+
+        if !settings.hasAccount {
+            statusLine.title = "Not signed in to Soulseek"
+            window.setBanner(
+                Banner(symbol: "person.crop.circle.badge.questionmark", message: "You are not signed in to Soulseek, so you cannot search or download.", action: "Sign In…"),
+                action: { [weak self] in self?.showSettings(nil) })
+            trouble = true
+        } else if status.refusal == "kicked" {
+            statusLine.title = "Signed out: \(name) signed in elsewhere"
+            window.setBanner(
+                Banner(symbol: "person.2.slash", message: "Soulseek signed you out because \(name) signed in somewhere else, perhaps in Nicotine+ or SoulseekQt. Quit it, then sign in again here.", action: "Sign In Again"),
+                action: { [weak self] in Task { await self?.server.reconnect() } })
+            trouble = true
+        } else if status.refusal == "login" {
+            statusLine.title = "Signed out: Soulseek refused \(name)"
+            window.setBanner(
+                Banner(symbol: "key.slash", message: "Soulseek no longer accepts the password for \(name). Sign in again in Settings.", action: "Open Settings"),
+                action: { [weak self] in self?.showSettings(nil) })
+            trouble = true
+        } else if status.loggedIn {
+            statusLine.title = "Signed in as \(name)"
+            window.setBanner(nil)
+            trouble = false
+        } else {
+            statusLine.title = "Connecting to Soulseek…"
+            window.setBanner(nil)
+            trouble = false
+        }
+
+        statusItem?.button?.image = statusImage(trouble: trouble)
+
+        // a refusal that happens while nobody is looking: the Dock icon asks for a look, once
+        if trouble, status.refusal != nil, status.refusal != lastStatus?.refusal, !window.isVisible || !NSApp.isActive {
+            NSApp.requestUserAttention(.informationalRequest)
+        }
+    }
+
+    private func statusImage(trouble: Bool) -> NSImage? {
+        let image = NSImage(
+            systemSymbolName: trouble ? "exclamationmark.circle" : "opticaldisc",
+            accessibilityDescription: trouble ? "cratedig: not signed in" : "cratedig")
+        image?.isTemplate = true
+        return image
     }
 
     // MARK: - Setup
@@ -262,11 +341,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func makeStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        let image = NSImage(systemSymbolName: "opticaldisc", accessibilityDescription: "cratedig")
-        image?.isTemplate = true
-        item.button?.image = image
+        item.button?.image = statusImage(trouble: false)
 
         let menu = NSMenu()
+        statusLine.isEnabled = false
+        menu.addItem(statusLine)
+        menu.addItem(.separator())
         menu.addItem(withTitle: "Open cratedig", action: #selector(showMainWindow(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Settings…", action: #selector(showSettings(_:)), keyEquivalent: "")
         menu.addItem(.separator())

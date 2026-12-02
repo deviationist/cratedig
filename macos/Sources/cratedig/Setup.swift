@@ -48,6 +48,9 @@ final class SetupModel: ObservableObject {
 
     let account: AccountSignIn
 
+    /// Nicotine+'s account and shared folders, when it is set up on this Mac.
+    let nicotine = NicotineSettings.find()
+
     private let server: ServerController
     private let paths: Paths
     private var settings: DesktopSettings
@@ -89,6 +92,39 @@ final class SetupModel: ObservableObject {
     func choose(_ intent: AccountSignIn.Intent) {
         account.intent = intent
         step = .account
+    }
+
+    /// The account Nicotine+ signs in with, filled in: Sign In is still the user's to press, once Nicotine+ is quit.
+    func useNicotineAccount() {
+        account.intent = .signIn
+        account.username = nicotine?.username ?? ""
+        account.password = nicotine?.password ?? ""
+        step = .account
+    }
+
+    /// Nicotine+'s shared folders, each through the same checks as one chosen by hand.
+    func shareNicotineFolders() {
+        var refused: [String] = []
+
+        for folder in nicotine?.shares ?? [] {
+            switch SharedFolders.check(folder, against: folders, paths: paths, downloads: server.downloads) {
+            case .ok:
+                folders.append(folder)
+            case let .confirm(reason):
+                let alert = NSAlert()
+                alert.messageText = "Share \u{201C}\(folder.lastPathComponent)\u{201D}?"
+                alert.informativeText = reason
+                alert.addButton(withTitle: "Share It")
+                alert.addButton(withTitle: "Skip It")
+                if alert.runModal() == .alertFirstButtonReturn {
+                    folders.append(folder)
+                }
+            case let .refuse(reason):
+                refused.append("\u{201C}\(folder.lastPathComponent)\u{201D}: \(reason)")
+            }
+        }
+
+        notice = refused.isEmpty ? nil : "Not shared from Nicotine+: " + refused.joined(separator: " ")
     }
 
     func back() {
@@ -198,6 +234,14 @@ private struct ChooseStep: View {
             .fixedSize(horizontal: false, vertical: true)
 
         VStack(spacing: 12) {
+            if let name = model.nicotine?.username {
+                Choice(
+                    symbol: "arrow.right.circle",
+                    title: "Use my Nicotine+ account",
+                    detail: "Nicotine+ on this Mac signs in as \u{201C}\(name)\u{201D}. cratedig can use the same account, and offer to share the same folders."
+                ) { model.useNicotineAccount() }
+            }
+
             Choice(
                 symbol: "person.crop.circle.badge.checkmark",
                 title: "I have a Soulseek account",
@@ -330,10 +374,17 @@ private struct SharingStep: View {
                 }
             }
 
-            Button {
-                model.addFolder()
-            } label: {
-                Label(model.folders.isEmpty ? "Choose Your Music Folder…" : "Add Another Folder…", systemImage: "plus")
+            HStack {
+                Button {
+                    model.addFolder()
+                } label: {
+                    Label(model.folders.isEmpty ? "Choose Your Music Folder…" : "Add Another Folder…", systemImage: "plus")
+                }
+
+                if let shares = model.nicotine?.shares, !shares.isEmpty, !shares.allSatisfy({ model.folders.contains($0) }) {
+                    Button("Share What Nicotine+ Shares") { model.shareNicotineFolders() }
+                        .help(shares.map(\.path).joined(separator: "\n"))
+                }
             }
 
             if let notice = model.notice {

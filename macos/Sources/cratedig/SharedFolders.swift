@@ -53,7 +53,7 @@ enum SharedFolders {
             return .refuse("That is the whole computer, not a music folder.")
         }
 
-        for system in ["/System", "/Library", "/Applications", "/private", "/usr", "/bin", "/sbin", "/etc", "/var", "/opt", "/cores"]
+        for system in ["/System", "/Library", "/Applications", "/private", "/usr", "/bin", "/sbin", "/etc", "/var", "/tmp", "/opt", "/cores", "/dev", "/Network"]
             where path == system || path.hasPrefix(system + "/") {
             return .refuse("That is a part of macOS, not a music folder.")
         }
@@ -93,6 +93,43 @@ enum SharedFolders {
         let broad = [home + "/Documents", home + "/Desktop", home + "/Downloads", home + "/Pictures", home + "/Movies", iCloud]
         if broad.contains(path) || (parts.count == 2 && parts[0] == "Volumes") {
             return .confirm("\u{201C}\(folder.lastPathComponent)\u{201D} probably holds more than music. Only music files, and the cover pictures beside them, will be shared, and nothing else in it is seen. A folder just for music is still the safer choice.")
+        }
+
+        return .ok
+    }
+
+    /// Whether `folder` may take finished downloads: somewhere the user can find them, that is not macOS's, an app's
+    /// or a hidden folder, and that does not overlap a shared folder (the downloads are shared on their own, when they
+    /// are, and the server refuses shares that overlap).
+    static func checkDownloads(_ folder: URL, shares: [URL], paths: Paths) -> Verdict {
+        let path = resolved(folder)
+        let home = resolved(FileManager.default.homeDirectoryForCurrentUser)
+
+        if path == "/" || path == "/Users" || path == "/Volumes" || path == home {
+            return .refuse("Choose a folder of its own for downloads, such as one inside Downloads or Music.")
+        }
+
+        for system in ["/System", "/Library", "/Applications", "/private", "/usr", "/bin", "/sbin", "/etc", "/var", "/tmp", "/opt", "/cores", "/dev", "/Network"]
+            where path == system || path.hasPrefix(system + "/") {
+            return .refuse("That is a part of macOS.")
+        }
+
+        if path.split(separator: "/").contains(where: { $0.hasPrefix(".") }) {
+            return .refuse("That folder is hidden, so you would not find your downloads in Finder.")
+        }
+
+        let library = home + "/Library"
+        let iCloud = library + "/Mobile Documents/com~apple~CloudDocs"
+        if path == library || (isWithin(path, library) && !isWithin(path, iCloud)) {
+            return .refuse("That is inside Library, where apps keep their data.")
+        }
+
+        for own in [paths.home, paths.incomplete] where isWithin(path, resolved(own)) || isWithin(resolved(own), path) {
+            return .refuse("That folder holds cratedig's own files.")
+        }
+
+        for share in shares.map(resolved) where isWithin(path, share) || isWithin(share, path) {
+            return .refuse("That folder is inside a shared folder, or holds one. Choose one apart from what you share.")
         }
 
         return .ok
