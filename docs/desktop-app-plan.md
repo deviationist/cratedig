@@ -5,8 +5,10 @@ Mac server folder are built (`bin/build-ffmpeg-macos`, `bin/publish-macos`).
 Phases 1 and 2 are built and tested. Phase 3's app runs: `bin/build-macos`
 makes `dist/macos/cratedig.app`, which starts its server, shows the UI logged in,
 survives the server or itself being killed, and quits cleanly. Its remaining
-items are listed under Phase 3. Phase 4's setup (sign in, share music) and
-Settings are built, with sharing made safe; what is left is listed under Phase 4.
+items are listed under Phase 3. Phase 4 is built: the setup (have an account,
+create one, or use Nicotine+'s; share music safely), Settings (account, shares,
+downloads folder, speed), and a banner when the app is not signed in. Phase 5
+(port mapping) is next.
 
 ## Goal
 
@@ -377,16 +379,51 @@ log, a hidden folder, links out): the default shares the photo, the PDF, the
 playlist and the log; the desktop shares the album's audio and its cover, and
 nothing else, not even the other folders' names.
 
+### Also built
+
+- **Why it is not connected, while it runs.** Every five seconds (one request to
+  the server on the same Mac) the app reads where the server stands with
+  Soulseek. A banner above the page says what is wrong and offers the fix:
+  not signed in (Sign In, which opens Settings), the account signed in elsewhere
+  (Sign In Again, once the other app is quit: the server waits for this rather
+  than taking the account back), or the password refused (Open Settings). The
+  menu bar's first line says the same, and its icon changes. A refusal while
+  the window is closed or the app is in the background bounces the Dock icon
+  once, with no notification permission needed. Checked: the not-signed-in and
+  refused-password banners.
+- **Downloads folder** in Settings: change it (Finder's picker, able to make a
+  new folder), or go back to `Downloads/cratedig`. Checked like a share
+  (`SharedFolders.checkDownloads`): not macOS's, an app's, a hidden folder or the
+  home folder, and apart from the shared folders, since the server refuses
+  shares that overlap. Finished downloads stay where they are.
+- **Speed** in Settings: how many people can download at once (the server's 10
+  by default), and upload and download limits in KB/s, with what that is in
+  Mbit/s. Applying restarts the server for a moment.
+- **Nicotine+:** when it is set up on this Mac (`~/.config/nicotine/config`, or
+  `XDG_CONFIG_HOME`, or the old `~/.nicotine`), the welcome screen offers its
+  account first. Using it fills in the sign-in form, and Sign In stays the
+  user's, once Nicotine+ is quit. The sharing screen offers its shared folders,
+  each through the same checks. Read, never written.
+- **The window opens only the UI:** other sites go to the browser, and
+  `data:`, `blob:` and `file:` addresses are not opened at all, so nothing but
+  the UI ever runs beside its login. The page has no way to call the app.
+- **`bin/check-macos`** (run by `bin/build-macos`): the folder rules, the
+  downloads rules, the share aliases and the Nicotine+ reader, compiled with the
+  app's sources, since the Command Line Tools have no XCTest. It found `/tmp`
+  missing from the system folders: Foundation reports `/private/tmp` as `/tmp`.
+
 ### Still to do
 
-- **Show the refusal in the UI** while the app runs: today the setup and Settings
-  say why a sign-in failed, but a later refusal (the account signed in from
-  Nicotine+) shows only as Disconnected. A menu bar line, and a notification.
-- **Change the downloads folder** in Settings (it only shows where they go).
-- **Import from Nicotine+**, if it is installed: optional.
-- **More of Settings:** speed limits and upload slots, then notifications.
+- **Notifications** (Phase 3), for a refusal or a finished download while the
+  window is closed: the Dock bounce stands in for now.
+- **More of Settings** if friends ask: the user's description and picture as
+  others see them, the listening port.
 
 ## Phase 5: Connectivity
+
+The app is for friends, not for the person who built it: they run cratedig on a
+server. Friends cannot be asked to set up port forwarding on their routers, so
+this is what makes the app as reachable as Nicotine+ is for them.
 
 - **NAT-PMP/UPnP port mapping in the server**, for both profiles. slskd has none
   today, and Nicotine+ does it automatically. Without it, friends get fewer
@@ -513,7 +550,7 @@ failing quietly. *To find:* collect exception events with stacks.
 | 4 | First run and settings | M | Mac (settings page in the web UI) |
 | 5 | Port mapping | M | both profiles |
 | 6 | Distribution and updates | M | Mac |
-| 7 | Daily use: on this Mac for a week next to Nicotine+, then one friend | — | the decision to hand it out |
+| 7 | Daily use, by a friend (the app is for friends; its builder runs cratedig on a server) | — | the decision to hand it out to more |
 
 Branches: everything goes on `feature/desktop-app` until Phase 7 says it holds.
 Pieces that stand on their own (the naming fixes, port mapping) are split into
