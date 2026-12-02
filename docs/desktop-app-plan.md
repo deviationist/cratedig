@@ -1,8 +1,9 @@
 # Plan: cratedig as a Mac app
 
 Status, on `feature/desktop-app`: Phase 0 is measured. The bundled ffmpeg and the
-Mac server folder are built (`bin/build-ffmpeg-macos`, `bin/publish-macos`). The
-desktop preset, the gate and the app itself are not started yet.
+Mac server folder are built (`bin/build-ffmpeg-macos`, `bin/publish-macos`).
+Phase 1's profile, preset, locks and `player.originals` are built and tested.
+The app itself is not started yet.
 
 ## Goal
 
@@ -84,42 +85,65 @@ At launch the shell:
 
 ## Phase 1: the profile and the gate
 
-### Mechanism
+### Mechanism (built)
 
-- **`profile` startup option:** `--profile` / `SLSKD_PROFILE`. It needs a
-  restart to change, and it cannot be set from the UI or the YAML file. The
-  application state includes the profile and the list of features that are
-  available.
-- **One list of features** saying which profile each one exists in. In
-  `desktop`, the options step forces those features off and logs that once. It
-  never fails startup, because a friend cannot repair a config file.
-- **Controllers carry `[Profile(...)]`.** In a profile that doesn't have them,
-  their endpoints answer 404 and their background services don't start.
-- **`ProfileGateTests`**, in the style of `EndpointRoleTests`: every controller
-  must be classified. A new controller fails the test until someone decides
-  which profile it belongs to, so no new feature can quietly assume an
-  always-on server.
-- **The UI** asks the server what is available through one `can(feature)`
-  helper, instead of reading options here and there.
+- **`--profile` / `SLSKD_PROFILE`** is read by `Program` before any
+  configuration, so it never comes from the YAML file. An unknown name stops
+  startup with a message. The options API reports it as `profile`, for the UI.
+- **`Profiles`** (`src/slskd/Core/Profiles.cs`) holds it all in one place:
+  - the **preset**, an in-memory source added directly after the defaults,
+    beneath everything the user configures;
+  - the **locks**, an in-memory source added after the run-time overlay, above
+    everything;
+  - **`ServerOnlyControllers`**, left out of MVC by an application feature
+    provider, so their routes are never mapped and answer 404.
+- **No feature's own code changes.** Share links and relay already refuse when
+  their option is off; the locks set those options.
+- **`ProfilesTests`**: every controller has been decided on (a new one fails
+  until it is); `server` adds no configuration at all; every desktop key names a
+  real option (a typo would otherwise change nothing, silently); the preset
+  yields to the user's configuration; the locks hold against it, environment and
+  command line included; the controller filter; and `player.originals`' default
+  and validation.
+- **The UI** keeps reading options as it did; a locked feature simply shows as
+  off. A `can(feature)` helper is not needed yet. Revisit in Phase 3, for the
+  parts the UI decides on its own (the installable-web-app bits).
+
+Checked against the published server: with no profile, share links and metrics
+switched on through the environment are on, and the UI listens on every
+interface, as today. With `--profile desktop`, the same environment leaves them
+off, `/api/v0/links` answers 404, the UI listens on `127.0.0.1` only, and the
+preset's values are in place.
 
 ### Which feature goes where
 
-| `server` only (needs to be reachable, or always running) | Why |
+The rule: **lock only what cannot work** on a machine that is on some of the
+time and that nobody else can reach. A feature that works but needs setting up
+stays as it is, off unless configured, so the user can still turn it on.
+
+| Locked off under `desktop` | Why |
 |---|---|
-| Share links | Strangers open them; a closed laptop serves nothing. They also need a public address. |
-| Mail, and the "ignore this file" link in it | The link points back at the server. Mail also needs SMTP set up. |
-| ntfy, Pushbullet, webhooks | Pushing to a phone from a server. The Mac gets its own notifications. |
-| "Soulseek connection lost" alerts | Closing a laptop lid would set them off constantly. |
-| Downloading a finished file through the browser, and zips of a selection | The files are already on the Mac. Replaced by *Show in Finder*. |
-| The installable web app: home-screen install, offline page, service worker, "new build" prompt, pull-to-refresh | The Mac app updates itself. |
-| Relay, FTP, VPN (Gluetun), OneTagger, Prometheus/Loki, Swagger | Server integrations. |
-| The YAML editor, users and API keys | Replaced by a desktop settings page and the automatic login. |
+| Share links (`transfers.share_links.enabled`) | Strangers open them, whenever they choose; a closed laptop serves nothing. |
+| Relay (`relay.enabled`) | A controller and its agents reach each other across machines. |
+| Metrics endpoint (`metrics.enabled`) | Prometheus pulls from an address it can always reach. |
+| VPN (`integrations.vpn.enabled`) | The Gluetun integration is a container beside a container. |
+| "Soulseek connection lost" alerts | A laptop closing its lid or changing network is not news. |
+
+| Not locked: off unless configured | Note |
+|---|---|
+| Mail, ntfy, Pushbullet, webhooks, scripts, FTP, OneTagger, Loki, Swagger | They all work while the app is open. Friends will never configure them, and the desktop UI won't offer them. The "ignore this file" link in a watch mail points at the web UI's address, which on the desktop is `127.0.0.1`, so it only works on that Mac. |
+
+| For the app's own UI (Phases 3 and 4) | |
+|---|---|
+| Downloading a finished file through the browser (`remote_file_retrieval`, off by default) | Replaced by *Show in Finder*. |
+| The installable web app: home-screen install, offline page, service worker, "new build" prompt, pull-to-refresh | Mostly inert in a web view (no standalone mode, no service worker). *To check:* the "new build" prompt's five-minute poll. |
+| The YAML editor (`remote_configuration`, off by default), users, API keys | Replaced by the desktop settings page and the automatic login. |
 
 | In both, but works differently on the desktop | How |
 |---|---|
 | Search watches | They already cope with downtime: a run missed while the app was closed happens **once** at the next start (`Search/Watches/WatchService.cs:756`). Results go to a Mac notification instead of mail. The UI says "runs while cratedig is open". `download_limit` still caps automatic downloads. |
 | Private message and room mention alerts | The same delay rules, sent to a new `desktop` channel instead of mail or ntfy. |
-| Player: original files | Today the player sends a file untouched only if it is FLAC, MP3, Ogg, Opus or WAV and the browser says it plays that format (`Player/API/PlayerController.cs:168`, `web/src/lib/player/formats.js`). Everything else, AIFF included, is converted. A new option `player.originals` holds that list, with today's list as the default. The desktop preset adds AIFF and M4A, because the Mac's web view plays them (measured: AIFF, WAV, FLAC, MP3, M4A with AAC or ALAC, Ogg Vorbis and Opus all play; WMA, APE and WavPack do not). On the desktop nearly nothing is converted; the rest becomes AAC, which is what WebKit asks for anyway (`audioGraph.js:95`). The browser still has the final word, and the existing fallback converts a file that fails to load. *To check:* whether the player's level meter reads an AIFF original inside the web view (it reads silence from Opus on an iPhone). |
+| Player: original files (built) | Before this, the player sent a file untouched only if it is FLAC, MP3, Ogg, Opus or WAV and the browser says it plays that format (`Player/API/PlayerController.cs:168`, `web/src/lib/player/formats.js`). Everything else, AIFF included, was converted. The new option `player.originals` holds that list, with today's list as the default. The desktop preset adds AIFF and M4A, because the Mac's web view plays them (measured: AIFF, WAV, FLAC, MP3, M4A with AAC or ALAC, Ogg Vorbis and Opus all play; WMA, APE and WavPack do not). On the desktop nearly nothing is converted; the rest becomes AAC, which is what WebKit asks for anyway (`audioGraph.js:95`). The browser still has the final word, and the existing fallback converts a file that fails to load. *To check:* whether the player's level meter reads an AIFF original inside the web view (it reads silence from Opus on an iPhone). |
 | Update check | Today it compares against **slskd's** releases (`Common/GitHub.cs:45`; FORK.md lists this as still open). It should point at cratedig's releases in both profiles. On the desktop Sparkle shows it. |
 
 Everything else is unchanged: search, downloads, uploads, browse, chat, rooms,
@@ -135,15 +159,19 @@ default.
 |---|---|---|---|
 | `soulseek.distributed_network.disable_children` (exists) | relays to up to 25 (`Options.cs:2697-2706`) | doesn't relay | Fewer wakeups and less traffic. Other users can still search the friend's files. |
 | `web.ip_address` (exists) | every interface | `127.0.0.1` | Nobody else on the network reaches the web UI. |
+| `web.https.disabled`, `web.https.ip_address` (exist) | on, every interface | off, and `127.0.0.1` if turned back on | HTTPS has its own listener and address (`Program.cs:653`); left alone it would put the UI on the network over HTTPS whatever `web.ip_address` says. |
 | `shares.cache.workers` (exists) | one per CPU core | 2 | A first scan shouldn't spin the fans. |
 | `player.ffmpeg`, `player.ffprobe` (exist) | found on the `PATH` | the bundled binaries' full paths | Friends don't have ffmpeg. |
 | `player.originals` (new) | flac, mp3, ogg, opus, wav | adds aiff, aif, m4a | See *Player: original files*. |
-| `metrics.runtime_stats` (new) | on (`Program.cs:1535` starts them whatever `metrics.enabled` says) | off | Listening to runtime events costs CPU and nobody reads them on a Mac. **Check first** whether the dashboard uses them. |
+| `metrics.runtime_stats` (new) | on (`Program.cs:1535` starts them whatever `metrics.enabled` says) | off | Listening to runtime events costs CPU and nobody reads them on a Mac. Checked: the dashboard does not use them; it reads `process_*` and `dotnet_total_memory_bytes`, which come from the default collectors. |
+| Thread pool spinning (runtime setting, not an option): `DOTNET_ThreadPool_UnfairSemaphoreSpinLimit=0` | workers spin before they sleep | the app sets it | Measured: idle CPU 3.2% → 1.9% (see *Where the idle CPU goes*). |
 | Garbage collector (runtime settings, not options) | the Web SDK turns on server GC; the Docker image switches it off with environment variables | the app sets the same environment variables | Measured: a native build left on server GC grows to 677 MB after one search and stays there. See *Phase 0*. |
 
-Exit criteria: `--profile desktop` in a browser shows only what's in the
-tables; the gated endpoints answer 404; the Docker image and the existing tests
-behave as before; `ProfileGateTests` passes.
+Exit criteria, met: under `--profile desktop` the locked endpoints answer 404
+and the preset is in place; with no profile everything is as before; the full
+web suite (767 tests) passes, and the server suite passes except two
+`PlayableFileTests` that fail on macOS only (see *Risks*). Where the idle CPU
+goes is found and mostly fixed (see *Phase 0* → *Where the idle CPU goes*).
 
 ## Phase 2: Filesystem
 
@@ -303,6 +331,38 @@ What this means:
 
 Go: nothing measured argues against the app.
 
+### Where the idle CPU goes (measured in Phase 1)
+
+Each run is the desktop profile, idle, sampled for 2 minutes after a minute's
+warm-up:
+
+| Run | CPU (one core) |
+|---|---|
+| Not logged in to Soulseek | 0.58% |
+| Logged in, distributed network off (nobody's searches reach us) | 0.66% |
+| Logged in, as the desktop runs (searches reach us from our parent; we relay none) | 2.75% |
+
+So ~2.1 points are other users' searches arriving, which is what makes the
+user's files findable. macOS's `sample` shows what that costs: about 740 ms in
+40 s spent by thread pool workers **spinning** (`swtch_pri`, `SpinWait`,
+`SwitchToThread`) between items of work, and about 20 ms actually searching
+the share index in SQLite. A search arrives every few milliseconds; each wakes
+a worker that finishes in microseconds and then spins in case more follows.
+
+`DOTNET_ThreadPool_UnfairSemaphoreSpinLimit=0` tells workers to sleep at once.
+Four alternating runs: 3.09%, **2.09%**, 3.31%, **1.73%**, so 3.2% → 1.9% on
+average. It is an environment variable, like the GC settings, so the app sets
+it and Docker is untouched. *To check in Phase 7:* throughput while
+downloading at full speed, where spinning can help.
+
+Memory: of ~155 MB, the managed heap is ~20 MB (6 MB gen0, 11 MB gen2, 1 MB
+large objects). The rest is the runtime and the code of the 184 assemblies it
+loads.
+
+Seen along the way: the runtime counts about one `SqliteException` a second
+while idle, which nothing logs. It costs nothing measurable, but something is
+failing quietly. *To find:* collect exception events with stacks.
+
 ## Order, and size of each step
 
 | # | Phase | Size | Where it is used |
@@ -333,6 +393,10 @@ their own `fix/` or `pr/` branches when they're done.
 - Upstream merges touching the gated controllers: the attribute layer keeps the
   conflicts small, but every merge has to keep `ProfileGateTests` green.
 - Maintaining ffmpeg: a pinned version, rebuilt when security fixes come out.
+- Two `PlayableFileTests` fail on macOS, on this branch and before it: the
+  temporary folder is `/var/...`, which resolves to `/private/var/...`, and the
+  tests expect the unresolved path. Linux CI never sees it. A macOS CI job
+  (Phase 6) needs them fixed first.
 
 ## Open decisions
 
