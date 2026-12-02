@@ -6,8 +6,9 @@
 #             leaves a stray folder in the user's home and puts unsigned code outside the app
 #   ffmpeg/   ffmpeg and ffprobe, built by bin/build-ffmpeg-macos
 #
-# The server is the same code the Docker image runs. Nothing here changes how it behaves; the app does that with
-# configuration when it starts the server.
+# The server is the same code the Docker image runs. This build opts in to the desktop's runtime settings
+# (-p:CratedigDesktop=true; see slskd.csproj): the garbage collector and the thread pool. No other build does. The
+# desktop's options (--profile desktop) are given by the app when it starts the server.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -71,6 +72,7 @@ dotnet publish src/slskd/slskd.csproj \
   -p:ReadyToRun=true \
   -p:IncludeNativeLibrariesForSelfExtract=false \
   -p:CopyOutputSymbolsToPublishDirectory=false \
+  -p:CratedigDesktop=true \
   -p:Version="$version" \
   --self-contained \
   --runtime osx-arm64 \

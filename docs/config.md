@@ -106,6 +106,10 @@ The **preset** holds defaults suited to the desktop. Each is an ordinary option,
 | `web.https.ip_address`                          | `127.0.0.1`                          | HTTPS has an address of its own, and listens everywhere without one |
 | `soulseek.distributed_network.disable_children` | `true`                               | Relaying other users' searches costs a laptop wakeups and traffic; the user's own files are still searched |
 | `shares.cache.workers`                          | `2`                                  | A first scan should not occupy every core                   |
+| `transfers.download.destination.exists`         | `number`                             | A second copy is `Track (2).flac`, as Finder names it       |
+| `transfers.download.destination.finder_names`   | `true`                               | The downloads folder is looked at in Finder                 |
+| `web.always_wide`                               | `true`                               | The window is the app, not a page beside others in a browser |
+| `web.hide_log_out`                              | `true`                               | The app logs its window in; logging out would strand it at a login page |
 | `player.originals`                              | `flac,wav,mp3,ogg,opus,aiff,aif,m4a` | The Mac's web view plays AIFF and M4A as they are           |
 | `metrics.runtime_stats`                         | `false`                              | Nothing scrapes Prometheus on a desktop                     |
 
@@ -119,6 +123,9 @@ other source, the run-time overlay included, so nothing switches them back on:
 | `metrics.enabled`                                       | Prometheus pulls from an address it can always reach                 |
 | `integrations.vpn.enabled`                              | The Gluetun integration is a container beside a container            |
 | `integrations.notifications.events.connection_lost.enabled` | A laptop closing its lid or changing network is not news         |
+
+The garbage collector and thread pool settings the desktop also wants are runtime settings, not options. The Mac app's build (`bin/publish-macos`) builds
+them into its server with `-p:CratedigDesktop=true`; no other build does.
 
 The endpoints of the share link and relay features are not mapped under `desktop`, so a request for them finds nothing. Features that work
 on a desktop but need setting up (mail, ntfy, Pushbullet, webhooks, scripts, FTP, OneTagger) are left as they are: off unless configured.
@@ -546,6 +553,31 @@ transfers:
 ```
 
 ## Destination
+
+### Existing Files
+
+When a finished download's name is already taken in its folder, `exists` decides what happens: `rename`, the default, keeps both and adds a timestamp to
+the new file's name (`Track_638712345678901234.flac`); `number` keeps both and numbers the new one as Finder does (`Track (2).flac`, then
+`Track (3).flac`); `overwrite` replaces the file already there.  On a Mac's default volume, names that differ only in case (`track.flac` and
+`Track.flac`) are the same name, and are kept apart the same way.
+
+### Names for Finder
+
+A Mac allows a colon in a file name, and Finder shows it as a slash, so a peer's folder `Artist: Album` appears as `Artist/ Album`.  A name that starts
+with a dot is hidden, so a download into `.Album` seems never to arrive.  With `finder_names` on, both are replaced with `_` in the names of downloaded
+files and folders.  Off by default; worth turning on wherever the downloads folder is browsed from a Mac, a network share included.
+
+Turning it on renames nothing already downloaded.  A download interrupted before the change starts again rather than resuming, because its partial file
+was named the other way.
+
+#### **YAML**
+```yaml
+transfers:
+  download:
+    destination:
+      exists: rename      # 'rename', 'number' or 'overwrite'
+      finder_names: false
+```
 
 ### Permissions
 
@@ -1252,6 +1284,13 @@ Logging of HTTP requests is disabled by default.
 | `--http-logging`           | `SLSKD_HTTP_LOGGING`           | Determines whether HTTP requests are to be logged   |
 | `--ui-locale`              | `SLSKD_UI_LOCALE`              | The locale the web UI formats dates in              |
 | `--offline-message`        | `SLSKD_OFFLINE_MESSAGE`        | What the installed app says when slskd is unreachable |
+| `--always-wide`            | `SLSKD_ALWAYS_WIDE`            | Always use the full width of the window, with no Wide toggle |
+| `--hide-log-out`           | `SLSKD_HIDE_LOG_OUT`           | Leave Log Out out of the menu                       |
+
+`always_wide` makes the page use the full width of the window in every browser, and takes the Wide toggle out of the menu. Without it, the
+page is held to 1200px until the toggle widens it, and each browser keeps its own choice. `hide_log_out` takes Log Out out of the menu, for
+an app that logs its own window in: there, logging out leads to a login page with credentials nobody knows. Both are off by default, and
+on under the `desktop` [profile](#profiles).
 
 The web UI renders every date and time in the locale given by `locale`, a BCP 47
 tag. This sets date order, separators and month names: `en-GB` gives

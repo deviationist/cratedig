@@ -131,6 +131,29 @@ public class ProfilesTests
         Assert.All(added, provider => Assert.Empty(provider.GetChildKeys([], null)));
     }
 
+    [Fact]
+    public void Everything_this_adds_defaults_to_how_it_was_before()
+    {
+        // the backwards-compatibility promise, in one place: with no profile named, every option the desktop work added
+        // or extended behaves as it did before it existed. A change to any of these defaults changes the Docker image
+        var options = Bind(new ConfigurationBuilder()
+            .AddDefaultValues(typeof(slskd.Options))
+            .AddProfilePreset(Profiles.Normalize(null), Section)
+            .AddProfileLocks(Profiles.Normalize(null), Section));
+
+        Assert.Equal(Profiles.Server, Profiles.Normalize(null));
+        Assert.Equal("flac,wav,mp3,ogg,opus", options.Player.Originals);
+        Assert.True(options.Metrics.RuntimeStats);
+        Assert.Equal("rename", options.Transfers.Download.Destination.Exists);
+        Assert.False(options.Transfers.Download.Destination.FinderNames);
+        Assert.False(options.Web.AlwaysWide);
+        Assert.False(options.Web.HideLogOut);
+        Assert.Null(options.Web.IpAddress);
+        Assert.False(options.Web.Https.Disabled);
+        Assert.False(options.Soulseek.DistributedNetwork.DisableChildren);
+        Assert.Equal(Environment.ProcessorCount, options.Shares.Cache.Workers);
+    }
+
     [Theory]
     [InlineData("desktop", true)]
     [InlineData("DESKTOP", true)]
@@ -182,6 +205,10 @@ public class ProfilesTests
         Assert.Equal("127.0.0.1", options.Web.Https.IpAddress);
         Assert.True(options.Soulseek.DistributedNetwork.DisableChildren);
         Assert.Equal(2, options.Shares.Cache.Workers);
+        Assert.Equal("number", options.Transfers.Download.Destination.Exists);
+        Assert.True(options.Transfers.Download.Destination.FinderNames);
+        Assert.True(options.Web.AlwaysWide);
+        Assert.True(options.Web.HideLogOut);
         Assert.False(options.Metrics.RuntimeStats);
         Assert.Equal("audio/aiff", Codecs.OriginalType(".aiff", options.Player.Originals));
         Assert.Equal("audio/mp4", Codecs.OriginalType(".m4a", options.Player.Originals));

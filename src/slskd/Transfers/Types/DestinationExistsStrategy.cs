@@ -46,4 +46,9 @@ public enum DestinationExistsStrategy
     ///     Overwrite the existing file.
     /// </summary>
     Overwrite = 1,
+
+    /// <summary>
+    ///     Keep both, numbering the new file the way Finder does: <c>Track (2).flac</c>, then <c>Track (3).flac</c>.
+    /// </summary>
+    Number = 2,
 }

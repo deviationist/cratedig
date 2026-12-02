@@ -1630,10 +1630,19 @@ namespace slskd
                     public string Subdirectory { get; init; } = "${SOURCE_DIRECTORY}";
 
                     /// <summary>
-                    ///     Gets the strategy for handling existing files on disk.
+                    ///     Gets the strategy for handling existing files on disk: <c>rename</c> (the new file gets a
+                    ///     timestamp, <c>Track_638712345678901234.flac</c>), <c>number</c> (<c>Track (2).flac</c>, as
+                    ///     Finder does it) or <c>overwrite</c>.
                     /// </summary>
                     [Enum(typeof(DestinationExistsStrategy))]
                     public string Exists { get; init; } = DestinationExistsStrategy.Rename.ToString().ToLowerInvariant();
+
+                    /// <summary>
+                    ///     Gets a value indicating whether downloaded files and folders are named so that Finder shows them
+                    ///     as they are: a colon, which Finder shows as a slash, and a leading dot, which hides the name, are
+                    ///     replaced. See <see cref="slskd.Transfers.Downloads.FinderNames"/>.
+                    /// </summary>
+                    public bool FinderNames { get; init; } = false;
 
                     /// <summary>
                     ///     Gets the permissions to apply to downloaded files and directories.
@@ -2838,6 +2847,24 @@ namespace slskd
             [Description("message the installed web app shows when cratedig cannot be reached; blank is generic")]
             [StringLength(2000)]
             public string OfflineMessage { get; init; }
+
+            /// <summary>
+            ///     Gets a value indicating whether the page always uses the full width of the window, with no Wide toggle
+            ///     in the menu. Off, the page is held to 1200px until the toggle widens it, per browser.
+            /// </summary>
+            [Argument(default, "always-wide")]
+            [EnvironmentVariable("ALWAYS_WIDE")]
+            [Description("always use the full width of the window, with no Wide toggle")]
+            public bool AlwaysWide { get; init; } = false;
+
+            /// <summary>
+            ///     Gets a value indicating whether the menu leaves out Log Out: for an app that logs its own window in,
+            ///     where logging out leads to a login page with credentials nobody knows.
+            /// </summary>
+            [Argument(default, "hide-log-out")]
+            [EnvironmentVariable("HIDE_LOG_OUT")]
+            [Description("leave Log Out out of the menu, for an app that logs its own window in")]
+            public bool HideLogOut { get; init; } = false;
 
             /// <summary>
             ///     Gets HTTPS options.

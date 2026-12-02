@@ -100,6 +100,11 @@ public static class Profiles
         // the app is the only client, on the same machine; nothing else on the network should reach the UI
         ["web:ipaddress"] = "127.0.0.1",
 
+        // a window is the whole screen's worth of the app, not a page in a browser beside others; and the app logs its
+        // window in itself, so logging out would only lead to a login page with credentials nobody knows
+        ["web:alwayswide"] = "true",
+        ["web:hidelogout"] = "true",
+
         // HTTPS has a listener and an address of its own, and without one it listens on every interface: off, since
         // the app talks to the server over loopback, and on loopback only should anyone turn it back on
         ["web:https:disabled"] = "true",
@@ -111,6 +116,11 @@ public static class Profiles
 
         // a first scan of a library should not spin the fans on every core
         ["shares:cache:workers"] = "2",
+
+        // the downloads folder is looked at in Finder: a second copy is Track (2).flac, and a peer's Artist: Album or
+        // .Album arrives as a folder Finder shows as it is, not as Artist/ Album or not at all
+        ["transfers:download:destination:exists"] = "number",
+        ["transfers:download:destination:findernames"] = "true",
 
         // the Mac's web view plays these as they are; nothing on the same machine needs them made smaller
         ["player:originals"] = "flac,wav,mp3,ogg,opus,aiff,aif,m4a",
