@@ -1,0 +1,268 @@
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) 2026 Robert S.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: 2026 Robert S.
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
+
+import AppKit
+
+/// The app: starts the server, shows its UI, and stops the server when it quits.
+///
+/// Closing the window leaves the app running in the menu bar, so downloads and the user's shares carry on; Quit, from
+/// the menu bar or with Command-Q, stops everything.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var paths: Paths!
+    private var server: ServerController!
+    private let window = MainWindow()
+    private var statusItem: NSStatusItem?
+    private var quitting = false
+    private var signalSource: DispatchSourceSignal?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.mainMenu = makeMainMenu()
+        makeStatusItem()
+        handleTerminationSignal()
+
+        window.show()
+
+        paths = Paths.current()
+
+        // before the settings: a server left running by a session that ended without stopping it still holds the port,
+        // and the settings would move the UI off a port it is about to give up
+        ServerController.stopLeftoverServer(paths: paths)
+
+        let settings: DesktopSettings
+        do {
+            settings = try DesktopSettings.loadOrCreate(at: paths.settingsFile)
+        } catch {
+            window.showStatus("cratedig could not keep its settings in \(paths.home.path): \(error.localizedDescription)", busy: false)
+            return
+        }
+
+        server = ServerController(paths: paths, settings: settings)
+        server.onStateChange = { [weak self] state in self?.serverChanged(state) }
+        server.start()
+    }
+
+    // MARK: - Server
+
+    private func serverChanged(_ state: ServerController.State) {
+        switch state {
+        case .stopped:
+            break
+        case .starting:
+            if window.isVisible { window.showStatus("Starting cratedig…") }
+        case .running:
+            if window.isVisible { openPage() }
+        case let .failed(message, folderAccess):
+            window.showStatus(message, busy: false)
+            window.show()
+
+            // not from here: this runs inside a block on the main queue, and a modal dialog (or quitting, which waits
+            // for the server to stop) run from inside one blocks every other block on that queue until it returns
+            RunLoop.main.perform { self.explain(failure: message, folderAccess: folderAccess) }
+        }
+    }
+
+    private func openPage() {
+        Task { @MainActor in
+            do {
+                let token = try await server.login()
+                window.showPage(base: server.baseURL, token: token)
+            } catch {
+                window.showStatus("cratedig could not log its window in: \(error.localizedDescription)", busy: false)
+            }
+        }
+    }
+
+    /// Says what went wrong, with the server's last words, and where to look.
+    private func explain(failure message: String, folderAccess refused: Bool) {
+        let output = server.lastOutput
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = message
+
+        // macOS refused a folder: the one thing the user can fix, and only in System Settings
+        if refused {
+            alert.informativeText = "macOS did not allow cratedig to use a folder it needs, such as Downloads. Allow it under "
+                + "System Settings, Privacy & Security, Files and Folders, then open cratedig again."
+            alert.addButton(withTitle: "Open System Settings")
+        } else {
+            let tail = output.split(separator: "\n").suffix(8).joined(separator: "\n")
+            alert.informativeText = tail.isEmpty ? "The server said nothing." : tail
+            alert.addButton(withTitle: "Show Logs")
+        }
+
+        alert.addButton(withTitle: "Quit")
+
+        if alert.runModal() == .alertFirstButtonReturn {
+            if refused {
+                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")!)
+            } else {
+                NSWorkspace.shared.open(paths.logs)
+            }
+        } else {
+            AppDelegate.quit()
+        }
+    }
+
+    /// Quits from the run loop rather than from wherever this is called. Quitting waits for the server to stop, and
+    /// hears that it has on the main queue: called from inside a block on that queue, it would wait forever.
+    static func quit() {
+        RunLoop.main.perform { NSApp.terminate(nil) }
+    }
+
+    // MARK: - Window
+
+    @objc func showMainWindow(_ sender: Any?) {
+        let reopening = !window.isVisible
+        window.show()
+
+        if reopening, case .running = server?.state {
+            openPage()
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { showMainWindow(nil) }
+        return true
+    }
+
+    // MARK: - Quitting
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let server, !quitting else { return .terminateNow }
+
+        quitting = true
+        window.showStatus("Stopping cratedig…")
+        server.stop { NSApp.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
+    }
+
+    /// Quit when asked to by a signal too (a logout, `kill`), so the server is stopped rather than left behind.
+    private func handleTerminationSignal() {
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler { AppDelegate.quit() }
+        source.resume()
+        signalSource = source
+    }
+
+    // MARK: - Menus
+
+    private func makeStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        let image = NSImage(systemSymbolName: "opticaldisc", accessibilityDescription: "cratedig")
+        image?.isTemplate = true
+        item.button?.image = image
+
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Open cratedig", action: #selector(showMainWindow(_:)), keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit cratedig", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        item.menu = menu
+
+        statusItem = item
+    }
+
+    private func makeMainMenu() -> NSMenu {
+        let main = NSMenu()
+
+        let app = NSMenu()
+        app.addItem(withTitle: "About cratedig", action: #selector(showAbout(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Hide cratedig", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let others = app.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        others.keyEquivalentModifierMask = [.command, .option]
+        app.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Quit cratedig", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        main.addItem(submenu: app, title: "cratedig")
+
+        // without these, copy and paste do nothing in a web view: the page gets the keys only through the menu
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        main.addItem(submenu: edit, title: "Edit")
+
+        let view = NSMenu(title: "View")
+        view.addItem(withTitle: "Reload", action: #selector(reload(_:)), keyEquivalent: "r")
+        view.addItem(withTitle: "Back", action: #selector(goBack(_:)), keyEquivalent: "[")
+        view.addItem(withTitle: "Forward", action: #selector(goForward(_:)), keyEquivalent: "]")
+        main.addItem(submenu: view, title: "View")
+
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(withTitle: "cratedig", action: #selector(showMainWindow(_:)), keyEquivalent: "0")
+        windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windowMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        main.addItem(submenu: windowMenu, title: "Window")
+        NSApp.windowsMenu = windowMenu
+
+        return main
+    }
+
+    @objc private func reload(_ sender: Any?) { window.reload() }
+    @objc private func goBack(_ sender: Any?) { window.goBack() }
+    @objc private func goForward(_ sender: Any?) { window.goForward() }
+
+    /// The licence's terms, where the app says what it is: a modified version of slskd, and where its source is.
+    @objc private func showAbout(_ sender: Any?) {
+        let credits = NSMutableAttributedString(
+            string: "cratedig is a modified version of slskd. It is not maintained by, endorsed by, or affiliated with the "
+                + "slskd project or its author(s).\n\nFree software under the GNU Affero General Public License v3.0, "
+                + "with Additional Terms. Source: ",
+            attributes: [.font: NSFont.systemFont(ofSize: 11)])
+        credits.append(NSAttributedString(
+            string: "https://github.com/deviationist/cratedig",
+            attributes: [.font: NSFont.systemFont(ofSize: 11), .link: URL(string: "https://github.com/deviationist/cratedig")!]))
+        credits.append(NSAttributedString(
+            string: "\n\nIncludes FFmpeg, under the LGPL v2.1 or later.",
+            attributes: [.font: NSFont.systemFont(ofSize: 11)]))
+
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+    }
+}
+
+private extension NSMenu {
+    func addItem(submenu: NSMenu, title: String) {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.submenu = submenu
+        addItem(item)
+    }
+}

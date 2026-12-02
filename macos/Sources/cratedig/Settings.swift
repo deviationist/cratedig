@@ -1,0 +1,166 @@
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) 2026 Robert S.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: 2026 Robert S.
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
+
+import Foundation
+import Security
+
+/// Where the app keeps things, and the few values it decides once and remembers.
+struct Paths {
+    /// The app's own folder: the server's application directory (its settings, database, logs, partial downloads) and
+    /// the app's settings beside it. `~/Library/Application Support/cratedig`, or `CRATEDIG_HOME` for testing.
+    let home: URL
+
+    /// Where finished downloads go: `~/Downloads/cratedig`.
+    let downloads: URL
+
+    /// Inside the app bundle: the server and the ffmpeg it plays with.
+    let server: URL
+    let ffmpeg: URL
+    let ffprobe: URL
+
+    var incomplete: URL { home.appendingPathComponent("incomplete", isDirectory: true) }
+    var logs: URL { home.appendingPathComponent("logs", isDirectory: true) }
+    var settingsFile: URL { home.appendingPathComponent("desktop.json") }
+    var pidFile: URL { home.appendingPathComponent("server.pid") }
+
+    static func current() -> Paths {
+        let fm = FileManager.default
+        let environment = ProcessInfo.processInfo.environment
+
+        let home = environment["CRATEDIG_HOME"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("cratedig", isDirectory: true)
+
+        let downloads = fm.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("cratedig", isDirectory: true)
+
+        let resources = Bundle.main.resourceURL ?? URL(fileURLWithPath: ".")
+
+        return Paths(
+            home: home,
+            downloads: downloads,
+            server: resources.appendingPathComponent("server/slskd"),
+            ffmpeg: resources.appendingPathComponent("ffmpeg/ffmpeg"),
+            ffprobe: resources.appendingPathComponent("ffmpeg/ffprobe"))
+    }
+}
+
+/// What the app decides on its first run and keeps: the port the UI is served on, and the login the window uses.
+///
+/// Nobody types the login: it exists so that the UI is not open to other programs on the same Mac, the way a server's
+/// UI is protected by a password. It is kept in a file only the user can read.
+struct DesktopSettings: Codable {
+    /// The UI's port, on 127.0.0.1. Kept, not chosen per launch: the UI keeps its own settings (sort orders, columns,
+    /// views) per address, and a new port would lose them.
+    var port: Int
+
+    var webUsername: String
+    var webPassword: String
+
+    /// The key the server signs the window's login with, kept so that a login survives a restart of the server.
+    var jwtKey: String
+
+    static func loadOrCreate(at file: URL) throws -> DesktopSettings {
+        if let data = try? Data(contentsOf: file),
+           var settings = try? JSONDecoder().decode(DesktopSettings.self, from: data) {
+            // a port that something else has taken since is given up for another, and the change kept
+            if !Port.isFree(settings.port) {
+                settings.port = Port.free()
+                try settings.save(to: file)
+            }
+
+            return settings
+        }
+
+        let settings = DesktopSettings(
+            port: Port.isFree(Port.preferred) ? Port.preferred : Port.free(),
+            webUsername: "cratedig",
+            webPassword: Secret.make(bytes: 24),
+            jwtKey: Secret.make(bytes: 48))
+
+        try settings.save(to: file)
+        return settings
+    }
+
+    func save(to file: URL) throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let data = try JSONEncoder().encode(self)
+        try data.write(to: file, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+    }
+}
+
+enum Secret {
+    /// Random bytes, as URL-safe base64.
+    static func make(bytes count: Int) -> String {
+        var bytes = [UInt8](repeating: 0, count: count)
+        let status = SecRandomCopyBytes(kSecRandomDefault, count, &bytes)
+        precondition(status == errSecSuccess, "no randomness available")
+
+        return Data(bytes).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+}
+
+enum Port {
+    /// slskd's own port, when it is free: the one anyone who has run slskd expects.
+    static let preferred = 5030
+
+    /// Whether nothing is listening on `port` on 127.0.0.1.
+    static func isFree(_ port: Int) -> Bool {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = in_port_t(UInt16(port).bigEndian)
+        address.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
+
+        return withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0
+            }
+        }
+    }
+
+    /// A free port from a range nothing well-known uses.
+    static func free() -> Int {
+        for _ in 0..<200 {
+            let port = Int.random(in: 40000...49000)
+            if isFree(port) { return port }
+        }
+
+        return 40000
+    }
+}
