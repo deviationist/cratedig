@@ -45,7 +45,7 @@ final class ServerController {
     }
 
     private let paths: Paths
-    private let settings: DesktopSettings
+    private(set) var settings: DesktopSettings
     private var process: Process?
     private var stopping = false
     private var restarts: [Date] = []
@@ -157,6 +157,21 @@ final class ServerController {
         environment["SLSKD_INCOMPLETE_DIR"] = paths.incomplete.path
         environment["SLSKD_PLAYER_FFMPEG"] = paths.ffmpeg.path
         environment["SLSKD_PLAYER_FFPROBE"] = paths.ffprobe.path
+        // the account the user signed in with, and what they share: their folders, and their downloads if they chose to
+        if settings.hasAccount {
+            environment["SLSKD_SLSK_USERNAME"] = settings.soulseekUsername
+            environment["SLSKD_SLSK_PASSWORD"] = settings.soulseekPassword
+        }
+
+        var shared = settings.shares.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        if settings.shareDownloads {
+            shared.append(downloads)
+        }
+
+        if !shared.isEmpty {
+            environment["SLSKD_SHARED_DIR"] = SharedFolders.serverValue(shared)
+        }
+
         environment["SLSKD_USERNAME"] = settings.webUsername
         environment["SLSKD_PASSWORD"] = settings.webPassword
         environment["SLSKD_JWT_KEY"] = settings.jwtKey
@@ -206,6 +221,66 @@ final class ServerController {
         }
 
         return token
+    }
+
+    // MARK: - Settings
+
+    /// Starts the server again with `settings`: the account and the shares are read when it starts.
+    func restart(with settings: DesktopSettings) {
+        self.settings = settings
+        stop { self.start() }
+    }
+
+    /// Waits for the server to answer after a start: true once it does, false if it failed.
+    func waitUntilRunning() async -> Bool {
+        while true {
+            switch await MainActor.run(body: { self.state }) {
+            case .running:
+                return true
+            case .failed:
+                return false
+            default:
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+        }
+    }
+
+    enum SignIn: Equatable {
+        case signedIn
+        /// Soulseek refused the account, with its reason: `INVALIDPASS` (the name exists and the password is wrong),
+        /// `INVALIDUSERNAME` (the name is not allowed), and a few more; see the server's `LoginRefusal`.
+        case refused(String?)
+        /// The same account signed in from another client.
+        case signedInElsewhere
+        /// No answer from the Soulseek server.
+        case unreachable
+    }
+
+    /// Watches the server sign in to Soulseek with the account it was started with.
+    func waitForSignIn(timeout: TimeInterval = 30) async -> SignIn {
+        guard let token = try? await login() else { return .unreachable }
+
+        var request = URLRequest(url: baseURL.appendingPathComponent("api/v0/application"))
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if let (data, _) = try? await URLSession.shared.data(for: request),
+               let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let server = body["server"] as? [String: Any] {
+                if server["isLoggedIn"] as? Bool == true { return .signedIn }
+
+                switch server["refusal"] as? String {
+                case "login": return .refused(server["refusalReason"] as? String)
+                case "kicked": return .signedInElsewhere
+                default: break
+                }
+            }
+
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+
+        return .unreachable
     }
 
     // MARK: - Exiting

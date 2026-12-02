@@ -104,6 +104,31 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         window.contentView = content
     }
 
+    /// A view of the app's own in place of the page, such as the first-run setup.
+    func showView(_ view: NSView) {
+        tearDownWebView()
+        window.contentView = view
+
+        // for testing, as for the page: a picture of what is on screen
+        if let snapshotPath {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak view] in
+                guard let view, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+
+                // the window draws the background, not the view: put it in, in the window's own appearance
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+                view.effectiveAppearance.performAsCurrentDrawingAppearance {
+                    NSColor.windowBackgroundColor.setFill()
+                    view.bounds.fill()
+                }
+                NSGraphicsContext.restoreGraphicsState()
+
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: snapshotPath))
+            }
+        }
+    }
+
     /// The UI at `base`, logged in with `token` before any of the page's own script runs.
     func showPage(base: URL, token: String) {
         tearDownWebView()

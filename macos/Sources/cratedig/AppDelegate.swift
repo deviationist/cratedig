@@ -29,15 +29,27 @@
 //   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 
 import AppKit
+import SwiftUI
 
 /// The app: starts the server, shows its UI, and stops the server when it quits.
 ///
 /// Closing the window leaves the app running in the menu bar, so downloads and the user's shares carry on; Quit, from
 /// the menu bar or with Command-Q, stops everything.
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var paths: Paths!
+    private var settings: DesktopSettings!
     private var server: ServerController!
+
+    /// The first-run setup, while it is on screen: the server restarts under it as the user signs in, and the window
+    /// keeps showing the setup through that rather than the usual "Starting".
+    private var setup: SetupModel?
+
+    /// Whether the setup is still to be shown this launch: once, when the server first answers, if it has not been
+    /// finished. Not again after it is left with Not Now or for Settings, however often the server restarts.
+    private var setupPending = false
     private let window = MainWindow()
+    private let settingsWindow = SettingsWindow()
     private var statusItem: NSStatusItem?
     private var quitting = false
     private var signalSource: DispatchSourceSignal?
@@ -55,7 +67,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // and the settings would move the UI off a port it is about to give up
         ServerController.stopLeftoverServer(paths: paths)
 
-        let settings: DesktopSettings
         do {
             settings = try DesktopSettings.loadOrCreate(at: paths.settingsFile)
         } catch {
@@ -63,6 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        setupPending = !settings.setupComplete
         server = ServerController(paths: paths, settings: settings)
         server.onStateChange = { [weak self] state in self?.serverChanged(state) }
         server.start()
@@ -75,16 +87,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .stopped:
             break
         case .starting:
-            if window.isVisible { window.showStatus("Starting cratedig…") }
+            if setup == nil && window.isVisible { window.showStatus("Starting cratedig…") }
         case .running:
-            if window.isVisible { openPage() }
+            if setupPending {
+                setupPending = false
+                showSetup()
+            } else if setup == nil && window.isVisible {
+                openPage()
+            }
         case let .failed(message, folderAccess):
             window.showStatus(message, busy: false)
             window.show()
 
             // not from here: this runs inside a block on the main queue, and a modal dialog (or quitting, which waits
             // for the server to stop) run from inside one blocks every other block on that queue until it returns
-            RunLoop.main.perform { self.explain(failure: message, folderAccess: folderAccess) }
+            RunLoop.main.perform { MainActor.assumeIsolated { self.explain(failure: message, folderAccess: folderAccess) } }
         }
     }
 
@@ -133,7 +150,70 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Quits from the run loop rather than from wherever this is called. Quitting waits for the server to stop, and
     /// hears that it has on the main queue: called from inside a block on that queue, it would wait forever.
     static func quit() {
-        RunLoop.main.perform { NSApp.terminate(nil) }
+        RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } }
+    }
+
+    // MARK: - Setup
+
+    private func showSetup() {
+        let model = SetupModel(
+            server: server,
+            paths: paths,
+            settings: settings,
+            finished: { [weak self] settings in self?.setupFinished(settings) },
+            dismissed: { [weak self] in self?.leaveSetup() })
+
+        setup = model
+        window.showView(NSHostingView(rootView: SetupView(model: model)))
+        window.show()
+    }
+
+    /// Not Now, or Settings opened from the setup: the app as it is, without an account if none was signed in.
+    private func leaveSetup() {
+        guard setup != nil else { return }
+
+        setup = nil
+        if case .running = server.state {
+            openPage()
+        } else {
+            window.showStatus("Starting cratedig…")
+        }
+    }
+
+    private func setupFinished(_ settings: DesktopSettings) {
+        self.settings = settings
+        setup = nil
+        window.showStatus("Starting cratedig…")
+
+        // the shares are read when the server starts; once it answers, the page opens
+        server.restart(with: settings)
+    }
+
+    // MARK: - Settings
+
+    @objc func showSettings(_ sender: Any?) {
+        guard let server else { return }
+
+        // Settings is the way out of the setup as much as Not Now is: it can sign in and choose shares itself
+        leaveSetup()
+
+        // as saved: a sign-in the setup finished a moment ago is in the file before it is anywhere else
+        settings = DesktopSettings.load(from: paths.settingsFile) ?? settings
+
+        let model = SettingsModel(
+            settings: settings,
+            server: server,
+            paths: paths,
+            apply: { [weak self] settings in self?.apply(settings) },
+            accountChanged: { [weak self] settings in self?.settings = settings })
+
+        settingsWindow.show(model: model)
+    }
+
+    private func apply(_ settings: DesktopSettings) {
+        self.settings = settings
+        window.showStatus("Applying your settings…")
+        server.restart(with: settings)
     }
 
     // MARK: - Window
@@ -142,7 +222,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let reopening = !window.isVisible
         window.show()
 
-        if reopening, case .running = server?.state {
+        if let setup {
+            window.showView(NSHostingView(rootView: SetupView(model: setup)))
+        } else if reopening, case .running = server?.state {
             openPage()
         }
     }
@@ -186,6 +268,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let menu = NSMenu()
         menu.addItem(withTitle: "Open cratedig", action: #selector(showMainWindow(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Settings…", action: #selector(showSettings(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit cratedig", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         item.menu = menu
@@ -198,6 +281,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let app = NSMenu()
         app.addItem(withTitle: "About cratedig", action: #selector(showAbout(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Settings…", action: #selector(showSettings(_:)), keyEquivalent: ",")
         app.addItem(.separator())
         app.addItem(withTitle: "Hide cratedig", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let others = app.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")

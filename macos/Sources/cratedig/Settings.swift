@@ -72,10 +72,12 @@ struct Paths {
     }
 }
 
-/// What the app decides on its first run and keeps: the port the UI is served on, and the login the window uses.
+/// What the app decides on its first run and keeps: the port the UI is served on, the login the window uses, and what
+/// the user set up: their Soulseek account and the folders they share.
 ///
-/// Nobody types the login: it exists so that the UI is not open to other programs on the same Mac, the way a server's
-/// UI is protected by a password. It is kept in a file only the user can read.
+/// Nobody types the web login: it exists so that the UI is not open to other programs on the same Mac, the way a
+/// server's UI is protected by a password. All of it is kept in a file only the user can read, as a server keeps its
+/// configuration file.
 struct DesktopSettings: Codable {
     /// The UI's port, on 127.0.0.1. Kept, not chosen per launch: the UI keeps its own settings (sort orders, columns,
     /// views) per address, and a new port would lose them.
@@ -86,6 +88,40 @@ struct DesktopSettings: Codable {
 
     /// The key the server signs the window's login with, kept so that a login survives a restart of the server.
     var jwtKey: String
+
+    /// The Soulseek account, once the user has signed in with it.
+    var soulseekUsername: String?
+    var soulseekPassword: String?
+
+    /// The folders the user shares, by path, and whether what they download is shared too.
+    var shares: [String] = []
+    var shareDownloads = true
+
+    /// Whether first-run setup has been finished (or skipped where it can be).
+    var setupComplete = false
+
+    var hasAccount: Bool { !(soulseekUsername ?? "").isEmpty && !(soulseekPassword ?? "").isEmpty }
+
+    init(port: Int, webUsername: String, webPassword: String, jwtKey: String) {
+        self.port = port
+        self.webUsername = webUsername
+        self.webPassword = webPassword
+        self.jwtKey = jwtKey
+    }
+
+    // settings written before a field existed still read: a missing field takes its default
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        port = try c.decode(Int.self, forKey: .port)
+        webUsername = try c.decode(String.self, forKey: .webUsername)
+        webPassword = try c.decode(String.self, forKey: .webPassword)
+        jwtKey = try c.decode(String.self, forKey: .jwtKey)
+        soulseekUsername = try c.decodeIfPresent(String.self, forKey: .soulseekUsername)
+        soulseekPassword = try c.decodeIfPresent(String.self, forKey: .soulseekPassword)
+        shares = try c.decodeIfPresent([String].self, forKey: .shares) ?? []
+        shareDownloads = try c.decodeIfPresent(Bool.self, forKey: .shareDownloads) ?? true
+        setupComplete = try c.decodeIfPresent(Bool.self, forKey: .setupComplete) ?? false
+    }
 
     static func loadOrCreate(at file: URL) throws -> DesktopSettings {
         if let data = try? Data(contentsOf: file),
@@ -107,6 +143,12 @@ struct DesktopSettings: Codable {
 
         try settings.save(to: file)
         return settings
+    }
+
+    /// The settings as saved, read as they are: no port check, since the server this app runs holds the port.
+    static func load(from file: URL) -> DesktopSettings? {
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        return try? JSONDecoder().decode(DesktopSettings.self, from: data)
     }
 
     func save(to file: URL) throws {

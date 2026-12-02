@@ -30,8 +30,12 @@
 
 import AppKit
 
-let app = NSApplication.shared
-let delegate = AppDelegate()
-app.delegate = delegate
-app.setActivationPolicy(.regular)
-app.run()
+// the delegate does its work on the main thread, which is where this runs; run() does not return, so the delegate
+// (which the application holds weakly) lives as long as the app
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    let delegate = AppDelegate()
+    app.delegate = delegate
+    app.setActivationPolicy(.regular)
+    app.run()
+}
