@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Assembles what the Mac app carries, under dist/macos:
+#
+#   server/   the server for osx-arm64, with the web UI. Its native libraries (SQLite) sit beside the executable
+#             rather than inside it: a single file that carries them unpacks them into ~/.net at first run, which
+#             leaves a stray folder in the user's home and puts unsigned code outside the app
+#   ffmpeg/   ffmpeg and ffprobe, built by bin/build-ffmpeg-macos
+#
+# The server is the same code the Docker image runs. Nothing here changes how it behaves; the app does that with
+# configuration when it starts the server.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+prebuild=true
+ffmpeg=auto
+out=$root/dist/macos
+
+while test $# -gt 0; do
+  case "$1" in
+    -h|--help)
+      echo 'options:'
+      echo '-h, --help          show help'
+      echo '--no-prebuild       skip bin/build (web UI, build and tests)'
+      echo '--ffmpeg            always rebuild ffmpeg; by default it is built only when missing'
+      echo '--version           version for the binary. defaults to current git tag+SHA'
+      echo '--output            defaults to dist/macos'
+      exit 0
+      ;;
+    --no-prebuild)
+      prebuild=false
+      shift
+      ;;
+    --ffmpeg)
+      ffmpeg=always
+      shift
+      ;;
+    --version)
+      shift
+      version=$1
+      shift
+      ;;
+    --output)
+      shift
+      out=$1
+      shift
+      ;;
+    *)
+      echo "error: unknown option $1"
+      exit 1
+      ;;
+  esac
+done
+
+if [ -z "${version:-}" ]; then
+  version=$(git -C "$root" describe --tags --abbrev=0)+$(git -C "$root" rev-parse --short HEAD)
+fi
+
+cd "$root"
+
+if [ "$prebuild" == true ]; then
+  printf '\n%s\n' "bin/build --version $version"
+  bin/build --version "$version"
+fi
+
+printf '\n%s\n' "dotnet publish --runtime osx-arm64"
+rm -rf "$out/server"
+
+dotnet publish src/slskd/slskd.csproj \
+  --configuration Release \
+  -p:PublishSingleFile=true \
+  -p:ReadyToRun=true \
+  -p:IncludeNativeLibrariesForSelfExtract=false \
+  -p:CopyOutputSymbolsToPublishDirectory=false \
+  -p:Version="$version" \
+  --self-contained \
+  --runtime osx-arm64 \
+  --output "$out/server"
+
+if [ "$ffmpeg" == always ] || [ ! -x "$out/ffmpeg/ffmpeg" ] || [ ! -x "$out/ffmpeg/ffprobe" ]; then
+  bin/build-ffmpeg-macos --output "$out/ffmpeg"
+fi
+
+printf '\n%s\n' "$out"
+ls -la "$out/server" "$out/ffmpeg"
+du -sh "$out/server" "$out/ffmpeg"
+
+printf '\n%s\n' "publish succeeded"

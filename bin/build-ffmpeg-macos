@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# Builds the ffmpeg and ffprobe the Mac app ships, from source.
+#
+# LGPL only (no --enable-gpl, no external libraries), audio only, and only what the server asks of it: decoding to
+# PCM for waveforms, analysis and comparison (Player/MediaTool.cs, Player/Builtin/BuiltinAnalyser.cs,
+# Transfers/Compare/Builtin/BuiltinCompare.cs), probing, hashing a stream copy, and AAC for the few formats the Mac's
+# web view does not play as they are (WMA, APE, WavPack). The demuxers are the ones MediaTool's -format_whitelist
+# allows; anything else is refused there anyway.
+#
+# Nothing is linked but the system's own libraries, so the binaries run on any Mac at or above MIN_MACOS.
+set -euo pipefail
+
+FFMPEG_VERSION=9.1
+FFMPEG_SHA256=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
+MIN_MACOS=${MIN_MACOS:-13.0}
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$root/dist/macos/.build
+out=$root/dist/macos/ffmpeg
+
+while test $# -gt 0; do
+  case "$1" in
+    -h|--help)
+      echo 'options:'
+      echo '-h, --help          show help'
+      echo '--output            where ffmpeg and ffprobe go. defaults to dist/macos/ffmpeg'
+      exit 0
+      ;;
+    --output)
+      shift
+      out=$1
+      shift
+      ;;
+    *)
+      echo "error: unknown option $1"
+      exit 1
+      ;;
+  esac
+done
+
+if [ "$(uname -s)" != Darwin ]; then
+  echo "error: this builds the Mac app's ffmpeg, and runs on a Mac"
+  exit 1
+fi
+
+tarball=$work/download/ffmpeg-$FFMPEG_VERSION.tar.xz
+src=$work/ffmpeg-$FFMPEG_VERSION
+
+mkdir -p "$work/download" "$out"
+
+if [ ! -f "$tarball" ]; then
+  printf '\n%s\n' "downloading ffmpeg $FFMPEG_VERSION"
+  curl -fsSL "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" -o "$tarball.part"
+  mv "$tarball.part" "$tarball"
+fi
+
+echo "$FFMPEG_SHA256  $tarball" | shasum -a 256 -c -
+
+rm -rf "$src"
+tar -xf "$tarball" -C "$work"
+cd "$src"
+
+# what the player and comparison decode. generous on purpose: a decoder is small, and a missing one is a track that
+# will not play. image decoders are for embedded cover art, which ffprobe looks at while probing
+decoders=(
+  'pcm_*' 'adpcm_*'
+  mp1 mp1float mp2 mp2float mp3 mp3float mp3adu mp3adufloat mp3on4 mp3on4float
+  flac alac aac aac_fixed aac_latm als
+  vorbis opus
+  wmav1 wmav2 wmapro wmalossless wmavoice
+  ape wavpack tta tak
+  ac3 ac3_fixed eac3 dca truehd mlp
+  mjpeg png
+)
+
+join() { local IFS=,; echo "$*"; }
+
+printf '\n%s\n' "configure"
+./configure \
+  --prefix="$work/prefix" \
+  --cc=clang \
+  --arch=arm64 \
+  --extra-cflags="-mmacosx-version-min=$MIN_MACOS" \
+  --extra-ldflags="-mmacosx-version-min=$MIN_MACOS" \
+  --enable-static --disable-shared \
+  --disable-autodetect --enable-zlib \
+  --disable-everything --disable-doc --disable-debug --disable-network \
+  --disable-avdevice --disable-swscale --disable-ffplay \
+  --enable-ffmpeg --enable-ffprobe \
+  --enable-protocol=file,pipe \
+  --enable-demuxer=mp3,flac,aiff,wav,w64,mov,aac,ogg,ape,asf,wv,matroska \
+  --enable-decoder="$(join "${decoders[@]}")" \
+  --enable-parser=mpegaudio,flac,aac,aac_latm,vorbis,opus,ac3,dca,mlp,mjpeg,png \
+  --enable-encoder=aac,pcm_s16le,pcm_s32le,pcm_f32le \
+  --enable-muxer=mp4,pcm_s16le,pcm_s32le,pcm_f32le,hash \
+  --enable-filter=aresample,aformat,anull,atrim,asetnsamples \
+  --enable-bsf=aac_adtstoasc \
+  | tee "$work/configure.log" | sed -n '/^License:/p'
+
+printf '\n%s\n' "make"
+make -j"$(sysctl -n hw.ncpu)" > "$work/make.log" 2>&1 || { tail -40 "$work/make.log"; exit 1; }
+
+cp ffmpeg ffprobe "$out/"
+strip -x "$out/ffmpeg" "$out/ffprobe"
+
+# the LGPL asks that the licence, and where the source is, travel with the binaries
+cp LICENSE.md COPYING.LGPLv2.1 "$out/"
+cat > "$out/SOURCE.txt" <<EOF
+ffmpeg $FFMPEG_VERSION, built from https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz
+(sha256 $FFMPEG_SHA256) by bin/build-ffmpeg-macos in https://github.com/deviationist/cratedig,
+which holds the exact configuration. Licensed under the LGPL v2.1 or later; see COPYING.LGPLv2.1.
+EOF
+
+printf '\n%s\n' "$out"
+ls -la "$out"
+otool -L "$out/ffmpeg" | tail -n +2
+
+printf '\n%s\n' "ffmpeg built"
