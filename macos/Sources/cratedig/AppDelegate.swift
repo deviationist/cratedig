@@ -61,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var shownSettingsForTesting = false
     private let window = MainWindow()
     private let settingsWindow = SettingsWindow()
+    private let updater = Updater()
 
     /// Settings while it is open, to hear the router's answer as it comes.
     private weak var settingsModel: SettingsModel?
@@ -402,6 +403,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle: "Open cratedig", action: #selector(showMainWindow(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Settings…", action: #selector(showSettings(_:)), keyEquivalent: "")
+        if let check = updater.menuItem() {
+            menu.addItem(check)
+        }
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit cratedig", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         item.menu = menu
@@ -414,6 +418,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let app = NSMenu()
         app.addItem(withTitle: "About cratedig", action: #selector(showAbout(_:)), keyEquivalent: "")
+        if let check = updater.menuItem() {
+            app.addItem(check)
+        }
         app.addItem(.separator())
         app.addItem(withTitle: "Settings…", action: #selector(showSettings(_:)), keyEquivalent: ",")
         app.addItem(.separator())

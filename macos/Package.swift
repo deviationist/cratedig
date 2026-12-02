@@ -9,10 +9,20 @@ import PackageDescription
 let package = Package(
     name: "cratedig",
     platforms: [.macOS(.v14)],
+    dependencies: [
+        // updates: an appcast and signed archives on GitHub Releases (MIT); pinned, and in step with the tools
+        // bin/release-macos downloads to sign updates
+        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1"),
+    ],
     targets: [
         .executableTarget(
             name: "cratedig",
-            path: "Sources/cratedig"
+            dependencies: [.product(name: "Sparkle", package: "Sparkle")],
+            path: "Sources/cratedig",
+            linkerSettings: [
+                // the framework travels in the app, in Contents/Frameworks
+                .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]),
+            ]
         ),
     ]
 )

@@ -19,3 +19,6 @@ global.json
 .claude
 # the Mac app's Swift build
 /macos/.build/
+
+# a local Soulseek test account, for trying the Mac app (never committed)
+.credentials

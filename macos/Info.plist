@@ -35,6 +35,20 @@
         <key>NSAllowsLocalNetworking</key>
         <true/>
     </dict>
+    <!-- updates (Sparkle): checked daily against the latest GitHub Release, installed only when the user says so, and
+         only if signed with the key whose public half bin/build-macos fills in. Without that key there is no updater -->
+    <key>SUFeedURL</key>
+    <string>https://github.com/deviationist/cratedig/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>@SPARKLE_PUBLIC_KEY@</string>
+    <key>SUEnableAutomaticChecks</key>
+    <true/>
+    <key>SUScheduledCheckInterval</key>
+    <integer>86400</integer>
+    <key>SUAutomaticallyUpdate</key>
+    <false/>
+    <key>SUAllowsAutomaticUpdates</key>
+    <false/>
     <!-- what macOS shows when it asks for folder access on the app's behalf -->
     <key>NSDownloadsFolderUsageDescription</key>
     <string>cratedig saves your finished downloads in a cratedig folder in Downloads.</string>
