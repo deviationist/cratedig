@@ -105,6 +105,9 @@ public static class Profiles
         ["web:alwayswide"] = "true",
         ["web:hidelogout"] = "true",
 
+        // a column per detail, sortable, is how a collection is looked through on a screen this size
+        ["web:defaulttableview"] = "true",
+
         // HTTPS has a listener and an address of its own, and without one it listens on every interface: off, since
         // the app talks to the server over loopback, and on loopback only should anyone turn it back on
         ["web:https:disabled"] = "true",

@@ -177,6 +177,7 @@ default.
 | `metrics.runtime_stats` (new) | on (`Program.cs:1535` starts them whatever `metrics.enabled` says) | off | Listening to runtime events costs CPU and nobody reads them on a Mac. Checked: the dashboard does not use them; it reads `process_*` and `dotnet_total_memory_bytes`, which come from the default collectors. |
 | `transfers.download.destination.exists` (exists, new value `number`) | `rename`: `Track_638712345678901234.flac` | `number`: `Track (2).flac` | See *Phase 2*. |
 | `transfers.download.destination.finder_names` (new) | off | on | See *Phase 2*. |
+| `web.default_table_view` (new) | off: cards, and grouped results | on | Results and transfers start in the Table View. A default, not an instruction: a browser where the toggle has been used keeps its own choice, as with transfers' default sort. |
 | Thread pool spinning (runtime setting, not an option): `System.Threading.ThreadPool.UnfairSemaphoreSpinLimit=0` | workers spin before they sleep | built into the Mac server (`-p:CratedigDesktop=true`) | Measured: idle CPU 3.2% → 1.9% (see *Where the idle CPU goes*). |
 | Garbage collector (runtime settings, not options) | the Web SDK turns on server GC; the Docker image switches it off with environment variables | workstation GC with `ConserveMemory=9`, built into the Mac server (`-p:CratedigDesktop=true`) | Measured: a native build left on server GC grows to 677 MB after one search and stays there. See *Phase 0*. |
 

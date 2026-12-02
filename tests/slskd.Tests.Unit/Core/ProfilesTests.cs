@@ -148,6 +148,7 @@ public class ProfilesTests
         Assert.False(options.Transfers.Download.Destination.FinderNames);
         Assert.False(options.Web.AlwaysWide);
         Assert.False(options.Web.HideLogOut);
+        Assert.False(options.Web.DefaultTableView);
         Assert.False(options.Shares.MusicOnly);
         Assert.Null(options.Web.IpAddress);
         Assert.False(options.Web.Https.Disabled);
@@ -210,6 +211,7 @@ public class ProfilesTests
         Assert.True(options.Transfers.Download.Destination.FinderNames);
         Assert.True(options.Web.AlwaysWide);
         Assert.True(options.Web.HideLogOut);
+        Assert.True(options.Web.DefaultTableView);
         Assert.True(options.Shares.MusicOnly);
         Assert.False(options.Metrics.RuntimeStats);
         Assert.Equal("audio/aiff", Codecs.OriginalType(".aiff", options.Player.Originals));

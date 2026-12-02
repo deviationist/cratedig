@@ -2877,6 +2877,15 @@ namespace slskd
             public bool HideLogOut { get; init; } = false;
 
             /// <summary>
+            ///     Gets a value indicating whether search results and transfers start in the Table View. A default
+            ///     rather than an instruction: a browser where the toggle has been used keeps its own choice.
+            /// </summary>
+            [Argument(default, "default-table-view")]
+            [EnvironmentVariable("DEFAULT_TABLE_VIEW")]
+            [Description("start search results and transfers in the Table View")]
+            public bool DefaultTableView { get; init; } = false;
+
+            /// <summary>
             ///     Gets HTTPS options.
             /// </summary>
             [Validate]

@@ -1,4 +1,4 @@
-import { isWide, offersLogOut, offersWideToggle } from './layout';
+import { isWide, offersLogOut, offersWideToggle, tableView } from './layout';
 
 describe('layout', () => {
   it('follows the toggle unless the server says always wide', () => {
@@ -18,5 +18,18 @@ describe('layout', () => {
     expect(offersLogOut({})).toBe(true);
     expect(offersLogOut(undefined)).toBe(true);
     expect(offersLogOut({ web: { hideLogOut: true } })).toBe(false);
+  });
+
+  it('starts in the Table View only where the server says so', () => {
+    expect(tableView(null, {})).toBe(false);
+    expect(tableView(null, undefined)).toBe(false);
+    expect(tableView(null, { web: { defaultTableView: true } })).toBe(true);
+  });
+
+  it('keeps the choice a browser has made, either way', () => {
+    const tableByDefault = { web: { defaultTableView: true } };
+
+    expect(tableView(false, tableByDefault)).toBe(false);
+    expect(tableView(true, {})).toBe(true);
   });
 });

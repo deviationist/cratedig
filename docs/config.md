@@ -111,6 +111,7 @@ The **preset** holds defaults suited to the desktop. Each is an ordinary option,
 | `transfers.download.destination.finder_names`   | `true`                               | The downloads folder is looked at in Finder                 |
 | `web.always_wide`                               | `true`                               | The window is the app, not a page beside others in a browser |
 | `web.hide_log_out`                              | `true`                               | The app logs its window in; logging out would strand it at a login page |
+| `web.default_table_view`                        | `true`                               | Results and transfers start in the Table View               |
 | `player.originals`                              | `flac,wav,mp3,ogg,opus,aiff,aif,m4a` | The Mac's web view plays AIFF and M4A as they are           |
 | `metrics.runtime_stats`                         | `false`                              | Nothing scrapes Prometheus on a desktop                     |
 
@@ -1308,11 +1309,13 @@ Logging of HTTP requests is disabled by default.
 | `--offline-message`        | `SLSKD_OFFLINE_MESSAGE`        | What the installed app says when slskd is unreachable |
 | `--always-wide`            | `SLSKD_ALWAYS_WIDE`            | Always use the full width of the window, with no Wide toggle |
 | `--hide-log-out`           | `SLSKD_HIDE_LOG_OUT`           | Leave Log Out out of the menu                       |
+| `--default-table-view`     | `SLSKD_DEFAULT_TABLE_VIEW`     | Start search results and transfers in the Table View |
 
 `always_wide` makes the page use the full width of the window in every browser, and takes the Wide toggle out of the menu. Without it, the
 page is held to 1200px until the toggle widens it, and each browser keeps its own choice. `hide_log_out` takes Log Out out of the menu, for
-an app that logs its own window in: there, logging out leads to a login page with credentials nobody knows. Both are off by default, and
-on under the `desktop` [profile](#profiles).
+an app that logs its own window in: there, logging out leads to a login page with credentials nobody knows. `default_table_view` starts
+search results and the Downloads and Uploads pages in the Table View; it is a default, not an instruction, so a browser where the toggle has
+been used keeps its own choice. All three are off by default, and on under the `desktop` [profile](#profiles).
 
 The web UI renders every date and time in the locale given by `locale`, a BCP 47
 tag. This sets date order, separators and month names: `en-GB` gives
