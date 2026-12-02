@@ -1350,6 +1350,43 @@ time {
   max-width: 2400px !important;
 }
 
+/* The desktop menu, when its items do not fit the window (lib/navFit.js sets
+   `data-fit` on it, a step at a time, until they do).
+
+   `tight`: Semantic gives each labelled item 6em at least and 1.14em either
+   side, which is room the labels mostly do not need. Fourteen items need
+   1242px as drawn and about 1000 like this.
+
+   `icons`: the labels go, for a window narrower still. A label is a bare text
+   node beside the icon, so it is taken away with the item's font size, and
+   everything else in the item is given a size of its own in px -- the icon's
+   was in em, and would have gone with it. The text is still there for a
+   screen reader, and navFit adds it as a tooltip. The count badges already
+   carry their own 10px.
+
+   Desktop only: the phone layout restyles this same menu as its panel. */
+@media only screen and (min-width: 768px) and (min-height: 501px), only screen and (min-width: 768px) and (orientation: portrait) {
+  .ui.sidebar.navigation[data-fit] .item {
+    min-width: 0 !important;
+    padding-left: 8px !important;
+    padding-right: 8px !important;
+  }
+
+  .ui.sidebar.navigation[data-fit='icons'] .item {
+    font-size: 0 !important;
+    padding-top: 13px !important;
+    padding-bottom: 13px !important;
+  }
+
+  /* an icon, or a group of them (the connection's plug and its badge, a
+     pending action's mark): `.menu-icon-group` is sized in em as well */
+  .ui.sidebar.navigation[data-fit='icons'] .item > .icon:not(.dropdown),
+  .ui.sidebar.navigation[data-fit='icons'] .item > .icons {
+    font-size: 24px !important;
+    margin-bottom: 0 !important;
+  }
+}
+
 /* The toggle only lifts a 1200px cap, so in a window no wider than that --
    every phone, and tablets short of a 12.9" iPad in landscape -- it changes
    nothing and is only a menu entry that seems broken. 1220 leaves room for a
