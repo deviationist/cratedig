@@ -5,7 +5,8 @@ Mac server folder are built (`bin/build-ffmpeg-macos`, `bin/publish-macos`).
 Phases 1 and 2 are built and tested. Phase 3's app runs: `bin/build-macos`
 makes `dist/macos/cratedig.app`, which starts its server, shows the UI logged in,
 survives the server or itself being killed, and quits cleanly. Its remaining
-items are listed under Phase 3. Phase 4 (first run and settings) is next.
+items are listed under Phase 3. Phase 4's setup (sign in, share music) and
+Settings are built, with sharing made safe; what is left is listed under Phase 4.
 
 ## Goal
 
@@ -308,19 +309,82 @@ Launched with a scratch home (`CRATEDIG_HOME`), the test account, and
 
 ## Phase 4: First run and settings
 
-1. Welcome: what cratedig is, and "quit Nicotine+/SoulseekQt first". The same
-   account logged in twice keeps logging itself out.
-2. Soulseek account: an existing username and password (a new name registers
-   itself on first login, as in other clients).
-3. Downloads folder: `~/Downloads/cratedig` unless they choose another, with the
-   permission prompt explained.
-4. Shared folders, picked with Finder's folder picker. *Share my downloads* is
-   ticked by default, because people who share nothing get blocked on Soulseek.
-5. Optional: import these settings from Nicotine+ if it is installed.
+### Built
 
-The **desktop settings page** replaces the YAML editor: account, folders,
-shares, speed limits, upload slots, notifications. It writes through the same
-options the YAML holds.
+The setup and Settings are the app's own (SwiftUI, `macos/Sources/cratedig`),
+not pages of the web UI: they come before the server can sign in, and choosing
+folders needs Finder's picker and macOS's folder permissions.
+
+- **Welcome** (first screen): "I have a Soulseek account" or "I'm new to
+  Soulseek", and Not Now. Soulseek has no sign-up: it makes an account the first
+  time a name it does not know signs in. So signing in and making an account
+  are one act to Soulseek, and the app asks which the user means, rather than
+  leaving them to find out that the login screen is also the register screen.
+- **Sign in** or **Create your account** (second screen), from that choice, with
+  Back (`Account.swift`). Signing in warns that a misspelled name silently makes
+  an empty new account. Creating one asks for the password twice and says to
+  write it down, since there is no email to reset it with. Both restart the
+  server with the account and read the server's state: the new
+  `server.refusalReason` carries Soulseek's own word, and each is worded for the
+  path taken:
+  - `INVALIDPASS`: the name exists. "Choose another" when creating; "not its
+    password" when signing in.
+  - `INVALIDUSERNAME`: the name is not allowed.
+  - `SVRFULL`/`SVRPRIVATE`: Soulseek is not taking sign-ins.
+  - `kicked`: signed in elsewhere.
+  - No answer: offline.
+
+  Checked live: a wrong password gives `refusal: login`, `refusalReason:
+  INVALIDPASS`; the right one, logged in with neither.
+- **Share your music** (second screen): folders through Finder's picker, checked
+  before they are accepted (`SharedFolders.swift`, below); *Share what you
+  download* on by default; what leaves the Mac said in so many words; Skip for Now.
+- **Settings** (⌘,, also in the menu bar): the account (signed in as, or sign in
+  or create one here, the same choice as a toggle, keeping the old account if the
+  new one is refused), the shared folders
+  with the same checks, and where downloads go. Applying restarts the server for
+  a moment. Opening Settings from the setup leaves the setup, as Not Now does.
+- **Server change, additive:** `server.refusal` and `server.refusalReason` in the
+  application state, set when Soulseek refuses the login (with its reason, out of
+  the client library's message: `Core/LoginRefusal.cs`, tested) or another client
+  signs in with the account, and cleared on the next login. (`kicked` is not checked: a Mac runs one
+  server at a time, so the same account cannot sign in twice from here.)
+
+### Sharing safety
+
+Three layers, each enough on its own for the common mistakes:
+
+1. **The app refuses** a folder that is plainly not a music folder before
+   anything in it is looked at: the whole disk, `/Users`, macOS's own folders,
+   the home folder, anything in `Library` (except iCloud Drive's folders),
+   anything hidden, cratedig's own folders, the downloads folder (it has its own
+   switch), and a folder inside or around one already shared. It asks first for
+   a folder likely to hold more than music: Documents, Desktop, Downloads,
+   Pictures, Movies, iCloud Drive, a whole drive.
+2. **The server shares only music** under the desktop profile:
+   `shares.music_only` (off by default; `Shares/SharedMusic.cs`). A file is
+   shared if it is audio, or a picture in a folder that also holds audio (cover
+   art). Playlists and rip logs, which can name paths on the Mac, are not. A
+   folder left with nothing shared is not listed, so its name is not seen either.
+3. **What the server never shared anyway**, now checked: hidden files and
+   folders (dot-files, `.DS_Store`, `._` metadata, Finder's hidden flag), and
+   links leading out of a share, to folders or to files. Peers see the share's
+   alias (the folder's own name), never its path on the Mac; two shares with the
+   same name are numbered, since the server refuses shares that collide.
+
+Checked with a share built of traps (a photo folder, a PDF, a playlist, a rip
+log, a hidden folder, links out): the default shares the photo, the PDF, the
+playlist and the log; the desktop shares the album's audio and its cover, and
+nothing else, not even the other folders' names.
+
+### Still to do
+
+- **Show the refusal in the UI** while the app runs: today the setup and Settings
+  say why a sign-in failed, but a later refusal (the account signed in from
+  Nicotine+) shows only as Disconnected. A menu bar line, and a notification.
+- **Change the downloads folder** in Settings (it only shows where they go).
+- **Import from Nicotine+**, if it is installed: optional.
+- **More of Settings:** speed limits and upload slots, then notifications.
 
 ## Phase 5: Connectivity
 
