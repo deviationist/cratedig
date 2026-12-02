@@ -80,6 +80,49 @@ curl --location --request PATCH 'http://localhost:5030/api/v0/options' \
 
 Note: the Soulseek server is updated to reflect changes in `listenPort` automatically; there is no need to reconnect.
 
+## Profiles
+
+A profile changes what the configuration is made of, for running the application somewhere other than an always-on server. It is chosen
+when the application starts, with `--profile` or `SLSKD_PROFILE`, and never from the configuration file, because it decides what that file
+sits between. Without one, the profile is `server`, which adds nothing: the configuration is exactly what it would have been before profiles
+existed, from the sources above.
+
+| Command Line | Environment Variable | Description                                           |
+| ------------ | -------------------- | ----------------------------------------------------- |
+| `--profile`  | `SLSKD_PROFILE`      | The profile to run under: `server` (the default) or `desktop` |
+
+`desktop` is for a machine that is on only some of the time, such as a laptop, run from an app on the same machine. It adds two sources:
+
+```
+Default Values < Profile Preset < Environment Variables < YAML Configuration File < Command Line Arguments < Run-Time Overlay < Profile Locks
+```
+
+The **preset** holds defaults suited to the desktop. Each is an ordinary option, and anything the user sets wins over it:
+
+| Option                                          | Desktop value                        | Why                                                         |
+| ----------------------------------------------- | ------------------------------------ | ----------------------------------------------------------- |
+| `web.ip_address`                                | `127.0.0.1`                          | The app on the same machine is the only client              |
+| `web.https.disabled`                            | `true`                               | The app talks to the server over loopback                   |
+| `web.https.ip_address`                          | `127.0.0.1`                          | HTTPS has an address of its own, and listens everywhere without one |
+| `soulseek.distributed_network.disable_children` | `true`                               | Relaying other users' searches costs a laptop wakeups and traffic; the user's own files are still searched |
+| `shares.cache.workers`                          | `2`                                  | A first scan should not occupy every core                   |
+| `player.originals`                              | `flac,wav,mp3,ogg,opus,aiff,aif,m4a` | The Mac's web view plays AIFF and M4A as they are           |
+| `metrics.runtime_stats`                         | `false`                              | Nothing scrapes Prometheus on a desktop                     |
+
+The **locks** keep off the features that only work on a machine that is always on and that others can reach. They come after every
+other source, the run-time overlay included, so nothing switches them back on:
+
+| Option                                                  | Why                                                                 |
+| ------------------------------------------------------- | ------------------------------------------------------------------- |
+| `transfers.share_links.enabled`                         | A link is opened by someone else, whenever they choose               |
+| `relay.enabled`                                         | A relay controller and its agents reach each other across machines   |
+| `metrics.enabled`                                       | Prometheus pulls from an address it can always reach                 |
+| `integrations.vpn.enabled`                              | The Gluetun integration is a container beside a container            |
+| `integrations.notifications.events.connection_lost.enabled` | A laptop closing its lid or changing network is not news         |
+
+The endpoints of the share link and relay features are not mapped under `desktop`, so a request for them finds nothing. Features that work
+on a desktop but need setting up (mail, ntfy, Pushbullet, webhooks, scripts, FTP, OneTagger) are left as they are: off unless configured.
+
 # Remote Configuration
 
 The application contains APIs for retrieving and updating the YAML configuration file. By default, this option is disabled. Applications run within untrusted networks, especially those where the application is internet-facing, should consider the risks of enabling this option.
@@ -220,6 +263,7 @@ because iOS starts sound only inside the tap that asked for it, and fetching a t
 | `--player`         | `SLSKD_PLAYER`           | Determines whether the player is enabled           |
 | `--player-ffmpeg`  | `SLSKD_PLAYER_FFMPEG`    | The ffmpeg executable, by name or absolute path    |
 | `--player-ffprobe` | `SLSKD_PLAYER_FFPROBE`   | The ffprobe executable, by name or absolute path   |
+| `--player-originals` | `SLSKD_PLAYER_ORIGINALS` | Comma separated extensions sent as they are to a browser that plays them |
 
 #### **YAML**
 ```yaml
@@ -227,6 +271,7 @@ player:
   enabled: true
   ffmpeg: ffmpeg
   ffprobe: ffprobe
+  originals: flac,wav,mp3,ogg,opus  # may also name aiff, aif and m4a
   bitrate: 320        # kbps, for a file the browser cannot play as it is (MP3 tops out at 320)
   cache:
     directory: ~      # default: player-cache under the application's data directory
@@ -234,8 +279,10 @@ player:
     ttl: 30           # days a transcode is kept unused; 0 keeps them to the capacity
 ```
 
-The player sends a file as it is whenever the browser says it plays the format -- FLAC, WAV, MP3 and Ogg in every current browser -- and
-transcodes only what it cannot, such as AIFF, or a file it was sure of that would not play after all. A transcode made at another bitrate is made again
+The player sends a file as it is whenever the browser says it plays the format and `originals` names it -- FLAC, WAV, MP3 and Ogg in every
+current browser -- and transcodes only what it cannot, or a file it was sure of that would not play after all. AIFF and M4A are left out by
+default because Chrome and Firefox do not play AIFF, and an M4A may be ALAC, which Chrome does not. Safari plays both, so where Safari or a
+Mac's web view is the only browser, adding `aiff,aif,m4a` sends nearly everything as it is. A transcode made at another bitrate is made again
 on its next play.
 
 A track's waveform and transcodes are dropped with it when slskd deletes its file. Transcodes of files that went any other way -- moved, or deleted
@@ -1989,6 +2036,7 @@ If the application will be exposed to the internet, it's a good idea to leave th
 | `--metrics-no-auth`  | `SLSKD_METRICS_NO_AUTH`    | Disables authentication for the metrics endpoint          |
 | `--metrics-username` | `SLSKD_METRICS_USERNAME`   | The username for the metrics endpoint                     |
 | `--metrics-password` | `SLSKD_METRICS_PASSWORD`   | The password for the metrics endpoint                     |
+| `--metrics-runtime-stats` | `SLSKD_METRICS_RUNTIME_STATS` | Collects .NET runtime statistics (GC, thread pool, contention, JIT, exceptions, sockets) for the endpoint |
 
 #### **YAML**
 
@@ -1996,6 +2044,7 @@ If the application will be exposed to the internet, it's a good idea to leave th
 metrics:
   enabled: false
   url: /metrics
+  runtime_stats: true   # collected whether or not the endpoint is enabled; listening for them costs CPU
   authentication:
     disabled: false
     username: slskd

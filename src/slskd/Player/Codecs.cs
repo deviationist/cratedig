@@ -102,6 +102,12 @@ public static class Codecs
     public const string Bitrate = "{bitrate}";
 
     /// <summary>
+    ///     The formats offered as they are unless <c>player.originals</c> says otherwise: the ones every browser may
+    ///     play.
+    /// </summary>
+    public const string DefaultOriginals = "flac,wav,mp3,ogg,opus";
+
+    /// <summary>
     ///     The encodings, by name.
     /// </summary>
     public static readonly IReadOnlyDictionary<string, Codec> ByName = new Dictionary<string, Codec>(StringComparer.Ordinal)
@@ -116,17 +122,26 @@ public static class Codecs
     ///     The files a browser may be sent as they are, when it says it can play them, and their content types.
     /// </summary>
     /// <remarks>
-    ///     Asked for by the player, never assumed: only the browser knows what it plays, so the player asks it, and
-    ///     falls back to a transcode when a file it was sure of will not play after all. Not AIFF, which no browser
-    ///     plays, and not M4A, which may be ALAC, which Chrome does not.
+    ///     <para>
+    ///         Asked for by the player, never assumed: only the browser knows what it plays, so the player asks it, and
+    ///         falls back to a transcode when a file it was sure of will not play after all.
+    ///     </para>
+    ///     <para>
+    ///         Which of these are offered is <c>player.originals</c>. By default not AIFF, which Chrome and Firefox do
+    ///         not play, and not M4A, which may be ALAC, which Chrome does not. WebKit plays both, so where the only
+    ///         browser is a Mac's web view (the desktop profile) they are offered too.
+    ///     </para>
     /// </remarks>
-    public static readonly IReadOnlyDictionary<string, string> Originals = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    public static readonly IReadOnlyDictionary<string, string> OriginalTypes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
         [".flac"] = "audio/flac",
         [".wav"] = "audio/wav",
         [".mp3"] = "audio/mpeg",
         [".ogg"] = "audio/ogg",
         [".opus"] = "audio/ogg",
+        [".aiff"] = "audio/aiff",
+        [".aif"] = "audio/aiff",
+        [".m4a"] = "audio/mp4",
     };
 
     /// <summary>
@@ -159,4 +174,31 @@ public static class Codecs
     /// <returns>The content type, or null.</returns>
     public static string PassthroughType(string filename, long size)
         => size <= PassthroughMaxBytes && Passthrough.TryGetValue(Path.GetExtension(filename), out var type) ? type : null;
+
+    /// <summary>
+    ///     The content type <paramref name="extension"/> is sent under as it is, when <paramref name="offered"/> (a
+    ///     comma separated list of extensions, as <c>player.originals</c> holds it) offers it; otherwise null.
+    /// </summary>
+    /// <param name="extension">The file's extension, with its dot.</param>
+    /// <param name="offered">The extensions offered.</param>
+    /// <returns>The content type, or null.</returns>
+    public static string OriginalType(string extension, string offered)
+        => Extensions(offered).Contains(extension ?? string.Empty) && OriginalTypes.TryGetValue(extension, out var type) ? type : null;
+
+    /// <summary>
+    ///     The entries of <paramref name="offered"/> that are not formats this can send as they are.
+    /// </summary>
+    /// <param name="offered">The extensions offered, comma separated.</param>
+    /// <returns>The unknown entries, as given.</returns>
+    public static IReadOnlyList<string> UnknownOriginals(string offered)
+        => (offered ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(e => !OriginalTypes.ContainsKey("." + e.TrimStart('.')))
+            .ToList();
+
+    private static HashSet<string> Extensions(string offered)
+        => (offered ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(e => "." + e.TrimStart('.'))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 }

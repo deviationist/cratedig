@@ -1,0 +1,300 @@
+// <copyright file="ProfilesTests.cs" company="Robert S.">
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) 2026 Robert S.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: 2026 Robert S.
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
+// </copyright>
+
+namespace slskd.Tests.Unit.Core;
+
+using System;
+using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
+using System.Linq;
+using System.Reflection;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.Memory;
+using slskd.Configuration;
+using slskd.Core.API;
+using slskd.Player;
+using slskd.Search.API;
+using slskd.Transfers.ShareLinks.API;
+using Xunit;
+
+/// <summary>
+///     The profiles: that <c>server</c> changes nothing, so a deployment that names none behaves as it always did; that
+///     <c>desktop</c> is configuration beneath the user's and locks above it; and that every controller has been
+///     decided on.
+/// </summary>
+public class ProfilesTests
+{
+    private const string Section = "slskd";
+
+    /// <summary>
+    ///     Every controller that exists in both profiles. A controller in neither this list nor
+    ///     <see cref="Profiles.ServerOnlyControllers"/> fails <see cref="Every_controller_is_decided_on"/>: whoever adds
+    ///     one decides whether a machine that is only sometimes on, and that nobody else can reach, can have it.
+    /// </summary>
+    private static readonly string[] BothProfiles =
+    [
+        "ApplicationController",
+        "CompareController",
+        "ConversationsController",
+        "DebugController",
+        "EventsController",
+        "FilesController",
+        "LogsController",
+        "MailController",
+        "MetricsController",
+        "NotificationsController",
+        "OneTaggerController",
+        "OptionsController",
+        "PlayerController",
+        "ReportsController",
+        "RoomsController",
+        "SearchesController",
+        "ServerController",
+        "SessionController",
+        "SharesController",
+        "TransfersController",
+        "UsersController",
+        "WatchesController",
+    ];
+
+    public static IEnumerable<object[]> Controllers()
+        => typeof(Program).Assembly.GetTypes()
+            .Where(type => typeof(ControllerBase).IsAssignableFrom(type) && !type.IsAbstract)
+            .Select(type => new object[] { type });
+
+    [Theory]
+    [MemberData(nameof(Controllers))]
+    public void Every_controller_is_decided_on(Type controller)
+    {
+        var serverOnly = Profiles.ServerOnlyControllers.Contains(controller);
+        var both = BothProfiles.Contains(controller.Name);
+
+        Assert.True(serverOnly ^ both, $"{controller.Name} must be in exactly one of Profiles.ServerOnlyControllers and {nameof(ProfilesTests)}.{nameof(BothProfiles)}");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("server")]
+    [InlineData(" Server ")]
+    public void The_server_profile_changes_nothing(string profile)
+    {
+        Assert.Equal(Profiles.Server, Profiles.Normalize(profile));
+        Assert.Empty(Profiles.Preset(profile, Section));
+        Assert.Empty(Profiles.Locks(profile, Section));
+        Assert.All(Controllers().Select(c => (Type)c[0]), c => Assert.True(Profiles.Has(c, profile)));
+    }
+
+    [Fact]
+    public void The_server_profile_adds_no_configuration_at_all()
+    {
+        var root = (IConfigurationRoot)new ConfigurationBuilder()
+            .AddDefaultValues(typeof(slskd.Options))
+            .AddProfilePreset(Profiles.Server, Section)
+            .AddProfileLocks(Profiles.Server, Section)
+            .Build();
+
+        var added = root.Providers.OfType<MemoryConfigurationProvider>().ToList();
+
+        Assert.Equal(2, added.Count);
+        Assert.All(added, provider => Assert.Empty(provider.GetChildKeys([], null)));
+    }
+
+    [Theory]
+    [InlineData("desktop", true)]
+    [InlineData("DESKTOP", true)]
+    [InlineData("server", true)]
+    [InlineData("laptop", false)]
+    public void Only_named_profiles_are_known(string profile, bool known)
+    {
+        Assert.Equal(known, Profiles.IsKnown(profile));
+    }
+
+    [Fact]
+    public void Every_desktop_value_is_an_option()
+    {
+        // a key that names no option binds to nothing and changes nothing, silently; this is where a typo shows
+        static bool IsOption(string key)
+        {
+            var type = typeof(slskd.Options);
+
+            foreach (var segment in key.Split(':').Skip(1))
+            {
+                var property = type.GetProperty(segment, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+
+                if (property is null || !property.CanWrite)
+                {
+                    return false;
+                }
+
+                type = property.PropertyType;
+            }
+
+            return true;
+        }
+
+        var desktop = Profiles.Preset(Profiles.Desktop, Section).Concat(Profiles.Locks(Profiles.Desktop, Section)).ToList();
+
+        Assert.NotEmpty(desktop);
+        Assert.All(desktop, pair => Assert.True(IsOption(pair.Key), $"{pair.Key} is not an option"));
+    }
+
+    [Fact]
+    public void The_desktop_preset_sets_its_values()
+    {
+        var options = Bind(new ConfigurationBuilder()
+            .AddDefaultValues(typeof(slskd.Options))
+            .AddProfilePreset(Profiles.Desktop, Section));
+
+        Assert.Equal("127.0.0.1", options.Web.IpAddress);
+        Assert.True(options.Web.Https.Disabled);
+        Assert.Equal("127.0.0.1", options.Web.Https.IpAddress);
+        Assert.True(options.Soulseek.DistributedNetwork.DisableChildren);
+        Assert.Equal(2, options.Shares.Cache.Workers);
+        Assert.False(options.Metrics.RuntimeStats);
+        Assert.Equal("audio/aiff", Codecs.OriginalType(".aiff", options.Player.Originals));
+        Assert.Equal("audio/mp4", Codecs.OriginalType(".m4a", options.Player.Originals));
+    }
+
+    [Fact]
+    public void The_desktop_preset_lies_beneath_the_users_configuration()
+    {
+        var options = Bind(new ConfigurationBuilder()
+            .AddDefaultValues(typeof(slskd.Options))
+            .AddProfilePreset(Profiles.Desktop, Section)
+            .AddInMemoryCollection(new Dictionary<string, string>
+            {
+                ["slskd:soulseek:distributednetwork:disablechildren"] = "false",
+                ["slskd:web:ipaddress"] = "0.0.0.0",
+            }));
+
+        Assert.False(options.Soulseek.DistributedNetwork.DisableChildren);
+        Assert.Equal("0.0.0.0", options.Web.IpAddress);
+    }
+
+    [Fact]
+    public void Nothing_the_desktop_preset_leaves_listening_on_the_network_but_soulseek()
+    {
+        // every address the web UI can be reached at is loopback, HTTPS included, which has an address of its own and
+        // listens everywhere without one
+        var options = Bind(new ConfigurationBuilder()
+            .AddDefaultValues(typeof(slskd.Options))
+            .AddProfilePreset(Profiles.Desktop, Section)
+            .AddInMemoryCollection(new Dictionary<string, string> { ["slskd:web:https:disabled"] = "false" }));
+
+        Assert.Equal("127.0.0.1", options.Web.IpAddress);
+        Assert.False(options.Web.Https.Disabled);
+        Assert.Equal("127.0.0.1", options.Web.Https.IpAddress);
+    }
+
+    [Fact]
+    public void The_desktop_locks_hold_against_everything()
+    {
+        var options = Bind(new ConfigurationBuilder()
+            .AddDefaultValues(typeof(slskd.Options))
+            .AddProfilePreset(Profiles.Desktop, Section)
+            .AddInMemoryCollection(new Dictionary<string, string>
+            {
+                ["slskd:transfers:sharelinks:enabled"] = "true",
+                ["slskd:relay:enabled"] = "true",
+                ["slskd:metrics:enabled"] = "true",
+                ["slskd:integrations:vpn:enabled"] = "true",
+                ["slskd:integrations:notifications:events:connectionlost:enabled"] = "true",
+            })
+            .AddProfileLocks(Profiles.Desktop, Section));
+
+        Assert.False(options.Transfers.ShareLinks.Enabled);
+        Assert.False(options.Relay.Enabled);
+        Assert.False(options.Metrics.Enabled);
+        Assert.False(options.Integrations.Vpn.Enabled);
+        Assert.False(options.Integrations.Notifications.Events.ConnectionLost.Enabled);
+    }
+
+    [Fact]
+    public void The_desktop_leaves_out_server_only_controllers()
+    {
+        static ControllerFeature Feature(string profile)
+        {
+            var feature = new ControllerFeature();
+            feature.Controllers.Add(typeof(ShareLinksController).GetTypeInfo());
+            feature.Controllers.Add(typeof(SearchesController).GetTypeInfo());
+            feature.Controllers.Add(typeof(OptionsController).GetTypeInfo());
+
+            new Profiles.ControllerFilter(profile).PopulateFeature([], feature);
+            return feature;
+        }
+
+        var desktop = Feature(Profiles.Desktop).Controllers.Select(c => c.AsType()).ToList();
+        var server = Feature(Profiles.Server).Controllers.Select(c => c.AsType()).ToList();
+
+        Assert.DoesNotContain(typeof(ShareLinksController), desktop);
+        Assert.Contains(typeof(SearchesController), desktop);
+        Assert.Contains(typeof(ShareLinksController), server);
+        Assert.Equal(3, server.Count);
+    }
+
+    [Fact]
+    public void Originals_default_to_what_every_browser_may_play()
+    {
+        var offered = new slskd.Options().Player.Originals;
+
+        Assert.Equal(Codecs.DefaultOriginals, offered);
+        Assert.Equal("audio/flac", Codecs.OriginalType(".flac", offered));
+        Assert.Null(Codecs.OriginalType(".aiff", offered));
+        Assert.Null(Codecs.OriginalType(".aif", offered));
+        Assert.Null(Codecs.OriginalType(".m4a", offered));
+    }
+
+    [Theory]
+    [InlineData("flac,wav", true)]
+    [InlineData(" .FLAC , aiff ", true)]
+    [InlineData("", true)]
+    [InlineData("flac,wma", false)]
+    [InlineData("exe", false)]
+    public void Originals_name_only_formats_that_can_be_sent_as_they_are(string originals, bool valid)
+    {
+        var player = new slskd.Options.PlayerOptions { Originals = originals };
+
+        var results = player.Validate(new ValidationContext(player)).ToList();
+
+        Assert.Equal(valid, results.Count == 0);
+    }
+
+    private static slskd.Options Bind(IConfigurationBuilder builder)
+    {
+        var options = new slskd.Options();
+        builder.Build().GetSection(Section).Bind(options, o => o.BindNonPublicProperties = true);
+        return options;
+    }
+}

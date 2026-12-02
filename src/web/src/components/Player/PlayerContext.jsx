@@ -77,8 +77,14 @@ const emit = (type, current) =>
     new CustomEvent('slskd:player', { detail: { current, type } }),
   );
 
-export const PlayerProvider = ({ children, enabled = true }) => {
+export const PlayerProvider = ({ children, enabled = true, originals }) => {
   const audio = useRef(null);
+
+  // the formats the server sends as they are (player.originals); held in a ref
+  // so a track already loading is not reloaded when the options arrive
+  const offered = useRef(originals);
+  offered.current = originals;
+
   const ticket = useRef(null);
   const [hasTicket, setHasTicket] = useState(false);
   const [available, setAvailable] = useState(enabled);
@@ -189,7 +195,8 @@ export const PlayerProvider = ({ children, enabled = true }) => {
       setFailed('');
       setEnded(false);
       original.current =
-        !refused.current.has(track.id) && playsOriginal(element, track.format);
+        !refused.current.has(track.id) &&
+        playsOriginal(element, track.format, offered.current);
       element.src = audioUrl(track.id, ticket.current, CODEC, {
         original: original.current,
       });

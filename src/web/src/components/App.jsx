@@ -611,7 +611,10 @@ class App extends Component {
     return (
       // the player wraps the app rather than one page, so a track keeps playing
       // across a navigation: the answer to "what was that" is often elsewhere
-      <PlayerProvider enabled={!isAgent}>
+      <PlayerProvider
+        enabled={!isAgent}
+        originals={applicationOptions?.player?.originals}
+      >
         {/* what is unread in chat and in rooms, from the server's pushed
             state, for the menu's badges and the pages alike */}
         <UnreadProviders

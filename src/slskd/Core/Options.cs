@@ -242,6 +242,18 @@ namespace slskd
         public string ConfigurationFile { get; init; } = Program.DefaultConfigurationFile;
 
         /// <summary>
+        ///     Gets the profile the application runs under: <c>server</c>, the default, or <c>desktop</c>. See
+        ///     <see cref="Profiles"/>. Read by Program before any configuration, from the command line or the environment
+        ///     only; it is here so that it is documented, and so the web UI can see it.
+        /// </summary>
+        [Argument(default, "profile")]
+        [EnvironmentVariable("PROFILE")]
+        [Description("the profile to run under: server (the default) or desktop")]
+        [YamlIgnore]
+        [RequiresRestart]
+        public string Profile => Program.Profile;
+
+        /// <summary>
         ///     Gets relay options.
         /// </summary>
         [Validate]
@@ -398,7 +410,7 @@ namespace slskd
         /// <summary>
         ///     Player options: auditioning finished downloads in the browser.
         /// </summary>
-        public class PlayerOptions
+        public class PlayerOptions : IValidatableObject
         {
             /// <summary>
             ///     Gets a value indicating whether the player is enabled.
@@ -427,6 +439,15 @@ namespace slskd
             public string Ffprobe { get; init; } = "ffprobe";
 
             /// <summary>
+            ///     Gets the formats, as comma separated extensions, that are sent as they are to a browser that says it
+            ///     plays them, rather than transcoded. Each must be one of <see cref="slskd.Player.Codecs.OriginalTypes"/>.
+            /// </summary>
+            [Argument(default, "player-originals")]
+            [EnvironmentVariable("PLAYER_ORIGINALS")]
+            [Description("comma separated extensions sent as they are to a browser that plays them")]
+            public string Originals { get; init; } = slskd.Player.Codecs.DefaultOriginals;
+
+            /// <summary>
             ///     Gets the cache options.
             /// </summary>
             [Validate]
@@ -443,6 +464,17 @@ namespace slskd
             /// </summary>
             [Validate]
             public PlayerAnalysisOptions Analysis { get; init; } = new PlayerAnalysisOptions();
+
+            /// <inheritdoc/>
+            public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+            {
+                var unknown = slskd.Player.Codecs.UnknownOriginals(Originals);
+
+                if (unknown.Count > 0)
+                {
+                    yield return new ValidationResult($"The {nameof(Originals)} field names {string.Join(", ", unknown)}, which cannot be sent as they are; it may name {string.Join(", ", slskd.Player.Codecs.OriginalTypes.Keys.Select(k => k.TrimStart('.')))}");
+                }
+            }
 
             /// <summary>
             ///     Where transcodes and waveforms are kept.
@@ -2349,6 +2381,17 @@ namespace slskd
             [Description("url for metrics")]
             [RequiresRestart]
             public string Url { get; init; } = "/metrics";
+
+            /// <summary>
+            ///     Gets a value indicating whether .NET runtime statistics (garbage collection, the thread pool, lock
+            ///     contention, the JIT, exceptions, sockets) are collected for the metrics endpoint. Collecting them
+            ///     means listening for the runtime's events, which costs CPU whether or not anything reads them.
+            /// </summary>
+            [Argument(default, "metrics-runtime-stats")]
+            [EnvironmentVariable("METRICS_RUNTIME_STATS")]
+            [Description("collect .NET runtime statistics for the metrics endpoint")]
+            [RequiresRestart]
+            public bool RuntimeStats { get; init; } = true;
 
             /// <summary>
             ///     Gets metrics endpoint authentication options.
