@@ -21,6 +21,7 @@ import UnreadBadge from './Chat/UnreadBadge';
 import Dashboard from './Dashboard/Dashboard';
 import LoginForm from './LoginForm';
 import MobileNav from './MobileNav';
+import NavFit from './NavFit';
 import { OneTaggerMenuItem } from './OneTagger/OneTagger';
 import PlayerBar from './Player/PlayerBar';
 import { PlayerProvider } from './Player/PlayerContext';
@@ -830,6 +831,9 @@ class App extends Component {
                 )}
               </Menu>
             </Sidebar>
+            {/* the desktop menu, closer together or icons alone when its
+                items do not fit the window: see lib/navFit */}
+            <NavFit />
             <Sidebar.Pusher className="app-content">
               <div className="app-content-body">
                 <AppContext.Provider
