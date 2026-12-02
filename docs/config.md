@@ -105,6 +105,7 @@ The **preset** holds defaults suited to the desktop. Each is an ordinary option,
 | `web.https.disabled`                            | `true`                               | The app talks to the server over loopback                   |
 | `web.https.ip_address`                          | `127.0.0.1`                          | HTTPS has an address of its own, and listens everywhere without one |
 | `soulseek.distributed_network.disable_children` | `true`                               | Relaying other users' searches costs a laptop wakeups and traffic; the user's own files are still searched |
+| `shares.music_only`                             | `true`                               | A share is a folder a friend chose; only music leaves the Mac |
 | `shares.cache.workers`                          | `2`                                  | A first scan should not occupy every core                   |
 | `transfers.download.destination.exists`         | `number`                             | A second copy is `Track (2).flac`, as Finder names it       |
 | `transfers.download.destination.finder_names`   | `true`                               | The downloads folder is looked at in Finder                 |
@@ -383,6 +384,27 @@ shares:
     - \.ini$
     - Thumbs.db$
     - \.DS_Store$
+```
+
+## Music Only
+
+A share sends everything in it that is not hidden, to anyone who asks.  Pointed at a music collection that is the music; pointed a level too high,
+or at a folder that holds more than music, it is also documents, photos and playlists, and a playlist or a rip log can name paths on your machine.
+With `music_only` on, a file is shared only if it is audio (by extension: MP3, FLAC, AIFF, WAV, M4A, Ogg, Opus, WMA, APE, WavPack, DSD and a few
+more) or a picture (JPEG, PNG, GIF, WebP, BMP) in a folder that also holds audio, which is where cover art lives.  A folder left with nothing
+shared is not listed either, so its name is not seen.
+
+Hidden files and folders, and links that lead out of a share, are never shared, with or without it.  Off by default; on under the `desktop`
+[profile](#profiles).
+
+| Command Line              | Environment Variable          | Description                                                           |
+| ------------------------- | ----------------------------- | --------------------------------------------------------------------- |
+| `--share-music-only`      | `SLSKD_SHARE_MUSIC_ONLY`      | Share only audio, and the pictures beside it                          |
+
+#### **YAML**
+```yaml
+shares:
+  music_only: false
 ```
 
 ## Cache

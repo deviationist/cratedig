@@ -114,6 +114,10 @@ public static class Profiles
         // searched by others, since that comes from the parent, not from children
         ["soulseek:distributednetwork:disablechildren"] = "true",
 
+        // a share is a folder a friend chose, and anything in it goes to anyone who asks: only music leaves the Mac, and a
+        // folder with nothing shared is not named either
+        ["shares:musiconly"] = "true",
+
         // a first scan of a library should not spin the fans on every core
         ["shares:cache:workers"] = "2",
 

@@ -1023,6 +1023,16 @@ namespace slskd
             public string[] Filters { get; init; } = Array.Empty<string>();
 
             /// <summary>
+            ///     Gets a value indicating whether only music is shared: audio files, and pictures in folders that also
+            ///     hold audio (cover art). Folders left with nothing shared are not listed either. See
+            ///     <see cref="slskd.Shares.SharedMusic"/>.
+            /// </summary>
+            [Argument(default, "share-music-only")]
+            [EnvironmentVariable("SHARE_MUSIC_ONLY")]
+            [Description("share only audio, and the pictures beside it; leave out folders with nothing shared")]
+            public bool MusicOnly { get; init; } = false;
+
+            /// <summary>
             ///     Share caching options.
             /// </summary>
             [Validate]

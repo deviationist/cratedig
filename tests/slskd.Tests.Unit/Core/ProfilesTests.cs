@@ -148,6 +148,7 @@ public class ProfilesTests
         Assert.False(options.Transfers.Download.Destination.FinderNames);
         Assert.False(options.Web.AlwaysWide);
         Assert.False(options.Web.HideLogOut);
+        Assert.False(options.Shares.MusicOnly);
         Assert.Null(options.Web.IpAddress);
         Assert.False(options.Web.Https.Disabled);
         Assert.False(options.Soulseek.DistributedNetwork.DisableChildren);
@@ -209,6 +210,7 @@ public class ProfilesTests
         Assert.True(options.Transfers.Download.Destination.FinderNames);
         Assert.True(options.Web.AlwaysWide);
         Assert.True(options.Web.HideLogOut);
+        Assert.True(options.Shares.MusicOnly);
         Assert.False(options.Metrics.RuntimeStats);
         Assert.Equal("audio/aiff", Codecs.OriginalType(".aiff", options.Player.Originals));
         Assert.Equal("audio/mp4", Codecs.OriginalType(".m4a", options.Player.Originals));
