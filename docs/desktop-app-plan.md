@@ -2,8 +2,10 @@
 
 Status, on `feature/desktop-app`: Phase 0 is measured. The bundled ffmpeg and the
 Mac server folder are built (`bin/build-ffmpeg-macos`, `bin/publish-macos`).
-Phase 1's profile, preset, locks and `player.originals` are built and tested.
-The app itself is not started yet.
+Phases 1 and 2 are built and tested. Phase 3's app runs: `bin/build-macos`
+makes `dist/macos/cratedig.app`, which starts its server, shows the UI logged in,
+survives the server or itself being killed, and quits cleanly. Its remaining
+items are listed under Phase 3. Phase 4 (first run and settings) is next.
 
 ## Goal
 
@@ -33,9 +35,14 @@ no Developer ID and no notarization. On first launch, whoever installs it clicks
    and locks the server-only features off. `server`, the default, applies
    nothing. Running the Docker image is unchanged, and a test proves that
    `server` resolves to exactly today's defaults.
-3. **One server binary, one web build.** There is no `#if MACOS` and no separate
-   build: the same `slskd` and the same web UI run in both, and only the
-   configuration differs.
+3. **One server, one web build, and the desktop is opt-in at build time.** There
+   is no `#if MACOS`: the same code and the same web UI run in both. The Mac
+   build (`bin/publish-macos`) opts in with `-p:CratedigDesktop=true`, which
+   builds the desktop's runtime settings (GC, thread pool) into its server, and
+   its app starts the server with `--profile desktop`. No other build sets
+   either, so the Docker image, `bin/build` and `bin/publish` produce exactly
+   what they did. `ProfilesTests` pins every new option's default to how it was
+   before.
 4. **The gate is enforced on the server.** In `desktop`, a gated feature cannot
    be switched on from the UI, the config file or the API. Hiding it in the UI
    comes on top of that, not instead of it.
@@ -164,8 +171,10 @@ default.
 | `player.ffmpeg`, `player.ffprobe` (exist) | found on the `PATH` | the bundled binaries' full paths | Friends don't have ffmpeg. |
 | `player.originals` (new) | flac, mp3, ogg, opus, wav | adds aiff, aif, m4a | See *Player: original files*. |
 | `metrics.runtime_stats` (new) | on (`Program.cs:1535` starts them whatever `metrics.enabled` says) | off | Listening to runtime events costs CPU and nobody reads them on a Mac. Checked: the dashboard does not use them; it reads `process_*` and `dotnet_total_memory_bytes`, which come from the default collectors. |
-| Thread pool spinning (runtime setting, not an option): `DOTNET_ThreadPool_UnfairSemaphoreSpinLimit=0` | workers spin before they sleep | the app sets it | Measured: idle CPU 3.2% → 1.9% (see *Where the idle CPU goes*). |
-| Garbage collector (runtime settings, not options) | the Web SDK turns on server GC; the Docker image switches it off with environment variables | the app sets the same environment variables | Measured: a native build left on server GC grows to 677 MB after one search and stays there. See *Phase 0*. |
+| `transfers.download.destination.exists` (exists, new value `number`) | `rename`: `Track_638712345678901234.flac` | `number`: `Track (2).flac` | See *Phase 2*. |
+| `transfers.download.destination.finder_names` (new) | off | on | See *Phase 2*. |
+| Thread pool spinning (runtime setting, not an option): `System.Threading.ThreadPool.UnfairSemaphoreSpinLimit=0` | workers spin before they sleep | built into the Mac server (`-p:CratedigDesktop=true`) | Measured: idle CPU 3.2% → 1.9% (see *Where the idle CPU goes*). |
+| Garbage collector (runtime settings, not options) | the Web SDK turns on server GC; the Docker image switches it off with environment variables | workstation GC with `ConserveMemory=9`, built into the Mac server (`-p:CratedigDesktop=true`) | Measured: a native build left on server GC grows to 677 MB after one search and stays there. See *Phase 0*. |
 
 Exit criteria, met: under `--profile desktop` the locked endpoints answer 404
 and the preset is in place; with no profile everything is as before; the full
@@ -193,7 +202,7 @@ goes is found and mostly fixed (see *Phase 0* → *Where the idle CPU goes*).
 - **Stable signing identity:** the app is signed with a self-made certificate,
   not left unsigned, so the permission survives updates (it is tied to the app's
   identity).
-- **Names that look wrong in Finder:**
+- **Names that look wrong in Finder (built):**
   - Names are cleaned with Linux rules on a Mac, so a `:` gets through and
     Finder shows it as `/`. A leading `.` hides a folder in Finder. On macOS,
     replace both.
@@ -201,35 +210,101 @@ goes is found and mostly fixed (see *Phase 0* → *Where the idle CPU goes*).
     (`Files/FileService.cs:660`). Offer Finder's style, `Track (2).flac`. Nothing
     is overwritten today, including `Track.flac` against `track.flac` on a
     case-insensitive Mac disk. Keep it that way, with a test.
-  - Both are options (for example `transfers.download.duplicate_names:
-    timestamp | numbered` and a file-name rule set), with today's behaviour as the
-    default. The desktop preset picks the Finder-friendly ones. The Docker
-    deployment can opt in later, or not at all.
-- **Shares on an external drive that isn't plugged in** should show as "not
-  connected" rather than break the scan of the other shares. *To check:* what the
-  scan does today in that case.
+  - Both are options, with today's behaviour as the default:
+    `transfers.download.destination.exists` gained a third value, `number`, beside
+    `rename` (still the default) and `overwrite`; and
+    `transfers.download.destination.finder_names` (off by default) replaces a
+    colon and a leading dot in the names of downloaded files and folders
+    (`Transfers/Downloads/FinderNames.cs`). The desktop preset turns both on. The
+    Docker deployment can opt in too, or not at all.
+- **Shares on an external drive that isn't plugged in** (checked): the scan logs
+  `Failed to scan share /Volumes/NotPluggedIn/Music: Could not find a part of the
+  path`, scans the others and the server stays healthy. Nothing to change on the
+  server; showing "not connected" is for the settings page (Phase 4).
 - **Show in Finder:** the page asks the shell through a WebKit message handler.
   The shell finds the file through the API and only reveals files inside the
   downloads folder.
 
 ## Phase 3: the Mac shell (`macos/`)
 
-- A Swift package, AppKit with SwiftUI where it fits. It builds with the Command
-  Line Tools, so full Xcode isn't required.
-- **Menu bar:** open the window, number of active downloads, pause/resume, Quit.
-  Open decision: does closing the window keep cratedig running here, or quit it?
-  (Recommended: keep running, with Quit in this menu.)
-- **Dock badge:** unread chats and room mentions.
-- **Notifications:** the server's new `desktop` channel is a local event stream
-  the shell subscribes to, and the shell posts them as macOS notifications.
-  *Risk to test early:* whether notifications work for an app signed with a
-  self-made certificate.
-- **Keeping the Mac awake:** App Nap is turned off and sleep is held off only
-  **while transfers are running**. Both are released as soon as nothing is
-  moving.
-- **Mac behaviour:** standard keyboard shortcuts (⌘F search, ⌘, settings, ⌘W
-  close window, ⌘Q quit), links to other sites open in the browser, and
-  dragging a finished file out to Finder.
+### Built
+
+- **`macos/`**, a Swift package (AppKit, no SwiftUI needed), built with the
+  Command Line Tools. **`bin/build-macos`** puts `dist/macos/cratedig.app`
+  together: the shell, the server and ffmpeg from `bin/publish-macos`, an icon
+  made from the web UI's launcher icon with a Mac icon's margin
+  (`macos/Tools/AppIcon.swift`), `Info.plist` (with the texts macOS shows when it
+  asks for folder access), the licence, and an ad-hoc signature on every binary
+  (`CRATEDIG_SIGN_IDENTITY` for a real identity, Phase 6). 154 MB.
+- **The server as the app's child**, with `--profile desktop`, the app's folders,
+  the bundled ffmpeg, a generated web login and JWT key, and the update check off
+  (it compares against slskd's releases). Its output is read continuously, as a
+  pipe nobody reads stops the process writing to it; the last 200 lines are kept
+  for when it fails.
+- **Settings** in `~/Library/Application Support/cratedig/desktop.json`, readable
+  only by the user: the port (5030 when free, kept across launches so the UI's own
+  settings survive), the web login and the JWT key.
+- **The window** shows the UI logged in: the shell logs in and puts the token
+  where the page keeps it before any of the page's script runs. No login page.
+  Links to other sites open in the browser. Closing the window destroys the web
+  view; reopening it (Dock, menu bar, Window menu, ⌘0) makes a new one.
+- **Menus:** the app menu (About with the modified-version notice, the licence
+  and the source link), Edit (without it, copy and paste do nothing in a web
+  view), View (Reload, Back, Forward), Window; and a menu bar item (Open, Quit).
+  Closing the window leaves the app in the menu bar.
+- **Failures:** a server that stops after it was running is started again, three
+  times in five minutes at most; one that fails while starting shows its last
+  lines, or, when macOS refused a folder, a button to the right page of System
+  Settings. A server left running by a session that was killed is stopped at the
+  next launch, before the port is checked.
+- **Quitting** (menu, ⌘Q, or a `SIGTERM`) stops the server and waits for it.
+- **Desktop UI options**, both off by default and on in the preset:
+  `web.always_wide` (full width, no Wide toggle) and `web.hide_log_out`.
+
+### Checked
+
+Launched with a scratch home (`CRATEDIG_HOME`), the test account, and
+`CRATEDIG_SNAPSHOT`, which writes a picture of the page once it has loaded:
+
+- The server is the app's child, under `--profile desktop`; the UI listens on
+  `127.0.0.1:5030` only and Soulseek on 50300; the page is logged in and
+  connected, wide, with no Wide toggle and no Log Out.
+- Server killed with `kill -9`: the app starts it again.
+- App killed with `kill -9`, then launched again: the leftover server is
+  stopped, a new one starts, and the port stays 5030. (The first version checked
+  the port before stopping the leftover, and moved the UI to another port.)
+- Opened from Finder (by hand): the server refused to start, because a
+  downloads folder it is *given* must already exist (it only makes its default
+  ones). The app now makes `~/Downloads/cratedig` and the incomplete folder
+  before it starts the server, which is also when macOS asks for Downloads, in
+  cratedig's name; a refusal shows the button to System Settings. Checked with a
+  downloads folder that did not exist yet.
+- `SIGTERM` to the app: the server stops, the app exits, `server.pid` goes.
+  (The first version deadlocked: it quit from inside a block on the main queue,
+  then waited for word that the server had stopped, which arrives on that same
+  queue.)
+
+### Still to do in this phase
+
+- **Soulseek login:** there is nowhere to enter it yet, so an app opened from
+  Finder starts disconnected. That is Phase 4's first screen; until then the
+  shell passes any `SLSKD_` variables it was started with, for testing.
+- **Closing the window frees the page:** built, not yet checked by hand (that
+  the web content process goes away).
+- **Launch from Finder:** checked from a terminal so far, where macOS attributes
+  folder access to Terminal. Opened from Finder, the Downloads prompt should name
+  cratedig.
+- **The server creates `downloads/` in its application directory** at startup,
+  even when the downloads directory is set elsewhere: an empty folder in
+  Application Support. Harmless; worth an option or a fix.
+- **Dock badge** for unread chats and room mentions, and **notifications**
+  through a new `desktop` channel (a local event stream the shell reads). *Risk
+  to test early:* whether notifications work for an app that isn't signed by a
+  Developer ID.
+- **Keeping the Mac awake** only while transfers are running (App Nap off, sleep
+  held off), released as soon as nothing moves.
+- **Show in Finder** for finished downloads, and dragging a file out to Finder.
+- **More shortcuts:** ⌘F to search, ⌘, for settings (Phase 4).
 
 ## Phase 4: First run and settings
 
@@ -393,13 +468,13 @@ their own `fix/` or `pr/` branches when they're done.
 - Upstream merges touching the gated controllers: the attribute layer keeps the
   conflicts small, but every merge has to keep `ProfileGateTests` green.
 - Maintaining ffmpeg: a pinned version, rebuilt when security fixes come out.
-- Two `PlayableFileTests` fail on macOS, on this branch and before it: the
-  temporary folder is `/var/...`, which resolves to `/private/var/...`, and the
-  tests expect the unresolved path. Linux CI never sees it. A macOS CI job
-  (Phase 6) needs them fixed first.
+- Fixed: two `PlayableFileTests` failed on macOS because the temporary folder
+  is `/var/...`, which resolves to `/private/var/...`. The fixture now resolves it
+  the way the player does, so the whole server suite passes on a Mac.
 
 ## Open decisions
 
-1. Closing the window: keep running in the menu bar (recommended) or quit?
+1. Closing the window: keep running in the menu bar (built that way, as
+   recommended) or quit?
 2. Oldest macOS version to support: this decides which Macs your friends can use.
 3. Is a Nicotine+ settings import worth it, or is a four-step setup enough?
