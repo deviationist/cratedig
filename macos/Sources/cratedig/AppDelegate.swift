@@ -49,6 +49,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var watching: Task<Void, Never>?
     private var lastStatus: ServerController.Status?
     private let statusLine = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
+    private let portLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+
+    /// Soulseek's port on the router: held while the app runs and the user has not switched it off.
+    private let mapper = PortMapper()
+    private var portMovedForRouter = 0
 
     /// Whether the setup is still to be shown this launch: once, when the server first answers, if it has not been
     /// finished. Not again after it is left with Not Now or for Settings, however often the server restarts.
@@ -56,6 +61,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var shownSettingsForTesting = false
     private let window = MainWindow()
     private let settingsWindow = SettingsWindow()
+
+    /// Settings while it is open, to hear the router's answer as it comes.
+    private weak var settingsModel: SettingsModel?
     private var statusItem: NSStatusItem?
     private var quitting = false
     private var signalSource: DispatchSourceSignal?
@@ -83,8 +91,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupPending = !settings.setupComplete
         server = ServerController(paths: paths, settings: settings)
         server.onStateChange = { [weak self] state in self?.serverChanged(state) }
+        mapper.onChange = { [weak self] status in self?.portChanged(status) }
         server.start()
         watch()
+        mapPort()
     }
 
     // MARK: - Server
@@ -177,6 +187,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.statusChanged(status)
                 }
 
+                self?.mapper.recheck()
+
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
             }
         }
@@ -232,6 +244,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return image
     }
 
+    // MARK: - Router
+
+    /// Holds the listening port open on the router, or lets it go, as the settings say.
+    private func mapPort() {
+        if settings.openPort, let port = settings.listenPort {
+            if case let .open(_, local, _) = mapper.status, local == port { return }
+            mapper.start(port: port)
+        } else {
+            mapper.stop()
+        }
+    }
+
+    private func portChanged(_ status: PortMapper.Status) {
+        // in the app's console output too: where to look when a friend's router will not open the port
+        print("cratedig: \(PortMapper.describe(status, short: true)) [\(status)]")
+        fflush(stdout)
+
+        portLine.title = PortMapper.describe(status, short: true)
+        portLine.isHidden = status == .off
+        settingsModel?.portStatus = PortMapper.describe(status)
+
+        // the router chose another port outside than was asked for: Soulseek tells others the port this Mac listens on,
+        // so listen on the one the router gave, and map that. Twice at most, should the router keep moving it
+        if case let .open(_, local, external) = status, local != external, portMovedForRouter < 2 {
+            portMovedForRouter += 1
+            settings.listenPort = external
+            try? settings.save(to: paths.settingsFile)
+            server.restart(with: settings)
+            mapper.start(port: external)
+        }
+    }
+
     // MARK: - Setup
 
     private func showSetup() {
@@ -282,10 +326,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let model = SettingsModel(
             settings: settings,
             server: server,
+            mapper: mapper,
             paths: paths,
             apply: { [weak self] settings in self?.apply(settings) },
             accountChanged: { [weak self] settings in self?.settings = settings })
 
+        settingsModel = model
         settingsWindow.show(model: model)
     }
 
@@ -293,6 +339,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.settings = settings
         window.showStatus("Applying your settings…")
         server.restart(with: settings)
+        mapPort()
     }
 
     // MARK: - Window
@@ -323,6 +370,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let server, !quitting else { return .terminateNow }
 
         quitting = true
+
+        // the router is told the port is free again; it would also let it lapse at the end of its lease
+        mapper.stop()
         window.showStatus("Stopping cratedig…")
         server.stop { NSApp.reply(toApplicationShouldTerminate: true) }
         return .terminateLater
@@ -346,6 +396,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         statusLine.isEnabled = false
         menu.addItem(statusLine)
+        portLine.isEnabled = false
+        portLine.isHidden = true
+        menu.addItem(portLine)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Open cratedig", action: #selector(showMainWindow(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Settings…", action: #selector(showSettings(_:)), keyEquivalent: "")

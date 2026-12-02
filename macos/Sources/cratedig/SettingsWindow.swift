@@ -49,6 +49,10 @@ final class SettingsModel: ObservableObject {
     @Published var uploadLimit: Int
     @Published var limitDownloads: Bool
     @Published var downloadLimit: Int
+    @Published var openPort: Bool
+    @Published var portStatus: String
+
+    let listenPort: Int
 
     let account: AccountSignIn
     private let defaultDownloads: URL
@@ -59,6 +63,7 @@ final class SettingsModel: ObservableObject {
     init(
         settings: DesktopSettings,
         server: ServerController,
+        mapper: PortMapper,
         paths: Paths,
         apply: @escaping (DesktopSettings) -> Void,
         accountChanged: @escaping (DesktopSettings) -> Void
@@ -73,6 +78,9 @@ final class SettingsModel: ObservableObject {
         uploadLimit = settings.uploadSpeedLimit ?? 1000
         limitDownloads = settings.downloadSpeedLimit != nil
         downloadLimit = settings.downloadSpeedLimit ?? 5000
+        openPort = settings.openPort
+        listenPort = settings.listenPort ?? Port.soulseek
+        portStatus = PortMapper.describe(mapper.status)
         self.apply = apply
         username = settings.soulseekUsername ?? ""
         changingAccount = !settings.hasAccount
@@ -109,6 +117,7 @@ final class SettingsModel: ObservableObject {
         settings.uploadSlots = uploadSlots == 10 ? nil : uploadSlots
         settings.uploadSpeedLimit = limitUploads ? max(uploadLimit, 1) : nil
         settings.downloadSpeedLimit = limitDownloads ? max(downloadLimit, 1) : nil
+        settings.openPort = openPort
         return settings
     }
 
@@ -117,6 +126,7 @@ final class SettingsModel: ObservableObject {
         return now.shares != saved.shares || now.shareDownloads != saved.shareDownloads
             || now.downloadsFolder != saved.downloadsFolder || now.uploadSlots != saved.uploadSlots
             || now.uploadSpeedLimit != saved.uploadSpeedLimit || now.downloadSpeedLimit != saved.downloadSpeedLimit
+            || now.openPort != saved.openPort
     }
 
     func chooseDownloads() {
@@ -172,6 +182,7 @@ final class SettingsModel: ObservableObject {
         uploadLimit = saved.uploadSpeedLimit ?? 1000
         limitDownloads = saved.downloadSpeedLimit != nil
         downloadLimit = saved.downloadSpeedLimit ?? 5000
+        openPort = saved.openPort
         notice = nil
         downloadsNotice = nil
     }
@@ -267,6 +278,20 @@ struct SettingsView: View {
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
+            }
+
+            Section("Connection") {
+                Toggle("Open Soulseek\u{2019}s port on my router automatically", isOn: $model.openPort)
+
+                Text(model.portStatus)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text("Other people connect to you on port \(model.listenPort). With it open, you find more and more people can download from you. cratedig asks the router with UPnP, NAT-PMP or PCP, and closes the port again when it quits.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Section("Speed") {

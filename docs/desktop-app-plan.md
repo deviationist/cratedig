@@ -7,8 +7,9 @@ makes `dist/macos/cratedig.app`, which starts its server, shows the UI logged in
 survives the server or itself being killed, and quits cleanly. Its remaining
 items are listed under Phase 3. Phase 4 is built: the setup (have an account,
 create one, or use Nicotine+'s; share music safely), Settings (account, shares,
-downloads folder, speed), and a banner when the app is not signed in. Phase 5
-(port mapping) is next.
+downloads folder, speed), and a banner when the app is not signed in. Phase 5's
+port mapping is built, says what happened in every case met so far (a VPN, a
+router that stays silent), and waits for a router that opens the port.
 
 ## Goal
 
@@ -425,12 +426,61 @@ The app is for friends, not for the person who built it: they run cratedig on a
 server. Friends cannot be asked to set up port forwarding on their routers, so
 this is what makes the app as reachable as Nicotine+ is for them.
 
-- **NAT-PMP/UPnP port mapping in the server**, for both profiles. slskd has none
-  today, and Nicotine+ does it automatically. Without it, friends get fewer
-  results and fewer people can download from them than they're used to. Show
-  whether the port is open in the menu bar and on the dashboard. This would also
-  be useful upstream, as a `pr/feat-port-mapping` branch.
-- **Listen port:** 50300, falling back to another port if it's taken.
+### Built (in the app, not the server)
+
+- **macOS does the protocol work.** `DNSServiceNATPortMappingCreate`
+  (mDNSResponder, `dns_sd.h`) speaks PCP, NAT-PMP and UPnP IGD to the router,
+  renews the mapping while it is held, follows the router and the network as
+  they change, and removes it when it is let go or the app ends
+  (`macos/Sources/cratedig/PortMapper.swift`). Nothing is taken from Nicotine+:
+  its approach (which protocols, renewal, removal on quit) is what macOS's API
+  does anyway, and its code is GPL-3.0-or-later, which would not sit simply
+  beside slskd's AGPL-3.0-only and Additional Terms.
+- **The listening port** is kept in the app's settings: 50300 (slskd's own) when
+  nothing else holds it, else a free one up to 50399, checked as a server's own
+  socket would bind it. Passed as `SLSKD_SLSK_LISTEN_PORT`.
+- **When the router gives a different outside port** (the API warns it may),
+  the app listens on that one instead and maps it, since Soulseek tells others
+  the port the client listens on. Twice at most.
+- **What came of it,** in Settings (Connection: the switch, and in plain words
+  what the router said) and on the menu bar's second line: open (with the
+  outside address and port), the router does not support it, it is switched off
+  in the router, the router is behind another (double NAT, such as an internet
+  provider's: nothing on the user's side can open that), or an error. Each says
+  that searching and downloading still work.
+- **Quitting** lets the mapping go first, so the router hears the port is free.
+- **The switch** (`openPort`, on by default) is the app's own setting. The
+  server is unchanged, so the Docker image is too.
+
+- **Silence is an answer.** A router with UPnP and NAT-PMP switched off says
+  nothing at all, and macOS goes on asking without ever reporting a failure. So
+  after 20 seconds without an answer the app says so: the router did not answer,
+  or, when the Mac's main route is a VPN (`utun`, `ipsec`, `ppp`; read from the
+  system's network state, `State:/Network/Global/IPv4`, with no traffic), that
+  others reach the user at the VPN's address and no router at home can help. It
+  rechecks with the status watch, so turning the VPN off or on changes the
+  message, and an answer that comes later replaces it.
+- **The app's console output** carries every change of the router status, for
+  diagnosing a friend's setup.
+
+### Checked
+
+- **A VPN as the Mac's main route:** macOS asks on the VPN's interface, where
+  nothing answers. The first version showed "asking the router…" for minutes;
+  now the app says "not possible through a VPN" after 20 seconds.
+- **A router with UPnP and NAT-PMP off,** probed directly and read only (a
+  NAT-PMP external-address question, a UPnP discovery): it answers neither, so
+  the app says the router did not answer.
+
+### Still to check
+
+- **A router that does open the port** (UPnP or NAT-PMP on): a friend's, most
+  likely. What to look for: the menu bar's second line reading "Router port
+  50300: open".
+- **That "open" means reachable.** The router saying yes is not proof that others
+  get through (some ISPs filter inbound). A check from outside would settle it;
+  Soulseek's own port test (`tools.slsknet.org`) is one, at the cost of telling
+  it the address.
 
 ## Phase 6: Distribution and updates
 

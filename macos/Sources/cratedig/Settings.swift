@@ -110,6 +110,12 @@ struct DesktopSettings: Codable {
     var uploadSpeedLimit: Int?
     var downloadSpeedLimit: Int?
 
+    /// The port other Soulseek users connect to, kept once chosen: 50300 when it is free.
+    var listenPort: Int?
+
+    /// Whether the app asks the router to open `listenPort` (UPnP, NAT-PMP or PCP).
+    var openPort = true
+
     var hasAccount: Bool { !(soulseekUsername ?? "").isEmpty && !(soulseekPassword ?? "").isEmpty }
 
     init(port: Int, webUsername: String, webPassword: String, jwtKey: String) {
@@ -135,6 +141,8 @@ struct DesktopSettings: Codable {
         uploadSlots = try c.decodeIfPresent(Int.self, forKey: .uploadSlots)
         uploadSpeedLimit = try c.decodeIfPresent(Int.self, forKey: .uploadSpeedLimit)
         downloadSpeedLimit = try c.decodeIfPresent(Int.self, forKey: .downloadSpeedLimit)
+        listenPort = try c.decodeIfPresent(Int.self, forKey: .listenPort)
+        openPort = try c.decodeIfPresent(Bool.self, forKey: .openPort) ?? true
     }
 
     static func loadOrCreate(at file: URL) throws -> DesktopSettings {
@@ -143,6 +151,10 @@ struct DesktopSettings: Codable {
             // a port that something else has taken since is given up for another, and the change kept
             if !Port.isFree(settings.port) {
                 settings.port = Port.free()
+                try settings.save(to: file)
+            }
+
+            if settings.chooseListenPort() {
                 try settings.save(to: file)
             }
 
@@ -155,8 +167,25 @@ struct DesktopSettings: Codable {
             webPassword: Secret.make(bytes: 24),
             jwtKey: Secret.make(bytes: 48))
 
-        try settings.save(to: file)
-        return settings
+        var created = settings
+        _ = created.chooseListenPort()
+        try created.save(to: file)
+        return created
+    }
+
+    /// Settles the port Soulseek listens on: the one kept, while nothing else holds it; else 50300, slskd's own; else a
+    /// free one near it. True when it changed.
+    mutating func chooseListenPort() -> Bool {
+        if let kept = listenPort, Port.isFree(kept, anywhere: true) {
+            return false
+        }
+
+        let chosen = Port.isFree(Port.soulseek, anywhere: true)
+            ? Port.soulseek
+            : (Port.soulseek + 1...Port.soulseek + 99).first { Port.isFree($0, anywhere: true) } ?? Port.soulseek
+
+        defer { listenPort = chosen }
+        return chosen != listenPort
     }
 
     /// The settings as saved, read as they are: no port check, since the server this app runs holds the port.
@@ -191,17 +220,24 @@ enum Port {
     /// slskd's own port, when it is free: the one anyone who has run slskd expects.
     static let preferred = 5030
 
-    /// Whether nothing is listening on `port` on 127.0.0.1.
-    static func isFree(_ port: Int) -> Bool {
+    /// slskd's own port for Soulseek's peers.
+    static let soulseek = 50300
+
+    /// Whether nothing is listening on `port`: on 127.0.0.1, or on every interface when `anywhere`.
+    static func isFree(_ port: Int, anywhere: Bool = false) -> Bool {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { return false }
         defer { close(fd) }
+
+        // as a server's socket does: connections still closing on the port do not make it taken
+        var yes: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
 
         var address = sockaddr_in()
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         address.sin_family = sa_family_t(AF_INET)
         address.sin_port = in_port_t(UInt16(port).bigEndian)
-        address.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
+        address.sin_addr = in_addr(s_addr: anywhere ? INADDR_ANY : inet_addr("127.0.0.1"))
 
         return withUnsafePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {

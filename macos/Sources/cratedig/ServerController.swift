@@ -176,6 +176,11 @@ final class ServerController {
             environment["SLSKD_SHARED_DIR"] = SharedFolders.serverValue(shared)
         }
 
+        // the port other Soulseek users connect to, and that the router is asked to open
+        if let port = settings.listenPort {
+            environment["SLSKD_SLSK_LISTEN_PORT"] = String(port)
+        }
+
         // how much the user gives and takes; the server's own defaults where they set nothing
         if let slots = settings.uploadSlots {
             environment["SLSKD_UPLOAD_SLOTS"] = String(slots)
