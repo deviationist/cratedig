@@ -485,33 +485,110 @@ this is what makes the app as reachable as Nicotine+ is for them.
 
 ## Phase 6: Distribution and updates
 
-- **ffmpeg (done: `bin/build-ffmpeg-macos`):** ffmpeg 9.1 from source with a
-  pinned checksum, LGPL, no external libraries. It has the decoders and the
-  demuxers that `MediaTool`'s whitelist allows, PCM output, the hash output and
-  the built-in AAC encoder. Each binary is 4 MB, builds in under a minute, and
-  links only to libraries every Mac has. Its licence and source pointer go
-  beside it. Checked against all 14 formats the player accepts (APE can't be
-  produced to test with) using the server's own argument lists: probing,
-  waveform, analysis and comparison decoding, hashing, and conversion to AAC.
-- **Server folder (done: `bin/publish-macos`):** the same server, for
-  `osx-arm64`, with SQLite's library beside the executable instead of unpacked
-  into `~/.net` at first run. Checked: it runs with a bare environment (no
-  Homebrew), takes the bundled ffmpeg through configuration, and creates nothing
-  in the home folder.
-- **Signing:** a self-made code-signing certificate, created once and stored as
-  a CI secret.
-- **Updates:** Sparkle 2, with its own free EdDSA key. The appcast is a GitHub
-  Release asset. *Verify:* that updates installed through Sparkle don't trigger
-  *Open Anyway* again.
-- **Release:** a `macos.yml` workflow on a macOS runner, run on a tag. It builds
-  the web UI, publishes the server for `osx-arm64`, builds the shell, puts the
-  app together, signs it, and makes a `.dmg` whose window shows how to get past
-  *Open Anyway* in pictures.
-- **Docs:** README ("no binaries are published" stops being true), a FORK.md
-  section, and an About window that links to the source (the AGPL requires it)
-  and says "a modified version of slskd" (FORK.md → *Name and identity*).
-- **Apple Silicon only.** macOS 26 was the last version for Intel Macs. An Intel
-  build is possible later as a separate `.dmg`.
+Decided: no Apple Developer ID and no notarization (nothing paid), nothing hosted
+but on GitHub, releases built by GitHub Actions, and updates that ask before they
+install.
+
+### Built so far
+
+- **Sparkle 2.10.1** (MIT) in the app, through SwiftPM (it builds with the
+  Command Line Tools), embedded in `Contents/Frameworks` and signed piece by
+  piece by `bin/build-macos`. `Updater.swift` starts it only when the build
+  carries the public update key (`macos/sparkle-public-key.txt`, filled into
+  `SUPublicEDKey`); a build without it has no updater rather than a failing one.
+  "Check for Updates…" in the app menu and the menu bar menu.
+- **`Info.plist`:** the feed is the latest release's `appcast.xml`
+  (`releases/latest/download/appcast.xml`, which GitHub points at the newest
+  release); checked daily; never installed without asking
+  (`SUAutomaticallyUpdate` and `SUAllowsAutomaticUpdates` off).
+- **`bin/build-macos`** signs with `CRATEDIG_SIGN_IDENTITY`, from the login
+  keychain or `CRATEDIG_SIGN_KEYCHAIN`, ad hoc otherwise.
+- Sparkle's tools (`generate_keys`, `sign_update`, `generate_appcast`) come from
+  its release tarball, pinned: `Sparkle-2.10.1.tar.xz`, sha256
+  `1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27`.
+  `generate_appcast --ed-key-file -` reads the private key from standard input,
+  so in CI it never touches the disk.
+
+### Found while trying the signing
+
+- **Ad hoc, the app's identity is a hash of its contents** (`designated =>
+  cdhash …`), which changes with every build: to macOS each update is a new app,
+  asked for Downloads again. A certificate gives an identity that stays.
+- **`codesign` will not use a self-signed certificate macOS does not trust.** One
+  made with `openssl` (code signing usage) and imported into a keychain shows as
+  `CSSMERR_TP_NOT_TRUSTED`, and `codesign` answers "no identity found", by name
+  and by fingerprint alike. Two ways through, to try next:
+  - trust the certificate for code signing: `security add-trusted-cert -r
+    trustRoot -p codeSign` (a password prompt on a Mac; `sudo` on a GitHub
+    runner, which has it without one);
+  - or sign without a keychain at all: `rcodesign` (apple-codesign, open source)
+    signs with the `.p12` directly, on a runner as anywhere.
+
+### Still to build
+
+1. **`bin/make-release-keys-macos`**, run once by the owner, on their own Mac: the
+   signing certificate (`.p12` and its password) and the Sparkle key, the public
+   halves written into the repo (the certificate's fingerprint, and
+   `macos/sparkle-public-key.txt`), the private ones kept out of it, with the
+   `gh secret set` commands to store them as GitHub secrets. To be backed up: a
+   lost certificate makes the next release a new app to every Mac.
+2. **The `.dmg`** (`hdiutil`): the app, a link to Applications, and a background
+   that shows the two steps (drag to Applications; the first time, System
+   Settings, Privacy & Security, Open Anyway).
+3. **`bin/release-macos`:** build, sign, package, and write `appcast.xml` signed
+   with the Sparkle key, the download links pointing at the release.
+4. **`.github/workflows/macos.yml`:** on a tag (`desktop-v*`), on a macOS runner
+   (free for a public repo): the tests, the build, signing from the secrets, and
+   a GitHub Release with the `.dmg` and `appcast.xml`.
+5. **Docs:** the README ("no binaries are published" stops being true), a FORK.md
+   section, the About window's licence and source link (there), and a page on
+   installing it for a friend.
+6. **Check:** that an update installed by Sparkle does not need Open Anyway again.
+
+## Later: not in a phase yet
+
+- **Audio conversion, built in.** Convert a finished download on demand (for
+  example FLAC to AIFF or MP3 for DJ software), and optionally convert
+  automatically when a download finishes. For both profiles, as options that
+  are off by default, so a server converts nothing it did not before:
+  - what: target format, which source formats it applies to, quality (bitrate,
+    or bit depth and sample rate), tags and artwork carried over;
+  - where: beside the original or in a folder of its own, and whether the
+    original is kept, replaced or removed once the copy is checked;
+  - when: a menu item on a finished download (and on a selection), and an
+    automatic rule run as a download completes;
+  - how: ffmpeg, which the server already runs for the player and comparison,
+    one conversion at a time and at low priority, so a laptop's fans and battery
+    are spared; the result reported on the download's row.
+
+  The Mac app's own ffmpeg (`bin/build-ffmpeg-macos`) carries only what the
+  player needs, so it would need encoders and muxers added: AIFF, WAV, FLAC and
+  ALAC are built into ffmpeg (LGPL as now); MP3 needs LAME, which is LGPL too.
+  Converted files are shared like any other under `shares.music_only`.
+
+- **A Windows app.** Not now: after the Mac app has reached a friend (Phases 6
+  and 7). The server, the web UI and the `desktop` profile carry over as they
+  are; the shell and the packaging are new:
+  - a C# shell (WinForms or WPF) around WebView2, which Windows 10 and 11 come
+    with, keeping the Mac shell's contract: the server as a child process under
+    `--profile desktop`, the same `SLSKD_*` settings, the window logged in;
+  - setup and Settings rewritten in that shell's UI, with folder rules for
+    Windows (`C:\Windows`, `Program Files`, `AppData`, the user folder itself)
+    and Nicotine+'s settings from `%APPDATA%\nicotine\config`;
+  - overrides for what the Mac preset assumes: no Finder names, and originals
+    without AIFF and M4A, which WebView2 (Chromium) does not play;
+  - the router port through Mono.Nat (MIT; UPnP and NAT-PMP), and the server
+    held in a job object so it ends with the app;
+  - ffmpeg from an LGPL Windows build, with libopus, since Chromium asks for
+    Opus;
+  - Velopack (MIT) for the installer and for updates from GitHub Releases;
+  - a firewall rule for Soulseek's port added by the installer, and the app
+    declared long-path aware, since Soulseek folders nest deep;
+  - SmartScreen's "Run anyway" once, the Windows "Open Anyway": avoiding it
+    takes a paid certificate.
+
+  Building and the tests run free on GitHub's Windows runners; trying it needs a
+  Windows PC, a friend's or a virtual machine.
 
 ## Phase 0: measured (2026-12-02)
 
