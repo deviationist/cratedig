@@ -279,7 +279,7 @@ struct SettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Toggle("Share what you download with cratedig", isOn: $model.shareDownloads)
+                Toggle("Share your downloads with others on Soulseek", isOn: $model.shareDownloads)
 
                 OnlyMusicNote()
             }
