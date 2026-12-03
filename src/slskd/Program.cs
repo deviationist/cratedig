@@ -1126,17 +1126,19 @@ namespace slskd
                     options.SwaggerDoc("v0", new OpenApiInfo
                     {
                         Version = "v0",
-                        Title = AppName,
-                        Description = "A modern client-server application for the Soulseek file sharing network",
+                        // cratedig's name, not AppName: that stays slskd, as it names the configuration, its files and
+                        // folders, which keep working as they were
+                        Title = "cratedig",
+                        Description = "A modified version of slskd, for the Soulseek file sharing network",
                         Contact = new OpenApiContact
                         {
                             Name = "GitHub",
-                            Url = new Uri("https://github.com/slskd/slskd"),
+                            Url = new Uri("https://github.com/deviationist/cratedig"),
                         },
                         License = new OpenApiLicense
                         {
-                            Name = "AGPL-3.0-only",
-                            Url = new Uri("https://github.com/slskd/slskd/blob/master/LICENSE"),
+                            Name = "AGPL-3.0-only, with Additional Terms",
+                            Url = new Uri("https://github.com/deviationist/cratedig/blob/main/LICENSE"),
                         },
                     });
 
@@ -1839,60 +1841,6 @@ namespace slskd
             foreach (var line in lines)
             {
                 Log.Information($"  {line.Item.PadRight(longestItem)}   {line.Description}");
-            }
-        }
-
-        private static void PrintLogoOld(string version)
-        {
-            try
-            {
-                var padding = 56 - version.Length;
-                var paddingLeft = padding / 2;
-                var paddingRight = paddingLeft + (padding % 2);
-
-                var centeredVersion = new string(' ', paddingLeft) + version + new string(' ', paddingRight);
-
-                var logos = new[]
-                {
-                    $@"
-                   ▄▄▄▄         ▄▄▄▄       ▄▄▄▄
-           ▄▄▄▄▄▄▄ █  █ ▄▄▄▄▄▄▄ █  █▄▄▄ ▄▄▄█  █
-           █__ --█ █  █ █__ --█ █    ◄█ █  -  █
-           █▄▄▄▄▄█ █▄▄█ █▄▄▄▄▄█ █▄▄█▄▄█ █▄▄▄▄▄█",
-                    @$"
-                    ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
-              ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
-              █__ --█  █__ --█    ◄█  -  █
-              █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█",
-                };
-
-                var logo = logos[new System.Random().Next(0, logos.Length)];
-
-                var banner = @$"
-{logo}
-┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┑
-│           GNU AFFERO GENERAL PUBLIC LICENSE            │
-│                   https://slskd.org                    │
-│                                                        │
-│{centeredVersion}│";
-
-                if (IsDevelopment)
-                {
-                    banner += "\n│■■■■■■■■■■■■■■■■■■■■► DEVELOPMENT ◄■■■■■■■■■■■■■■■■■■■■■│";
-                }
-
-                if (IsCanary)
-                {
-                    banner += "\n│■■■■■■■■■■■■■■■■■■■■■■■► CANARY ◄■■■■■■■■■■■■■■■■■■■■■■■│";
-                }
-
-                banner += "\n└────────────────────────────────────────────────────────┘";
-
-                Console.WriteLine(banner);
-            }
-            catch
-            {
-                // noop. console may not be available in all cases.
             }
         }
 

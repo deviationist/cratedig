@@ -1165,7 +1165,7 @@ so formats .JPG/.JPEG, .GIF, and .BMP are advised.
 #### **YAML**
 ```yaml
 soulseek:
-  description: A slskd user. https://github.com/slskd/slskd
+  description: A cratedig user. https://github.com/deviationist/cratedig
   picture: path/to/slsk-profile-picture.jpg
 ```
 
