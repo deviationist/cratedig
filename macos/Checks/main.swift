@@ -1,0 +1,234 @@
+// Checks for the parts of the Mac app that decide what is shared and what is read from elsewhere: the folder rules
+// (SharedFolders) and the Nicotine+ settings reader. Compiled with those sources and run by bin/check-macos, since the
+// Command Line Tools have no XCTest. Prints each failure, and exits non-zero if there is one.
+
+import AVFoundation
+import Foundation
+
+var failures = 0
+
+func check(_ condition: Bool, _ what: String, file: String = #fileID, line: Int = #line) {
+    if !condition {
+        failures += 1
+        print("FAIL \(line): \(what)")
+    }
+}
+
+let home = FileManager.default.homeDirectoryForCurrentUser
+let paths = Paths(
+    home: home.appendingPathComponent("Library/Application Support/cratedig"),
+    downloads: home.appendingPathComponent("Downloads/cratedig"),
+    server: URL(fileURLWithPath: "/Applications/cratedig.app/Contents/Resources/server/slskd"),
+    ffmpeg: URL(fileURLWithPath: "/x/ffmpeg"),
+    ffprobe: URL(fileURLWithPath: "/x/ffprobe"))
+
+func folder(_ path: String) -> URL { URL(fileURLWithPath: path, isDirectory: true) }
+func inHome(_ path: String) -> URL { home.appendingPathComponent(path, isDirectory: true) }
+
+func verdict(_ url: URL, chosen: [URL] = []) -> SharedFolders.Verdict {
+    SharedFolders.check(url, against: chosen, paths: paths, downloads: paths.downloads)
+}
+
+func refused(_ v: SharedFolders.Verdict) -> Bool { if case .refuse = v { return true } else { return false } }
+func confirms(_ v: SharedFolders.Verdict) -> Bool { if case .confirm = v { return true } else { return false } }
+
+// MARK: - what may be shared
+
+check(verdict(inHome("Music")) == .ok, "~/Music is shared without a question")
+check(verdict(inHome("Music/Collection/Techno")) == .ok, "a folder inside Music is shared without a question")
+check(verdict(folder("/Volumes/MusicDrive/Albums")) == .ok, "a folder on another drive is shared without a question")
+
+for path in ["/", "/Users", "/Volumes", "/System", "/Library/Audio", "/Applications", "/private/var", "/private/tmp", "/usr/local", "/etc", "/tmp", "/dev"] {
+    check(refused(verdict(folder(path))), "\(path) is refused")
+}
+
+check(refused(verdict(home)), "the home folder is refused")
+check(refused(verdict(inHome("Library"))), "Library is refused")
+check(refused(verdict(inHome("Library/Preferences"))), "inside Library is refused")
+check(refused(verdict(inHome(".ssh"))), "a hidden folder is refused")
+check(refused(verdict(inHome("Music/.secret"))), "a hidden folder inside Music is refused")
+check(refused(verdict(paths.home)), "cratedig's own folder is refused")
+check(refused(verdict(paths.incomplete)), "the incomplete folder is refused")
+check(refused(verdict(paths.downloads)), "the downloads folder is refused (it has its own switch)")
+check(refused(verdict(inHome("Downloads"))), "a folder holding the downloads folder is refused")
+
+check(refused(verdict(inHome("Music"), chosen: [inHome("Music")])), "a folder already shared is refused")
+check(refused(verdict(inHome("Music/Techno"), chosen: [inHome("Music")])), "a folder inside one shared is refused")
+check(refused(verdict(inHome("Music"), chosen: [inHome("Music/Techno")])), "a folder around one shared is refused")
+
+for path in ["Documents", "Desktop", "Pictures", "Movies", "Library/Mobile Documents/com~apple~CloudDocs"] {
+    check(confirms(verdict(inHome(path))), "~/\(path) is shared only once confirmed")
+}
+
+check(confirms(verdict(folder("/Volumes/MusicDrive"))), "a whole drive is shared only once confirmed")
+check(verdict(inHome("Library/Mobile Documents/com~apple~CloudDocs/Music")) == .ok, "a music folder in iCloud Drive is shared")
+
+// MARK: - where downloads may go
+
+func downloadsVerdict(_ url: URL, shares: [URL] = []) -> SharedFolders.Verdict {
+    SharedFolders.checkDownloads(url, shares: shares, paths: paths)
+}
+
+check(downloadsVerdict(inHome("Downloads/cratedig")) == .ok, "Downloads/cratedig takes downloads")
+check(downloadsVerdict(inHome("Music/New")) == .ok, "a folder in Music takes downloads")
+check(refused(downloadsVerdict(home)), "the home folder does not take downloads")
+check(refused(downloadsVerdict(folder("/Applications"))), "Applications does not take downloads")
+check(refused(downloadsVerdict(inHome(".downloads"))), "a hidden folder does not take downloads")
+check(refused(downloadsVerdict(paths.home)), "cratedig's own folder does not take downloads")
+check(refused(downloadsVerdict(inHome("Music/New"), shares: [inHome("Music")])), "a shared folder does not take downloads")
+
+// MARK: - the shares as the server reads them
+
+check(
+    SharedFolders.serverValue([inHome("Music"), folder("/Volumes/Drive/Music"), folder("/Volumes/Other/music")])
+        == "[Music]\(inHome("Music").path);[Music (2)]/Volumes/Drive/Music;[music (3)]/Volumes/Other/music",
+    "shares with the same name get numbered aliases, case-insensitively")
+check(SharedFolders.serverValue([folder("/x/[weird] name")]) == "[(weird) name]/x/[weird] name", "brackets cannot close an alias early")
+
+// MARK: - Nicotine+
+
+let config = """
+[server]
+server = ('server.slsknet.org', 2242)
+login = some user
+passw = p@ss=word
+autoreply =
+
+[transfers]
+downloaddir = /Users/me/Downloads/Nicotine
+shared = [('Music', '/Users/me/Music'), ('Rips', "/Volumes/Drive/It's mine"), ('Odd', '/Users/me/it\\'s escaped')]
+buddyshared = []
+"""
+
+let nicotine = NicotineSettings.parse(config)
+check(nicotine.username == "some user", "the Nicotine+ username is read")
+check(nicotine.password == "p@ss=word", "the Nicotine+ password is read, = and all")
+check(nicotine.shares.map(\.path) == ["/Users/me/Music", "/Volumes/Drive/It's mine", "/Users/me/it's escaped"], "Nicotine+'s shared folders are read: \(nicotine.shares.map(\.path))")
+check(NicotineSettings.parse("[server]\nlogin = None\n").username == nil, "an unset Nicotine+ account is no account")
+check(NicotineSettings.sharedFolders("['/Users/me/Old']").map(\.path) == ["/Users/me/Old"], "old Nicotine+ shares, bare paths, are read")
+
+// MARK: - the Soulseek port
+
+// a household's own server most likely has 50300 forwarded; the app listening there would lose its results to it
+var fresh = DesktopSettings(port: 5030, webUsername: "cratedig", webPassword: "p", jwtKey: "k")
+_ = fresh.chooseListenPort()
+check(fresh.listenPort.map(Port.listenRange.contains) == true, "a new listening port is in 50301-50399: \(String(describing: fresh.listenPort))")
+check(!Port.listenRange.contains(Port.soulseek), "50300, slskd's own, is never chosen")
+let picks = Set((0..<20).compactMap { _ -> Int? in
+    var settings = DesktopSettings(port: 5030, webUsername: "cratedig", webPassword: "p", jwtKey: "k")
+    _ = settings.chooseListenPort()
+    return settings.listenPort
+})
+check(picks.count > 1, "the port is chosen at random, so two Macs in one house differ: \(picks.sorted())")
+var kept = fresh
+check(!kept.chooseListenPort() && kept.listenPort == fresh.listenPort, "a port once chosen is kept")
+
+// MARK: - Show in Finder
+
+let finderFolder = FileManager.default.temporaryDirectory.appendingPathComponent("cratedig-checks-\(UUID().uuidString)")
+try? FileManager.default.createDirectory(at: finderFolder, withIntermediateDirectories: true)
+let finderFile = finderFolder.appendingPathComponent("track.flac")
+FileManager.default.createFile(atPath: finderFile.path, contents: Data())
+check(ShowInFinder.target(for: finderFile.path) == .file(finderFile.standardizedFileURL), "a download that is there is shown selected")
+check(ShowInFinder.target(for: finderFolder.appendingPathComponent("gone.flac").path) == .folder(finderFolder.standardizedFileURL), "a download that has gone shows the folder it was in")
+check(ShowInFinder.target(for: "Music/track.flac") == nil, "a path that is not absolute is not shown")
+check(ShowInFinder.target(for: finderFolder.appendingPathComponent("gone/too.flac").path) == nil, "nothing is shown when the folder has gone too")
+try? FileManager.default.removeItem(at: finderFolder)
+
+// MARK: - the Go menu's sections, as the page sends them
+
+let sent: [[String: Any]] = [
+    ["title": "Downloads", "path": "/downloads"],
+    ["title": "Elsewhere", "path": "https://example.com/"],
+    ["title": "Up", "path": "/../etc"],
+    ["title": "Script", "path": "javascript:alert(1)"],
+    ["title": " ", "path": "/search"],
+    ["title": "System", "path": "/system"],
+]
+check(PageSection.sections(from: sent) == [PageSection(title: "Downloads", path: "/downloads"), PageSection(title: "System", path: "/system")], "only the page's own sections, titled, are taken: \(PageSection.sections(from: sent))")
+check(PageSection.sections(from: "not a list").isEmpty, "anything but a list of sections is none")
+check(PageSection.sections(from: Array(repeating: ["title": "A", "path": "/a"], count: 30)).count == 20, "twenty sections at most")
+
+// MARK: - appearance, as the settings file has it
+
+func appearance(_ json: String) -> DesktopSettings.Appearance? {
+    try? JSONDecoder().decode(DesktopSettings.self, from: Data(json.utf8)).appearance
+}
+
+let base = #"{"port": 5030, "webUsername": "cratedig", "webPassword": "p", "jwtKey": "k""#
+check(appearance(base + "}") == .system, "settings from before appearance existed follow the Mac")
+check(appearance(base + #", "appearance": "dark"}"#) == .dark, "a chosen appearance is read")
+check(appearance(base + #", "appearance": "sepia"}"#) == .system, "an appearance this version does not know is the Mac's, and the settings still read")
+
+// MARK: - Now Playing, as the page reports it
+
+let report: [String: Any] = ["title": "Track", "artist": "Artist", "album": "", "duration": 312.5, "position": 40, "playing": true]
+check(NowPlaying.State(report)?.duration == 312.5 && NowPlaying.State(report)?.playing == true, "the page's report is read")
+check(NowPlaying.State(nil) == nil, "no report is nothing playing")
+check(NowPlaying.State(["artist": "no title"]) == nil, "a report without a title is not one")
+check(NowPlaying.State(["title": "T", "duration": Double.nan, "position": -3])?.duration == 0, "a length that is not a number reads as unknown")
+let own = URL(string: "http://127.0.0.1:5030/")!
+let isOwn: (URL) -> Bool = { $0.scheme == own.scheme && $0.host == own.host && $0.port == own.port }
+check(NowPlaying.State(["title": "T", "art": "http://127.0.0.1:5030/api/v0/player/1/art?ticket=x"], isOwn: isOwn)?.art != nil, "a cover at the app's own server is taken")
+check(NowPlaying.State(["title": "T", "art": "https://example.com/cover.jpg"], isOwn: isOwn)?.art == nil, "a cover anywhere else is not fetched")
+check(NowPlaying.State(["title": "T", "hasNext": true])?.hasNext == true, "a next track is offered when the page says there is one")
+check(NowPlaying.State(["title": "T"]).map { !$0.hasNext && !$0.hasPrevious } == true, "and not when it says nothing")
+
+// the level meter: the peaks of what the tap hands over, per channel
+func measured(_ channels: [[Float]], interleaved: Bool) -> LevelMeter {
+    let meter = LevelMeter()
+    var format = AudioStreamBasicDescription()
+    format.mChannelsPerFrame = UInt32(channels.count)
+    format.mBitsPerChannel = 32
+    format.mFormatFlags = kAudioFormatFlagIsFloat | (interleaved ? 0 : kAudioFormatFlagIsNonInterleaved)
+    meter.prepare(format)
+
+    let frames = channels[0].count
+    let planes = interleaved ? [(0..<frames).flatMap { frame in channels.map { $0[frame] } }] : channels
+    let list = AudioBufferList.allocate(maximumBuffers: planes.count)
+    var storage: [UnsafeMutablePointer<Float>] = []
+    for (index, plane) in planes.enumerated() {
+        let data = UnsafeMutablePointer<Float>.allocate(capacity: plane.count)
+        data.initialize(from: plane, count: plane.count)
+        storage.append(data)
+        list[index] = AudioBuffer(mNumberChannels: interleaved ? UInt32(channels.count) : 1,
+                                  mDataByteSize: UInt32(plane.count * 4), mData: data)
+    }
+    meter.measure(list, frames: frames)
+    storage.forEach { $0.deallocate() }
+    list.unsafeMutablePointer.deallocate()
+    return meter
+}
+check(measured([[0.1, -0.5, 0.2], [0.05, 0.3, -0.25]], interleaved: true).take() == [Double(Float(0.5)), Double(Float(0.3))],
+      "interleaved stereo: the peak of each channel, by magnitude")
+check(measured([[0.1, -0.5, 0.2], [0.05, 0.3, -0.25]], interleaved: false).take() == [Double(Float(0.5)), Double(Float(0.3))],
+      "a buffer per channel: the same peaks")
+check(measured([[0.25, -0.75]], interleaved: true).take() == [0.75, 0.75], "mono shows on both sides")
+let once = measured([[0.5, 0.5], [0.25, 0.25]], interleaved: false)
+_ = once.take()
+check(once.take() == [0.5, 0.25], "with no new audio since, the last peaks stand: no flicker to silence")
+once.reset()
+check(once.take() == [0, 0], "a reset is silence")
+check(measured([[2, 0], [0, 0]], interleaved: false).take()[0] == 1, "over full scale reads as full scale")
+
+// MARK: - The page's menu as the title bar
+
+check(WindowHeader.doubleClick(nil) == .zoom, "a double click on the header zooms when the Mac says nothing")
+check(WindowHeader.doubleClick("Maximize") == .zoom, "zooms when the Mac says zoom")
+check(WindowHeader.doubleClick("Fill") == .fill, "fills the screen when the Mac says fill")
+check(WindowHeader.doubleClick("Minimize") == .minimize, "minimises when the Mac says so")
+check(WindowHeader.doubleClick("None") == .nothing, "and does nothing when the Mac says nothing should happen")
+let placed = WindowHeader.origins(height: 72, button: CGSize(width: 14, height: 16), spacing: 6)
+check(placed.map(\.x) == [20, 40, 60], "the buttons start at the margin, as far apart as macOS puts them")
+check(placed.allSatisfy { $0.y == 28 }, "and sit centred in the menu's height")
+check(WindowHeader.origins(height: 71, button: CGSize(width: 14, height: 16), spacing: 6)[0].y == 28,
+      "on a whole point, not between two")
+check(WindowHeader.inset(button: CGSize(width: 14, height: 16), spacing: 6) == 88,
+      "the page leaves room for the three buttons and a gap after them")
+check(WindowHeader.height(71.5) == 71.5, "the menu's height is taken as the page reports it")
+check(WindowHeader.height(nil) == nil && WindowHeader.height("72") == nil && WindowHeader.height(Double.nan) == nil,
+      "a height that is not a number is not one")
+check(WindowHeader.height(4) == nil && WindowHeader.height(900) == nil, "nor is one no menu could be")
+
+print(failures == 0 ? "all checks passed" : "\(failures) check(s) failed")
+exit(failures == 0 ? 0 : 1)

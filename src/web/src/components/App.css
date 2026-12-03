@@ -361,6 +361,15 @@ body {
     top: 0 !important;
 }
 
+/* In the Mac app the menu is the window's title bar
+   (macos/Sources/cratedig/WindowHeader.swift): the window's own buttons sit
+   at its left, so its items start right of them. The app sets the class and
+   the room on <html> while it draws no title bar of its own over the page;
+   the menu's empty space is then where the window is held to move it. */
+html.cratedig-header .ui.sidebar.navigation {
+    padding-left: var(--cratedig-header-inset, 88px);
+}
+
 /* On a desktop only the page below the menu scrolls.
 
    Semantic scrolls the whole of `.pushable`, menu and all, so its scrollbar ran
@@ -1121,11 +1130,12 @@ time {
    single-icon columns cost five lots of cell padding and read as five
    unrelated things.
 
-   Sized to the five icons and the gaps between them, with the gap narrowed to
-   suit: whatever this column does not take, the filename does. Not every row
-   has all five, but the column is one width for the whole table. */
+   Sized to the five icons, at the row text's size, and the gaps between them,
+   with the gap narrowed to suit: whatever this column does not take, the
+   filename does. Not every row has all five, but the column is one width for
+   the whole table. */
 .flatlist-actions {
-    width: 124px;
+    width: 137px;
 }
 
 .flatlist-actions-row {
@@ -1473,7 +1483,10 @@ time {
 .footer.ui.menu .footer-about {
     background: none;
     border: 0;
-    color: inherit;
+    /* the inverted menu's item colour, set rather than inherited: the footer
+       is dark in both themes, and what a button inherits is the page's text
+       colour, near-black in the light one */
+    color: rgba(255, 255, 255, 0.9);
     cursor: pointer;
     font: inherit;
     /* font: inherit brings the body's line height, taller than the 1 every
@@ -1530,6 +1543,24 @@ time {
 
 .browse-link:hover {
     opacity: 1;
+}
+
+/* The Mac app's way back from a sub-page to the page it belongs to
+   (Shared/BackLink): a line of its own above the sub-page's header, quiet
+   until pointed at, like a breadcrumb. */
+.back-link {
+    display: inline-flex;
+    align-items: center;
+    margin-top: 12px;
+    opacity: 0.7;
+}
+
+.back-link:hover {
+    opacity: 1;
+}
+
+.back-link > .icon {
+    margin-right: 2px;
 }
 
 

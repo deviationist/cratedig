@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+# Makes the two keys that cratedig's Mac releases are signed with. Run it once, yourself, on your own Mac:
+#
+#   the signing certificate   a self-signed code-signing certificate (RSA 3072, valid for twenty years). macOS knows the
+#                             app by it: every release signed with it is the same app, so its permissions carry over.
+#   the update key            Sparkle's Ed25519 key. The app installs only updates signed with it.
+#
+# The public halves go into the repo, to be committed: macos/signing-certificate.pem and macos/sparkle-public-key.txt.
+# The private halves go into a folder outside the repo (~/cratedig-release-keys unless --out says otherwise), with a
+# README on what each file is. Back that folder up, for example in a password manager. If it is lost, the next release
+# is a new app on every Mac it is installed on: folder access is asked for again, and updates stop at the old version.
+#
+# The update key is also kept in this Mac's login keychain (account "cratedig"), where Sparkle's tools find it.
+#
+# At the end it asks two things:
+#   - store the private halves as GitHub secrets (gh), for the release workflow;
+#   - trust the certificate on this Mac, for signed builds here (a password dialog). Releases are signed by GitHub
+#     Actions, so this is only needed to test signed builds, such as an update from one to the next.
+set -euo pipefail
+umask 077
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+out=$HOME/cratedig-release-keys
+name="cratedig release signing"
+account=cratedig
+certificate=$root/macos/signing-certificate.pem
+public_key=$root/macos/sparkle-public-key.txt
+identifier=$(plutil -extract CFBundleIdentifier raw "$root/macos/Info.plist")
+
+while test $# -gt 0; do
+  case "$1" in
+    -h|--help)
+      echo 'options:'
+      echo '-h, --help          show help'
+      echo '--out <folder>      where the private halves go (default ~/cratedig-release-keys); must not exist yet'
+      exit 0
+      ;;
+    --out)
+      shift
+      out=$1
+      shift
+      ;;
+    *)
+      echo "error: unknown option $1"
+      exit 1
+      ;;
+  esac
+done
+
+ask() {
+  local reply=""
+  if [ -t 0 ]; then
+    read -r -p "$1 [y/N] " reply
+  fi
+  [[ "$reply" == [yY]* ]]
+}
+
+if [ "$(uname -s)" != Darwin ]; then
+  echo "error: this makes keys for the Mac app, and runs on a Mac"
+  exit 1
+fi
+
+for existing in "$certificate" "$public_key"; do
+  if [ -e "$existing" ]; then
+    echo "error: ${existing#"$root"/} exists: this repo already has release keys."
+    echo "New keys would make the next release a new app on every Mac. Restore the private halves from your backup"
+    echo "instead (see the README in that folder)."
+    exit 1
+  fi
+done
+
+if [ -e "$out" ]; then
+  echo "error: $out exists; move it away first, or choose another folder with --out"
+  exit 1
+fi
+mkdir -p "$(dirname "$out")"
+case "$(cd "$(dirname "$out")" && pwd -P)/" in
+  "$(cd "$root" && pwd -P)/"*)
+    echo "error: $out is inside the repo; the private halves must stay out of it"
+    exit 1
+    ;;
+esac
+
+tools=$("$root/bin/sparkle-tools-macos")
+
+# a failed run takes its half-made folder with it, until the public halves are in the repo; from then on the private
+# halves are never removed
+work=$(mktemp -d)
+made_out=false
+keep_out=false
+cleanup() {
+  rm -rf "$work"
+  if [ "$made_out" == true ] && [ "$keep_out" == false ]; then
+    rm -rf "$out"
+  fi
+}
+trap cleanup EXIT
+mkdir "$out"
+made_out=true
+
+printf '\n%s\n' "signing certificate"
+# macOS's own LibreSSL, whose .p12 files macOS's keychain imports (OpenSSL 3's default encryption it may refuse)
+/usr/bin/openssl req -x509 -newkey rsa:3072 -sha256 -days 7305 -nodes \
+  -keyout "$work/key.pem" -out "$work/certificate.pem" -subj "/CN=$name" \
+  -addext "keyUsage=critical,digitalSignature" \
+  -addext "extendedKeyUsage=critical,codeSigning" \
+  -addext "basicConstraints=critical,CA:false" 2> /dev/null
+P12_PASSWORD=$(/usr/bin/openssl rand -hex 24)
+export P12_PASSWORD
+/usr/bin/openssl pkcs12 -export -inkey "$work/key.pem" -in "$work/certificate.pem" -name "$name" \
+  -out "$out/signing.p12" -passout env:P12_PASSWORD
+printf '%s\n' "$P12_PASSWORD" > "$out/signing-p12-password.txt"
+/usr/bin/openssl pkcs12 -in "$out/signing.p12" -passin env:P12_PASSWORD -noout 2> /dev/null
+fingerprint=$(/usr/bin/openssl x509 -in "$work/certificate.pem" -noout -fingerprint -sha1 | cut -d= -f2 | tr -d : |
+  tr '[:upper:]' '[:lower:]')
+expires=$(/usr/bin/openssl x509 -in "$work/certificate.pem" -noout -enddate | cut -d= -f2)
+echo "made \"$name\", SHA-1 $fingerprint, valid until $expires"
+
+printf '\n%s\n' "update key"
+if "$tools/generate_keys" --account "$account" -p > /dev/null 2>&1; then
+  echo "using the update key already in the login keychain (account $account): the repo has no public key yet, so"
+  echo "no release has used it"
+else
+  "$tools/generate_keys" --account "$account" > /dev/null
+fi
+"$tools/generate_keys" --account "$account" -x "$out/sparkle-private-key.txt" > /dev/null
+sparkle_public=$("$tools/generate_keys" --account "$account" -p | tr -d '[:space:]')
+echo "public key $sparkle_public"
+
+repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner 2> /dev/null || echo "")
+secrets_command() {
+  local target=${repo:-<owner>/<repo>}
+  echo "  base64 -i \"$out/signing.p12\" | gh secret set MACOS_SIGNING_P12 --repo $target"
+  echo "  gh secret set MACOS_SIGNING_P12_PASSWORD --repo $target < \"$out/signing-p12-password.txt\""
+  echo "  gh secret set SPARKLE_PRIVATE_KEY --repo $target < \"$out/sparkle-private-key.txt\""
+}
+
+cat > "$out/README.txt" <<EOF
+cratedig release keys, made $(date +%Y-%m-%d) by bin/make-release-keys-macos.
+
+Keep this folder private and backed up. Without it, the next release is a new app on every Mac it is installed on.
+
+signing.p12                 the signing certificate "$name" and its private key
+signing-p12-password.txt    the password of signing.p12
+sparkle-private-key.txt     Sparkle's private update key (Ed25519)
+
+The certificate: SHA-1 $fingerprint, valid until $expires. Signed with it, the app's
+designated requirement is:
+  identifier "$identifier" and certificate leaf = H"$fingerprint"
+Its public half is macos/signing-certificate.pem in the repo; the update key's is macos/sparkle-public-key.txt
+($sparkle_public).
+
+GitHub secrets for the release workflow:
+$(secrets_command)
+
+To restore on another Mac:
+  security import signing.p12 -k ~/Library/Keychains/login.keychain-db -T /usr/bin/codesign
+  security add-trusted-cert -r trustRoot -p codeSign -k ~/Library/Keychains/login.keychain-db \\
+    <repo>/macos/signing-certificate.pem
+  <Sparkle's tools>/generate_keys --account $account -f sparkle-private-key.txt
+EOF
+
+keep_out=true
+cp "$work/certificate.pem" "$certificate"
+printf '%s\n' "$sparkle_public" > "$public_key"
+chmod 644 "$certificate" "$public_key"
+
+printf '\n%s\n' "GitHub secrets"
+if [ -n "$repo" ] && ask "Store the private halves as secrets of $repo now?"; then
+  if base64 -i "$out/signing.p12" | gh secret set MACOS_SIGNING_P12 --repo "$repo" &&
+    gh secret set MACOS_SIGNING_P12_PASSWORD --repo "$repo" < "$out/signing-p12-password.txt" &&
+    gh secret set SPARKLE_PRIVATE_KEY --repo "$repo" < "$out/sparkle-private-key.txt"; then
+    echo "stored: MACOS_SIGNING_P12, MACOS_SIGNING_P12_PASSWORD, SPARKLE_PRIVATE_KEY"
+  else
+    echo "storing them failed. To try again:"
+    secrets_command
+  fi
+else
+  echo "not stored. To store them later:"
+  secrets_command
+fi
+
+printf '\n%s\n' "signed builds on this Mac"
+if ask "Trust the certificate on this Mac, for signed builds here? (macOS asks for your password)"; then
+  security import "$out/signing.p12" -k "$HOME/Library/Keychains/login.keychain-db" -P "$P12_PASSWORD" \
+    -T /usr/bin/codesign > /dev/null
+  security add-trusted-cert -r trustRoot -p codeSign -k "$HOME/Library/Keychains/login.keychain-db" "$certificate"
+  echo "trusted. Signed builds: CRATEDIG_SIGN_IDENTITY=\"$name\" bin/build-macos"
+else
+  echo "not trusted here; the README in $out says how, should you want it later"
+fi
+
+cat <<EOF
+
+done
+  1. Back up $out, for example in a password manager.
+  2. Commit macos/signing-certificate.pem and macos/sparkle-public-key.txt.
+EOF

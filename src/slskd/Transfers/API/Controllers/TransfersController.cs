@@ -7,7 +7,7 @@
 //   │ Copyright (c) JP Dillingham.
 //   │ Copyright (c) 2026 Robert S.
 //   │ Modified: endpoints for retrieving finished downloads and archives, the player, analysis,
-//   │   compare and share links
+//   │   compare, share links and conversion
 //   │
 //   │ This program is free software: you can redistribute it and/or modify
 //   │ it under the terms of the GNU Affero General Public License as published
@@ -77,6 +77,9 @@ namespace slskd.Transfers.API
         /// <param name="downloadFileAvailability"></param>
         /// <param name="downloadFileDuration"></param>
         /// <param name="searchExistence"></param>
+        /// <param name="analysisStore">The analyses saved, by download, whose verdicts the list carries.</param>
+        /// <param name="playerService">The player, whose cached copies of a deleted file are dropped with it.</param>
+        /// <param name="conversionService">The conversions, whose state the list carries.</param>
         public TransfersController(
             TransferService transferService,
             IUserService userService,
@@ -87,10 +90,12 @@ namespace slskd.Transfers.API
             slskd.Search.SearchExistence searchExistence,
             IOptionsSnapshot<Options> optionsSnapshot,
             slskd.Player.AnalysisStore analysisStore = null,
-            slskd.Player.PlayerService playerService = null)
+            slskd.Player.PlayerService playerService = null,
+            slskd.Transfers.Conversion.ConversionService conversionService = null)
         {
             AnalysisStore = analysisStore;
             Player = playerService;
+            Conversions = conversionService;
             Transfers = transferService;
             Users = userService;
             Files = fileService;
@@ -127,6 +132,7 @@ namespace slskd.Transfers.API
         private slskd.Search.SearchExistence SearchExistence { get; }
         private slskd.Player.AnalysisStore AnalysisStore { get; }
         private slskd.Player.PlayerService Player { get; }
+        private slskd.Transfers.Conversion.ConversionService Conversions { get; }
         private IOptionsSnapshot<Options> OptionsSnapshot { get; }
         private ILogger Log { get; set; } = Serilog.Log.ForContext<TransfersController>();
 
@@ -1309,7 +1315,10 @@ namespace slskd.Transfers.API
                         Error = null,
                         PrunedDirectories = await PruneEmptyDirectoriesAsync(filename),
                     },
-                    failure => Task.FromResult(new RemovalResult { Deleted = false, Filename = filename, Error = failure.Message }));
+                    failure => Task.FromResult(
+                        IsAlreadyGone(failure)
+                            ? new RemovalResult { Deleted = true, Filename = filename, Error = null }
+                            : new RemovalResult { Deleted = false, Filename = filename, Error = failure.Message }));
             }
             catch (Exception ex)
             {
@@ -1317,6 +1326,20 @@ namespace slskd.Transfers.API
                 return new RemovalResult { Deleted = false, Filename = filename, Error = ex.Message };
             }
         }
+
+        /// <summary>
+        ///     Whether a failed deletion failed only because there was nothing to delete.
+        /// </summary>
+        /// <remarks>
+        ///     `File.Delete` does not throw over a missing file, but it does over a missing folder: someone who moved
+        ///     the whole album folder out of the downloads directory gets a "could not find a part of the path"
+        ///     failure, and the removal reported that the file could not be deleted. The file is not there, which is
+        ///     what removing it was meant to achieve, so this is the same success a missing file is.
+        /// </remarks>
+        /// <param name="failure">What the deletion failed with.</param>
+        /// <returns>Whether the file, or the folder it was in, was already gone.</returns>
+        private static bool IsAlreadyGone(Exception failure)
+            => failure is NotFoundException or FileNotFoundException or DirectoryNotFoundException;
 
         /// <summary>
         ///     Removes the directories the deleted file leaves empty behind it, innermost first.
@@ -1502,6 +1525,10 @@ namespace slskd.Transfers.API
                 {
                     download.Analysis = verdict;
                 }
+
+                // from memory, and only once something has been converted: with conversion off this is null for every
+                // row, and the list is what it always was
+                download.Conversion = Conversions?.StatusOf(download.Id);
 
                 if (download.SearchId.HasValue && !await SearchExistence.ExistsAsync(download.SearchId.Value))
                 {

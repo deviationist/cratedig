@@ -1,4 +1,6 @@
+import { urlBase } from '../../../config';
 import * as watchLibrary from '../../../lib/watches';
+import BackLink from '../../Shared/BackLink';
 import SearchStatusIcon from '../SearchStatusIcon';
 import React from 'react';
 import { useMediaQuery } from 'react-responsive';
@@ -124,6 +126,10 @@ const SearchDetailHeader = ({
   // if the screen is less than 684 pixels, display the action buttons in a new segment, with full text.
   return (
     <>
+      <BackLink
+        label="Searches"
+        to={`${urlBase}/searches`}
+      />
       <Segment
         className="search-detail-header-segment"
         raised

@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Assembles what the Mac app carries, under dist/macos:
+#
+#   server/   the server for osx-arm64, with the web UI. Its native libraries (SQLite) sit beside the executable
+#             rather than inside it: a single file that carries them unpacks them into ~/.net at first run, which
+#             leaves a stray folder in the user's home and puts unsigned code outside the app
+#   ffmpeg/   ffmpeg and ffprobe, built by bin/build-ffmpeg-macos
+#
+# The server is the same code the Docker image runs. This build opts in to the desktop's runtime settings
+# (-p:CratedigDesktop=true; see slskd.csproj): the garbage collector and the thread pool. No other build does. The
+# desktop's options (--profile desktop) are given by the app when it starts the server.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+prebuild=true
+ffmpeg=auto
+out=$root/dist/macos
+
+while test $# -gt 0; do
+  case "$1" in
+    -h|--help)
+      echo 'options:'
+      echo '-h, --help          show help'
+      echo '--no-prebuild       skip bin/build (web UI, build and tests)'
+      echo '--ffmpeg            always rebuild ffmpeg; by default it is built only when missing'
+      echo '--version           version for the binary. defaults to current git tag+SHA'
+      echo '--output            defaults to dist/macos'
+      exit 0
+      ;;
+    --no-prebuild)
+      prebuild=false
+      shift
+      ;;
+    --ffmpeg)
+      ffmpeg=always
+      shift
+      ;;
+    --version)
+      shift
+      version=$1
+      shift
+      ;;
+    --output)
+      shift
+      out=$1
+      shift
+      ;;
+    *)
+      echo "error: unknown option $1"
+      exit 1
+      ;;
+  esac
+done
+
+if [ -z "${version:-}" ]; then
+  # upstream's release it is built on: its tags are numbers, the Mac app's own are desktop-v...
+  version=$(git -C "$root" describe --tags --abbrev=0 --match '[0-9]*')+$(git -C "$root" rev-parse --short HEAD)
+fi
+
+cd "$root"
+
+if [ "$prebuild" == true ]; then
+  printf '\n%s\n' "bin/build --version $version"
+  bin/build --version "$version"
+fi
+
+printf '\n%s\n' "dotnet publish --runtime osx-arm64"
+rm -rf "$out/server"
+
+dotnet publish src/slskd/slskd.csproj \
+  --configuration Release \
+  -p:PublishSingleFile=true \
+  -p:ReadyToRun=true \
+  -p:IncludeNativeLibrariesForSelfExtract=false \
+  -p:CopyOutputSymbolsToPublishDirectory=false \
+  -p:CratedigDesktop=true \
+  -p:Version="$version" \
+  --self-contained \
+  --runtime osx-arm64 \
+  --output "$out/server"
+
+# again when bin/build-ffmpeg-macos has changed since the one there was built: an encoder added there is otherwise
+# missing from every local build until someone remembers --ffmpeg
+built_by=$(shasum -a 256 bin/build-ffmpeg-macos | cut -d' ' -f1)
+if [ "$ffmpeg" == always ] || [ ! -x "$out/ffmpeg/ffmpeg" ] || [ ! -x "$out/ffmpeg/ffprobe" ] \
+  || [ "$(cat "$out/ffmpeg.built-by" 2>/dev/null)" != "$built_by" ]; then
+  bin/build-ffmpeg-macos --output "$out/ffmpeg"
+fi
+
+printf '\n%s\n' "$out"
+ls -la "$out/server" "$out/ffmpeg"
+du -sh "$out/server" "$out/ffmpeg"
+
+printf '\n%s\n' "publish succeeded"

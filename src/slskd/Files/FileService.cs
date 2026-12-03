@@ -608,11 +608,12 @@ namespace slskd.Files
         /// <param name="deleteSourceDirectoryIfEmptyAfterMove">
         ///     An optional value indicating whether the parent directory of the source file should be deleted if it is empty after the move.
         /// </param>
+        /// <param name="number">Whether a name already taken is numbered, as Finder does it, rather than timestamped.</param>
         /// <returns>The fully qualified filename of the resulting file.</returns>
         /// <exception cref="ArgumentNullException">Thrown if either of the specified file or directories are null or contain only whitespace.</exception>
         /// <exception cref="FileNotFoundException">Thrown if the specified <paramref name="sourceFilename"/> does not exist.</exception>
         /// <exception cref="IOException">Thrown if the file can't be moved, or the <paramref name="deleteSourceDirectoryIfEmptyAfterMove"/> option is set and the operation fails.</exception>
-        public virtual string MoveFile(string sourceFilename, string destinationDirectory, UnixFileMode? unixFileMode = null, bool overwrite = false, bool deleteSourceDirectoryIfEmptyAfterMove = false)
+        public virtual string MoveFile(string sourceFilename, string destinationDirectory, UnixFileMode? unixFileMode = null, bool overwrite = false, bool deleteSourceDirectoryIfEmptyAfterMove = false, bool number = false)
         {
             ArgumentNullException.ThrowIfNullOrWhiteSpace(sourceFilename, nameof(sourceFilename));
             ArgumentNullException.ThrowIfNullOrWhiteSpace(destinationDirectory, nameof(destinationDirectory));
@@ -655,9 +656,15 @@ namespace slskd.Files
                 string extensionlessFilename = Path.Combine(Path.GetDirectoryName(destinationFilename), Path.GetFileNameWithoutExtension(sourceFilename));
                 string extension = Path.GetExtension(sourceFilename);
 
+                // numbered the way Finder names a copy, when asked; otherwise a timestamp, as it always was. exists is
+                // case-insensitive on a Mac's default volume, so track.flac and Track.flac collide there and are kept apart
+                var n = 1;
+
                 while (File.Exists(destinationFilename))
                 {
-                    destinationFilename = $"{extensionlessFilename}_{DateTime.UtcNow.Ticks}{extension}";
+                    destinationFilename = number
+                        ? $"{extensionlessFilename} ({++n}){extension}"
+                        : $"{extensionlessFilename}_{DateTime.UtcNow.Ticks}{extension}";
                 }
             }
 

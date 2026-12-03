@@ -558,12 +558,36 @@ public partial class DownloadServiceTests
         }
     }
 
+    [Theory]
+    [InlineData("@alice\\Music\\Artist: Album\\track.mp3", "Artist: Album", "Artist_ Album")]
+    [InlineData("@alice\\Music\\.Album\\track.mp3", ".Album", "_Album")]
+    [InlineData("@alice\\Music\\Album\\track.mp3", "Album", "Album")]
+    public async Task Finder_Names_Are_Applied_Only_When_Asked_For(string filename, string asIs, string forFinder)
+    {
+        var (plain, _) = GetFixture("${SOURCE_DIRECTORY}");
+        var (finder, _) = GetFixture("${SOURCE_DIRECTORY}", finderNames: true);
+
+        Assert.Equal(asIs, await plain.DeriveDestination(new Transfer { Username = "alice", Filename = filename }));
+        Assert.Equal(forFinder, await finder.DeriveDestination(new Transfer { Username = "alice", Filename = filename }));
+    }
+
+    [Fact]
+    public async Task Finder_Names_Apply_To_Every_Segment_Of_The_Pattern()
+    {
+        var (service, _) = GetFixture("${SOURCE_USERNAME}/${SOURCE_DIRECTORY}", finderNames: true);
+
+        var result = await service.DeriveDestination(new Transfer { Username = ".alice", Filename = "@alice\\Artist: Album\\track.mp3" });
+
+        Assert.Equal(Path.Combine("_alice", "Artist_ Album"), result);
+    }
+
     private static (DownloadService service, Mocks mocks) GetFixture(
         string subdirectory = "${SOURCE_USERNAME}",
         Batch batch = null,
-        Search search = null)
+        Search search = null,
+        bool finderNames = false)
     {
-        var mocks = new Mocks(subdirectory, batch, search);
+        var mocks = new Mocks(subdirectory, batch, search, finderNames);
         var service = new DownloadService(
             mocks.BatchService.Object,
             mocks.SearchService.Object,
@@ -579,7 +603,7 @@ public partial class DownloadServiceTests
 
     private class Mocks
     {
-        public Mocks(string subdirectory = null, Batch batch = null, Search search = null)
+        public Mocks(string subdirectory = null, Batch batch = null, Search search = null, bool finderNames = false)
         {
             OptionsMonitor = new TestOptionsMonitor<Options>(new Options
             {
@@ -589,7 +613,8 @@ public partial class DownloadServiceTests
                     {
                         Destination = new Options.TransfersOptions.GlobalDownloadOptions.DestinationOptions
                         {
-                            Subdirectory = subdirectory
+                            Subdirectory = subdirectory,
+                            FinderNames = finderNames,
                         }
                     }
                 }

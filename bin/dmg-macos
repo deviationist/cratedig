@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Packs the Mac app into a .dmg for download: the app and a link to Applications side by side, over a picture that
+# shows the two steps of installing it (drag it to Applications; the first time, Open Anyway). The same file is what
+# Sparkle installs updates from.
+#
+# The window is laid out by dmgbuild (macos/dmg/requirements.txt, pinned by hash, installed into dist/macos/.build), which
+# writes Finder's layout itself, so it works the same on a build server with no one logged in. It needs Python 3.11 or
+# newer as python3. The picture is drawn by macos/Tools/DmgBackground.swift; where things go is in macos/dmg/layout.json.
+#
+# usage: bin/dmg-macos [--app <cratedig.app>] [--out <file.dmg>]
+#        defaults: dist/macos/cratedig.app, and dist/macos/cratedig-<version>.dmg
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+app=$root/dist/macos/cratedig.app
+out=""
+
+while test $# -gt 0; do
+  case "$1" in
+    -h|--help)
+      echo 'options:'
+      echo '-h, --help          show help'
+      echo '--app <path>        the app to pack (default dist/macos/cratedig.app, from bin/build-macos)'
+      echo '--out <path>        the .dmg to write (default dist/macos/cratedig-<version>.dmg)'
+      exit 0
+      ;;
+    --app)
+      shift
+      app=$1
+      shift
+      ;;
+    --out)
+      shift
+      out=$1
+      shift
+      ;;
+    *)
+      echo "error: unknown option $1"
+      exit 1
+      ;;
+  esac
+done
+
+if [ "$(uname -s)" != Darwin ]; then
+  echo "error: this packs the Mac app, and runs on a Mac"
+  exit 1
+fi
+
+if [ ! -d "$app/Contents/MacOS" ]; then
+  echo "error: no app at $app; run bin/build-macos"
+  exit 1
+fi
+app=$(cd "$app" && pwd)
+
+version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
+if [ -z "$out" ]; then
+  out=$root/dist/macos/cratedig-$version.dmg
+fi
+
+if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2> /dev/null; then
+  echo "error: dmgbuild needs Python 3.11 or newer as python3; this is $(python3 --version 2>&1)"
+  exit 1
+fi
+
+work=$root/dist/macos/.build/dmg
+venv=$root/dist/macos/.build/dmgbuild-venv
+requirements=$root/macos/dmg/requirements.txt
+stamp=$(shasum -a 256 "$requirements" | cut -d' ' -f1)
+
+if [ "$(cat "$venv/requirements.sha256" 2> /dev/null)" != "$stamp" ]; then
+  printf '\n%s\n' "dmgbuild"
+  rm -rf "$venv"
+  python3 -m venv "$venv"
+  "$venv/bin/pip" install --quiet --disable-pip-version-check --require-hashes --only-binary :all: -r "$requirements"
+  echo "$stamp" > "$venv/requirements.sha256"
+fi
+
+printf '\n%s\n' "background"
+rm -rf "$work"
+swift "$root/macos/Tools/DmgBackground.swift" "$root/macos/dmg/layout.json" "$work"
+
+printf '\n%s\n' "dmg"
+mkdir -p "$(dirname "$out")"
+rm -f "$out"
+"$venv/bin/dmgbuild" -s "$root/macos/dmg/settings.py" \
+  -D app="$app" \
+  -D background="$work/background.png" \
+  -D icon="$app/Contents/Resources/AppIcon.icns" \
+  -D layout="$root/macos/dmg/layout.json" \
+  cratedig "$out"
+hdiutil verify -quiet "$out"
+
+printf '\n%s\n' "$out"
+du -h "$out" | cut -f1
+printf '\n%s\n' "dmg built"

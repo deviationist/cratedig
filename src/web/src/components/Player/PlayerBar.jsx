@@ -1,6 +1,11 @@
 import './Player.css';
+import {
+  inMacApp,
+  listenForMediaCommands,
+  reportNowPlaying,
+} from '../../lib/desktopApp';
 import { getPeaks } from '../../lib/player/api';
-import { meterTaps } from '../../lib/player/audioGraph';
+import { meterLevels } from '../../lib/player/audioGraph';
 import { laneOf, lanesFor } from '../../lib/player/lanes';
 import {
   clipState,
@@ -9,7 +14,6 @@ import {
   holdPeak,
   laneAt,
   METER_FLOOR,
-  readLevels,
 } from '../../lib/player/meter';
 import {
   clock,
@@ -130,11 +134,17 @@ const useMediaSession = (player) => {
   const latest = useRef(player);
   latest.current = player;
   const { art, current, playing } = player;
+  // not in the Mac app, which lists the track in Now Playing itself and takes
+  // its commands (below; macos/Sources/cratedig/NowPlaying.swift): WebKit calls
+  // no Media Session handlers from an app's web view. The app plays the track
+  // as well (lib/player/nativeAudio), so WebKit lists nothing there
   const around = player.around?.() ?? {};
   const hasNext = Boolean(around.next);
   const hasPrevious = Boolean(around.previous);
   const session =
-    typeof navigator !== 'undefined' ? navigator.mediaSession : undefined;
+    typeof navigator !== 'undefined' && !inMacApp()
+      ? navigator.mediaSession
+      : undefined;
 
   useEffect(() => {
     if (!session) {
@@ -249,6 +259,94 @@ const useMediaSession = (player) => {
           : 'paused';
     }
   }, [current, playing, session]);
+
+  // in the Mac app, the same handlers again, for the commands macOS sends the
+  // app (lib/desktopApp: its web view passes them on to nobody)
+  useEffect(() => {
+    if (!inMacApp() || !active) {
+      return undefined;
+    }
+
+    return listenForMediaCommands((action, value) => {
+      const now = latest.current;
+
+      if (action === 'toggle') {
+        now.toggle();
+      } else if (action === 'play') {
+        if (!now.playing) now.toggle();
+      } else if (action === 'pause') {
+        if (now.playing) now.toggle();
+      } else if (action === 'seek' && value !== undefined) {
+        now.seek(value);
+      } else if (action === 'next') {
+        now.next();
+      } else if (action === 'previous') {
+        now.previous();
+      }
+    });
+  }, [active]);
+
+  // and what is playing, for macOS's Now Playing: as the element plays,
+  // pauses, seeks or learns its length; macOS moves the clock on between them
+  const audio = player.audio;
+
+  useEffect(() => {
+    if (!inMacApp()) {
+      return undefined;
+    }
+
+    const element = audio?.current;
+
+    if (!current || !element) {
+      reportNowPlaying(null);
+      return undefined;
+    }
+
+    const report = () =>
+      reportNowPlaying({
+        album: current.album ?? '',
+        art: art ? new URL(art, window.location.href).href : null,
+        artist: current.artist ?? current.username ?? '',
+        duration: Number.isFinite(element.duration) ? element.duration : 0,
+        // whether Now Playing offers previous and next
+        hasNext,
+        hasPrevious,
+        playing: !element.paused && !element.ended,
+        position: element.currentTime ?? 0,
+        title: current.title ?? '',
+      });
+
+    const events = [
+      'play',
+      'pause',
+      'seeked',
+      'durationchange',
+      'loadedmetadata',
+      'ended',
+    ];
+
+    for (const event of events) {
+      element.addEventListener(event, report);
+    }
+
+    report();
+
+    return () => {
+      for (const event of events) {
+        element.removeEventListener(event, report);
+      }
+    };
+  }, [art, audio, current, hasNext, hasPrevious]);
+
+  // and nothing, once the bar goes
+  useEffect(
+    () => () => {
+      if (inMacApp()) {
+        reportNowPlaying(null);
+      }
+    },
+    [],
+  );
 };
 
 const PlayerBar = () => {
@@ -511,8 +609,8 @@ const Bar = ({ player }) => {
     );
   }, [clipLane]);
 
-  // read from the graph every frame while it plays. the graph is not built
-  // here: it is started inside the press (audioGraph.js), and this only reads it
+  // read every frame while it plays: from the graph, which is not built here
+  // but inside the press (audioGraph.js), or from the Mac app's player
   useEffect(() => {
     if (!playing || !meterOn) {
       // fall to silence rather than freeze mid-bar, which reads as a crash
@@ -524,10 +622,10 @@ const Bar = ({ player }) => {
 
     let frame = 0;
     const tick = () => {
-      const taps = meterTaps();
+      const heard = meterLevels();
 
-      if (taps) {
-        const now = readLevels(taps).map(dbfs);
+      if (heard) {
+        const now = heard.map(dbfs);
         levels.current = now;
         holds.current = now.map((db, index) =>
           holdPeak(db, holds.current[index]),

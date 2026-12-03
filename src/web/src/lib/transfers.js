@@ -324,6 +324,27 @@ export const isFileGone = ({ file, refused = new Set() }) =>
   refused.has(file.id) || file.localFileExists === false;
 
 /**
+ * Whether the server has said this finished download's file is no longer on
+ * disk: moved, renamed or deleted since it arrived.
+ *
+ * Only the server's answer, as of the last listing. A row it said nothing
+ * about (no file was recorded, or the answer has not arrived) is not claimed
+ * to be missing, because "unknown" and "gone" are different things to tell
+ * someone.
+ * @param {object} file - The transfer.
+ * @returns {boolean} Whether it is a finished download whose file is known to have gone.
+ */
+export const isFileMissing = (file) =>
+  isFinishedDownload(file) && file.localFileExists === false;
+
+/**
+ * What to say of a file known to be missing, wherever the row offers
+ * something that needs it.
+ */
+export const describeMissing =
+  'The file is no longer on disk: it was moved, renamed or deleted after it downloaded';
+
+/**
  * Decides how a selection should be fetched.
  *
  * One file is a file, not an archive of one: zipping it would make the operator

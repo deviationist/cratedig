@@ -310,7 +310,23 @@ namespace slskd.Shares
 
                             var share = ResolveShareFromDirectory(directory);
 
-                            repository.InsertDirectory(directory.ReplaceFirst(share.LocalPath, share.RemotePath).NormalizePathForSoulseek(), timestamp);
+                            // a folder with nothing in it shared is still a name a peer browsing would see; under
+                            // music_only it is left out, and listed only once its files are known to include something
+                            var listed = false;
+
+                            void List()
+                            {
+                                if (!listed)
+                                {
+                                    repository.InsertDirectory(directory.ReplaceFirst(share.LocalPath, share.RemotePath).NormalizePathForSoulseek(), timestamp);
+                                    listed = true;
+                                }
+                            }
+
+                            if (!options.MusicOnly)
+                            {
+                                List();
+                            }
 
                             // recursively find all files in the directory and stick a record in a dictionary, keyed on the sanitized
                             // filename and with a value of a Soulseek.File object
@@ -318,12 +334,21 @@ namespace slskd.Shares
                             {
                                 // enumerate files in this directory only (no subdirectories) exclude hidden and system files and anything
                                 // that can't be accessed due to security restrictions
-                                var newFileInfos = new DirectoryInfo(directory).EnumerateFiles("*", new EnumerationOptions()
+                                IEnumerable<FileInfo> newFileInfos = new DirectoryInfo(directory).EnumerateFiles("*", new EnumerationOptions()
                                 {
                                     AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint,
                                     IgnoreInaccessible = true,
                                     RecurseSubdirectories = false,
                                 });
+
+                                if (options.MusicOnly)
+                                {
+                                    var all = newFileInfos.ToList();
+                                    var shared = SharedMusic.Shared(all.Select(info => info.Name).ToList()).ToHashSet(StringComparer.Ordinal);
+
+                                    filteredFiles += all.Count - shared.Count;
+                                    newFileInfos = all.Where(info => shared.Contains(info.Name));
+                                }
 
                                 // merge the new dictionary with the rest this will overwrite any duplicate keys, but keys are the fully
                                 // qualified name the only time this *should* cause problems is if one of the shares is a subdirectory of another.
@@ -339,6 +364,7 @@ namespace slskd.Shares
                                         filename: info.FullName,
                                         maskedFilename: info.FullName.ReplaceFirst(share.LocalPath, share.RemotePath).NormalizePathForSoulseek());
 
+                                    List();
                                     repository.InsertFile(maskedFilename: file.Filename, originalFilename: info.FullName, touchedAt: info.LastWriteTimeUtc, file, timestamp);
                                     addedFiles++;
                                 }

@@ -1,0 +1,288 @@
+import api from './api';
+import {
+  audioParts,
+  convert,
+  convertedIds,
+  copyQualityOf,
+  describeRequest,
+  describeRequests,
+  describeStatus,
+  groupByExtension,
+  isBusy,
+  isConvertible,
+  isEnabled,
+  preview,
+  profiles,
+  qualityOf,
+  verdictOf,
+} from './conversion';
+
+jest.mock('./api', () => ({
+  get: jest.fn(),
+  post: jest.fn(),
+}));
+
+const done = (name, extra = {}) => ({
+  direction: 'Download',
+  filename: `@@peer\\Album\\${name}`,
+  id: name,
+  localFilename: `/downloads/Album/${name}`,
+  state: 'Completed, Succeeded',
+  ...extra,
+});
+
+const flac = {
+  bitDepth: 24,
+  bitrate: null,
+  description: 'FLAC, lossless, 24-bit, 96 kHz',
+  format: 'flac',
+  lossless: true,
+  sampleRate: 96_000,
+};
+
+const mp3 = {
+  bitDepth: null,
+  bitrate: 192,
+  description: 'MP3, lossy, 192 kbps, 44.1 kHz',
+  format: 'mp3',
+  lossless: false,
+  sampleRate: 44_100,
+};
+
+describe('isEnabled', () => {
+  it('follows the server, and offers nothing before it has said', () => {
+    expect.hasAssertions();
+
+    expect(isEnabled({ transfers: { conversion: { enabled: true } } })).toBe(
+      true,
+    );
+    expect(isEnabled({ transfers: { conversion: { enabled: false } } })).toBe(
+      false,
+    );
+    expect(isEnabled(undefined)).toBe(false);
+  });
+});
+
+describe('groupByExtension', () => {
+  it('groups the rows by extension, whatever its case, in order', () => {
+    expect.hasAssertions();
+
+    const groups = groupByExtension([
+      done('b.mp3'),
+      done('a.flac'),
+      done('c.FLAC'),
+      done('d.aiff'),
+    ]);
+
+    expect(groups.map((group) => group.extension)).toEqual([
+      'aiff',
+      'flac',
+      'mp3',
+    ]);
+    expect(groups[1].files.map((file) => file.id)).toEqual([
+      'a.flac',
+      'c.FLAC',
+    ]);
+    expect(groupByExtension(undefined)).toEqual([]);
+  });
+});
+
+describe('isConvertible', () => {
+  it('takes a finished audio download that still has its file, and nothing else', () => {
+    expect.hasAssertions();
+
+    expect(isConvertible(done('01 Mix.flac'))).toBe(true);
+    expect(isConvertible(done('cover.jpg'))).toBe(false);
+    expect(isConvertible(done('01.flac', { state: 'InProgress' }))).toBe(false);
+    expect(isConvertible(done('01.flac', { localFilename: null }))).toBe(false);
+    expect(isConvertible(done('01.flac', { localFileExists: false }))).toBe(
+      false,
+    );
+  });
+});
+
+describe('qualityOf and copyQualityOf', () => {
+  it('reads lossless only where the server says so', () => {
+    expect.hasAssertions();
+
+    expect(qualityOf(flac)).toBe('lossless');
+    expect(qualityOf(mp3)).toBe('lossy');
+    expect(qualityOf({ format: 'aiff' })).toBe('lossy');
+    expect(qualityOf(undefined)).toBe('lossy');
+  });
+
+  it('never calls a copy of a lossy file lossless, whatever it is told', () => {
+    expect.hasAssertions();
+
+    const aiff = { ...flac, format: 'aiff', sampleRate: 48_000 };
+
+    expect(copyQualityOf({ copy: aiff, source: flac })).toBe('lossless');
+    expect(copyQualityOf({ copy: aiff, source: mp3 })).toBe('lossy');
+    expect(copyQualityOf({ copy: aiff, source: undefined })).toBe('lossy');
+  });
+});
+
+describe('audioParts', () => {
+  it('puts the label beside the format, with depth or bitrate and rate', () => {
+    expect.hasAssertions();
+
+    expect(audioParts(flac)).toEqual({
+      detail: '24-bit, 96 kHz',
+      format: 'FLAC',
+      quality: 'lossless',
+    });
+    expect(audioParts(mp3)).toEqual({
+      detail: '192 kbps, 44.1 kHz',
+      format: 'MP3',
+      quality: 'lossy',
+    });
+    expect(audioParts({ ...flac, format: 'alac' }).format).toBe('ALAC');
+    expect(audioParts(null)).toBeNull();
+  });
+
+  it('shows a label it is given rather than the one the summary claims', () => {
+    expect.hasAssertions();
+
+    expect(audioParts({ ...flac, format: 'aiff' }, 'lossy').quality).toBe(
+      'lossy',
+    );
+  });
+});
+
+describe('verdictOf and convertedIds', () => {
+  it('says what will happen to each, in the server words', () => {
+    expect.hasAssertions();
+
+    const previews = [
+      { id: 'a', outcome: 'convert', reason: 'it does not play FLAC' },
+      { id: 'b', outcome: 'leave', reason: 'it plays it as it is' },
+      {
+        id: 'c',
+        outcome: 'refuse',
+        reason: 'MP3 is lossy, and a FLAC made from it would pass for lossless',
+      },
+      { id: 'd', outcome: null, reason: 'its file is gone' },
+    ];
+
+    expect(previews.map((p) => verdictOf(p).kind)).toEqual([
+      'convert',
+      'leave',
+      'refuse',
+      'unavailable',
+    ]);
+    expect(verdictOf(previews[2]).words).toBe(
+      'Not converted: MP3 is lossy, and a FLAC made from it would pass for lossless',
+    );
+    expect(verdictOf(previews[3]).words).toBe(
+      'Cannot be converted: its file is gone',
+    );
+    expect(convertedIds(previews)).toEqual(['a']);
+    expect(convertedIds(undefined)).toEqual([]);
+  });
+});
+
+describe('describeStatus', () => {
+  it('draws each state as a distinct control', () => {
+    expect.hasAssertions();
+
+    const of = (state, message = 'x') =>
+      describeStatus({ status: { message, state } });
+
+    expect(describeStatus({})).toMatchObject({
+      icon: 'exchange',
+      tip: 'Convert: to an exact format, or compatible with a device',
+    });
+    expect(of('queued').icon).toBe('hourglass half');
+    expect(of('converting').loading).toBe(true);
+    expect(of('done').color).toBe('green');
+    expect(of('refused', 'a copy is never raised').tip).toBe(
+      'Not converted: a copy is never raised',
+    );
+    expect(of('failed').color).toBe('red');
+    expect(isBusy({ state: 'queued' })).toBe(true);
+    expect(isBusy({ state: 'done' })).toBe(false);
+    expect(isBusy(undefined)).toBe(false);
+  });
+});
+
+describe('describeRequest', () => {
+  it('counts what was queued, and names the first refusal', () => {
+    expect.hasAssertions();
+
+    expect(describeRequest({ queued: ['a'], refused: [] })).toEqual({
+      kind: 'success',
+      message: 'Converting 1 file, one at a time',
+    });
+    expect(
+      describeRequest({
+        queued: ['a', 'b'],
+        refused: [{ id: 'c', reason: 'its file is gone' }],
+      }),
+    ).toEqual({
+      kind: 'warning',
+      message: 'Converting 2 files; 1 file refused: its file is gone',
+    });
+  });
+});
+
+describe('preview and convert', () => {
+  it('send the ids and hand back the answer', async () => {
+    expect.assertions(4);
+
+    api.post.mockResolvedValueOnce({ data: [{ id: 'a' }] });
+    api.post.mockResolvedValueOnce({ data: { queued: ['a'], refused: [] } });
+
+    await expect(preview(['a'])).resolves.toEqual([{ id: 'a' }]);
+    expect(api.post).toHaveBeenCalledWith('/conversions/preview', {
+      ids: ['a'],
+    });
+    await expect(convert(['a'])).resolves.toEqual({
+      queued: ['a'],
+      refused: [],
+    });
+    expect(api.post).toHaveBeenLastCalledWith('/conversions', { ids: ['a'] });
+  });
+
+  it('send the target chosen with the ids', async () => {
+    expect.assertions(2);
+
+    api.post.mockResolvedValue({ data: [] });
+
+    await preview(['a'], { profile: 'pioneer-xdj-rx2' });
+    expect(api.post).toHaveBeenLastCalledWith('/conversions/preview', {
+      ids: ['a'],
+      target: { profile: 'pioneer-xdj-rx2' },
+    });
+
+    await convert(['a'], { format: 'aiff', sampleRate: 44_100 });
+    expect(api.post).toHaveBeenLastCalledWith('/conversions', {
+      ids: ['a'],
+      target: { format: 'aiff', sampleRate: 44_100 },
+    });
+  });
+
+  it('fetch the profiles', async () => {
+    expect.assertions(2);
+
+    api.get.mockResolvedValueOnce({ data: [{ name: 'pioneer-xdj-rx2' }] });
+
+    await expect(profiles()).resolves.toEqual([{ name: 'pioneer-xdj-rx2' }]);
+    expect(api.get).toHaveBeenCalledWith('/conversions/profiles');
+  });
+});
+
+describe('describeRequests', () => {
+  it('adds up the answers of one request per group', () => {
+    expect.hasAssertions();
+
+    expect(
+      describeRequests([
+        { queued: ['a', 'b'], refused: [] },
+        { queued: ['c'], refused: [] },
+      ]),
+    ).toEqual({
+      kind: 'success',
+      message: 'Converting 3 files, one at a time',
+    });
+  });
+});

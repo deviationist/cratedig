@@ -1,0 +1,229 @@
+/**
+ * What the page can ask of the Mac app it runs in.
+ *
+ * The Mac app's window gives the page a message channel to the app
+ * (macos/Sources/cratedig/MainWindow.swift); a browser has none. So these are
+ * offered only where they can work: inside the app, on the computer that holds
+ * the downloads. Nothing here is a server setting, and nothing changes for the
+ * web UI anywhere else.
+ */
+
+const channel = () => window.webkit?.messageHandlers?.cratedig;
+
+/**
+ * Whether the page is in the Mac app: a window with no browser around it, so
+ * no back button of the browser's, on the computer that holds the downloads.
+ */
+export const inMacApp = () => Boolean(channel());
+
+/**
+ * Whether the page can show files in Finder: in the Mac app only.
+ */
+export const canShowInFinder = inMacApp;
+
+/**
+ * Whether a transfer has a file to show: a finished download whose file the
+ * server recorded (`localFilename` is null for downloads finished before it
+ * did). The app shows the folder it was in, should the file have gone since.
+ */
+export const hasFileToShow = (file) =>
+  file?.direction === 'Download' &&
+  file.state === 'Completed, Succeeded' &&
+  Boolean(file.localFilename);
+
+/**
+ * Asks the app to show a file in Finder, selected in its folder.
+ */
+export const showInFinder = (path) => {
+  channel()?.postMessage({ action: 'showInFinder', path });
+};
+
+/**
+ * The sections of the page's own menu, in its order, for the app's Go menu.
+ * The app keeps no list of its own, so this is the one to keep in step with
+ * the menu in components/App.jsx: a section added there and not here is
+ * missing from Go only. The System page is Advanced in the app, where the
+ * menu's Settings is the app's own window.
+ */
+export const sections = (options) => [
+  { path: '/dashboard', title: 'Dashboard' },
+  { path: '/searches', title: 'Search' },
+  { path: '/downloads', title: 'Downloads' },
+  { path: '/uploads', title: 'Uploads' },
+  ...(options?.transfers?.shareLinks?.enabled
+    ? [{ path: '/shared', title: 'Shared' }]
+    : []),
+  { path: '/rooms', title: 'Rooms' },
+  { path: '/chat', title: 'Chat' },
+  { path: '/users', title: 'Users' },
+  { path: '/browse', title: 'Browse' },
+  { path: '/system', title: 'Advanced' },
+];
+
+/**
+ * Tells the app the menu's sections, for its Go menu.
+ */
+export const offerSections = (items) => {
+  channel()?.postMessage({ action: 'sections', items });
+};
+
+/**
+ * Lets the app open a section (`window.cratedigGo('/downloads')`), with `go`
+ * given the path. Only a path of the page's own, a slash and lowercase
+ * letters, is taken. Returns what takes it away again.
+ */
+export const listenForSections = (go) => {
+  window.cratedigGo = (path) => {
+    if (typeof path === 'string' && /^\/[a-z]+$/u.test(path)) {
+      go(path);
+    }
+  };
+
+  return () => {
+    delete window.cratedigGo;
+  };
+};
+
+/**
+ * Opens the app's own Settings window, which is the menu's Settings in the
+ * app: the account, sharing, downloads, connection, speed and appearance. The
+ * System page is reached from there, as Advanced.
+ */
+export const openSettings = () => {
+  channel()?.postMessage({ action: 'openSettings' });
+};
+
+/**
+ * Asks the app to log out of Soulseek: it confirms, forgets the account, and
+ * shows its first screen. In place of Shut Down and Restart, which in the app
+ * would stop a server the app runs (quitting the app stops it).
+ */
+export const logOut = () => {
+  channel()?.postMessage({ action: 'logOut' });
+};
+
+/**
+ * Asks the app to restart its server, for an option that needs it. Not the
+ * server's own restart, which starts a new server the app does not know of.
+ */
+export const restartServer = () => {
+  channel()?.postMessage({ action: 'restartServer' });
+};
+
+/*
+ * Now Playing, through the app. The Mac app's web view shows the track to
+ * macOS but hands the commands that come back (the play/pause key, Control
+ * Center) to nobody, so the app takes them and passes them here, and reports
+ * the track to macOS itself.
+ */
+const MEDIA_COMMANDS = ['play', 'pause', 'toggle', 'seek', 'next', 'previous'];
+
+/**
+ * Tells the app what is playing, for macOS's Now Playing: null when nothing.
+ */
+export const reportNowPlaying = (state) => {
+  channel()?.postMessage({ action: 'nowPlaying', state });
+};
+
+/**
+ * Takes the app's media commands (`window.cratedigMedia('pause')`,
+ * `window.cratedigMedia('seek', 42)`), passing the known ones to `handle`.
+ * Returns what takes it away again.
+ */
+export const listenForMediaCommands = (handle) => {
+  window.cratedigMedia = (action, value) => {
+    if (MEDIA_COMMANDS.includes(action)) {
+      handle(action, Number.isFinite(value) ? value : undefined);
+    }
+  };
+
+  return () => {
+    delete window.cratedigMedia;
+  };
+};
+
+/*
+ * The page's menu as the Mac app's title bar
+ * (macos/Sources/cratedig/WindowHeader.swift).
+ *
+ * While the app draws no title bar over the page it marks <html> with
+ * `cratedig-header`, and the menu leaves room at its left for the window's
+ * buttons (App.css). A web view takes every click, so the menu tells the app
+ * what a title bar would have heard: its height, so the buttons sit centred
+ * in it, and a press or a double click on its empty space, so the window
+ * moves or zooms. On an item, a link or a button, a click is the page's own.
+ */
+const HEADER_CLASS = 'cratedig-header';
+const OWN_CONTROLS =
+  'a, button, input, select, textarea, label, [role="button"], [role="menuitem"], .item, .dropdown';
+
+const post = (message) =>
+  channel()?.postMessage({ action: 'window', ...message });
+
+/**
+ * Whether the app has the page's menu as its title bar now.
+ * @returns {boolean} True while the app draws no title bar over the page.
+ */
+export const ownsWindowHeader = () =>
+  document.documentElement.classList.contains(HEADER_CLASS);
+
+/**
+ * Whether `target` is the header's empty space rather than one of its
+ * controls.
+ * @param {EventTarget} target - Where the press landed.
+ * @param {Element} header - The menu.
+ * @returns {boolean} True for the menu's own background.
+ */
+export const isHeaderSpace = (target, header) => {
+  if (!(target instanceof Element) || !header.contains(target)) {
+    return false;
+  }
+
+  const control = target.closest(OWN_CONTROLS);
+  return !control || !header.contains(control);
+};
+
+/**
+ * Tells the app `header`'s height, again whenever it changes, and passes on
+ * presses and double clicks on its empty space.
+ * @param {Element} header - The menu.
+ * @returns {Function} What stops it.
+ */
+export const listenForWindowHeader = (header) => {
+  const report = () =>
+    post({ height: header.getBoundingClientRect().height, op: 'header' });
+  const onSpace = (event) =>
+    ownsWindowHeader() && isHeaderSpace(event.target, header);
+
+  // the second press of a double click is the double click's, not a drag
+  const press = (event) => {
+    if (event.button !== 0 || event.detail > 1 || !onSpace(event)) {
+      return;
+    }
+
+    // nothing selected, no focus moved: the press is the window's
+    event.preventDefault();
+    post({ op: 'drag' });
+  };
+
+  const doubleClick = (event) => {
+    if (onSpace(event)) {
+      post({ op: 'doubleClick' });
+    }
+  };
+
+  header.addEventListener('mousedown', press);
+  header.addEventListener('dblclick', doubleClick);
+  const observer =
+    typeof ResizeObserver === 'undefined'
+      ? undefined
+      : new ResizeObserver(report);
+  observer?.observe(header);
+  report();
+
+  return () => {
+    header.removeEventListener('mousedown', press);
+    header.removeEventListener('dblclick', doubleClick);
+    observer?.disconnect();
+  };
+};

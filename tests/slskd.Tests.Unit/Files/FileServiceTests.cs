@@ -248,6 +248,47 @@ namespace slskd.Tests.Unit.Files
         }
 
         [Fact]
+        public void MoveFile_Numbers_A_Taken_Name_As_Finder_Does_When_Asked()
+        {
+            OptionsMonitorMock.Setup(o => o.CurrentValue).Returns(new Options());
+
+            var destDir = Path.Combine(Temp, "dest");
+            Directory.CreateDirectory(destDir);
+            File.WriteAllText(Path.Combine(destDir, "Track.flac"), "first");
+
+            string Move(string content)
+            {
+                var sourceDir = Path.Combine(Temp, "source", content);
+                Directory.CreateDirectory(sourceDir);
+                File.WriteAllText(Path.Combine(sourceDir, "Track.flac"), content);
+                return FileService.MoveFile(Path.Combine(sourceDir, "Track.flac"), destDir, number: true);
+            }
+
+            Assert.Equal(Path.Combine(destDir, "Track (2).flac"), Move("second"));
+            Assert.Equal(Path.Combine(destDir, "Track (3).flac"), Move("third"));
+            Assert.Equal("first", File.ReadAllText(Path.Combine(destDir, "Track.flac")));
+            Assert.Equal("third", File.ReadAllText(Path.Combine(destDir, "Track (3).flac")));
+        }
+
+        [Fact]
+        public void MoveFile_Timestamps_A_Taken_Name_By_Default()
+        {
+            OptionsMonitorMock.Setup(o => o.CurrentValue).Returns(new Options());
+
+            var destDir = Path.Combine(Temp, "dest");
+            Directory.CreateDirectory(destDir);
+            File.WriteAllText(Path.Combine(destDir, "Track.flac"), "first");
+
+            var sourceDir = Path.Combine(Temp, "source");
+            Directory.CreateDirectory(sourceDir);
+            File.WriteAllText(Path.Combine(sourceDir, "Track.flac"), "second");
+
+            var result = FileService.MoveFile(Path.Combine(sourceDir, "Track.flac"), destDir);
+
+            Assert.Matches(@"^Track_\d+\.flac$", Path.GetFileName(result));
+        }
+
+        [Fact]
         public void MoveFile_Creates_Destination_Directory_When_It_Does_Not_Exist()
         {
             OptionsMonitorMock.Setup(o => o.CurrentValue).Returns(new Options());

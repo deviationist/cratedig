@@ -2,10 +2,12 @@ import 'react-toastify/dist/ReactToastify.css';
 import './App.css';
 import { urlBase } from '../config';
 import { applyUpdate, watchForUpdate } from '../lib/clientUpdate';
+import { inMacApp, openSettings } from '../lib/desktopApp';
 import {
   createApplicationHubConnection,
   createMetricsHubConnection,
 } from '../lib/hubFactory';
+import { isWide } from '../lib/layout';
 import { isStandaloneIos } from '../lib/navigation';
 import { installPullToRefresh, isStandalone } from '../lib/pullToRefresh';
 import * as relayAPI from '../lib/relay';
@@ -19,7 +21,9 @@ import Browse from './Browse/Browse';
 import Chat from './Chat/Chat';
 import UnreadBadge from './Chat/UnreadBadge';
 import Dashboard from './Dashboard/Dashboard';
+import { LogOutMenuItem, WideMenuItem } from './LayoutMenuItems';
 import LoginForm from './LoginForm';
+import MacAppBridge from './MacAppBridge';
 import MobileNav from './MobileNav';
 import NavFit from './NavFit';
 import { OneTaggerMenuItem } from './OneTagger/OneTagger';
@@ -40,7 +44,6 @@ import { Link, NavLink, Redirect, Route, Switch } from 'react-router-dom';
 import { toast, ToastContainer } from 'react-toastify';
 import {
   Button,
-  Header,
   Icon,
   Loader,
   Menu,
@@ -70,6 +73,12 @@ const savedWide = () => {
 };
 
 const savedTheme = () => {
+  // in the Mac app the theme is the app's appearance (its Settings): the page
+  // follows it as the system's, whatever was saved here before
+  if (inMacApp()) {
+    return null;
+  }
+
   try {
     return localStorage.getItem('slskd-theme');
   } catch {
@@ -600,7 +609,10 @@ class App extends Component {
     // on the root rather than on each container, because the width is capped
     // in three places -- the view, the search container and the show-more
     // button -- and they have to widen together or the page goes ragged
-    document.documentElement.classList.toggle('wide', Boolean(wide));
+    document.documentElement.classList.toggle(
+      'wide',
+      isWide(applicationOptions, wide),
+    );
 
     // the same, for the phone layout's menu: the menu and the bar that opens
     // it are in different parts of the tree, and the menu is restyled by
@@ -611,7 +623,10 @@ class App extends Component {
     return (
       // the player wraps the app rather than one page, so a track keeps playing
       // across a navigation: the answer to "what was that" is often elsewhere
-      <PlayerProvider enabled={!isAgent}>
+      <PlayerProvider
+        enabled={!isAgent}
+        originals={applicationOptions?.player?.originals}
+      >
         {/* what is unread in chat and in rooms, from the server's pushed
             state, for the menu's badges and the pages alike */}
         <UnreadProviders
@@ -708,22 +723,17 @@ class App extends Component {
                 className="right"
                 inverted
               >
-                <Menu.Item onClick={() => this.toggleTheme()}>
-                  <Icon name="theme" />
-                  Theme
-                </Menu.Item>
-                <Menu.Item
-                  className="wide-toggle"
-                  onClick={() => this.toggleWide()}
-                  title={
-                    wide
-                      ? 'Hold the page to 1200px'
-                      : 'Let the page use the width of the window'
-                  }
-                >
-                  <Icon name={wide ? 'compress' : 'expand'} />
-                  {wide ? 'Narrow' : 'Wide'}
-                </Menu.Item>
+                {!inMacApp() && (
+                  <Menu.Item onClick={() => this.toggleTheme()}>
+                    <Icon name="theme" />
+                    Theme
+                  </Menu.Item>
+                )}
+                <WideMenuItem
+                  onToggle={() => this.toggleWide()}
+                  options={applicationOptions}
+                  wide={wide}
+                />
                 <ModeSpecificConnectButton
                   connectionWatchdog={connectionWatchdog}
                   controller={controller}
@@ -795,45 +805,32 @@ class App extends Component {
                   </Menu.Item>
                 )}
                 <OneTaggerMenuItem options={applicationOptions} />
-                <NavLink to={`${urlBase}/system`}>
-                  <Menu.Item>
+                {inMacApp() ? (
+                  // the app's own Settings, which leads on to this System page
+                  // as Advanced
+                  <Menu.Item onClick={openSettings}>
                     <Icon name="cogs" />
-                    System
+                    Settings
                   </Menu.Item>
-                </NavLink>
-                {session.isLoggedIn() && (
-                  <Modal
-                    actions={[
-                      'Cancel',
-                      {
-                        content: 'Log Out',
-                        key: 'done',
-                        negative: true,
-                        onClick: this.logout,
-                      },
-                    ]}
-                    centered
-                    content="Are you sure you want to log out?"
-                    header={
-                      <Header
-                        content="Confirm Log Out"
-                        icon="sign-out"
-                      />
-                    }
-                    size="mini"
-                    trigger={
-                      <Menu.Item>
-                        <Icon name="sign-out" />
-                        Log Out
-                      </Menu.Item>
-                    }
-                  />
+                ) : (
+                  <NavLink to={`${urlBase}/system`}>
+                    <Menu.Item>
+                      <Icon name="cogs" />
+                      System
+                    </Menu.Item>
+                  </NavLink>
                 )}
+                <LogOutMenuItem
+                  onLogOut={() => this.logout()}
+                  options={applicationOptions}
+                />
               </Menu>
             </Sidebar>
             {/* the desktop menu, closer together or icons alone when its
                 items do not fit the window: see lib/navFit */}
             <NavFit />
+            {/* the Mac app's Go menu: the sections, and opening one */}
+            <MacAppBridge options={applicationOptions} />
             <Sidebar.Pusher className="app-content">
               <div className="app-content-body">
                 <AppContext.Provider

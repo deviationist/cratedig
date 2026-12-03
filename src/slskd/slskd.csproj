@@ -25,6 +25,24 @@
     <NoWarn>1591;S1133;S2094;S1135;S3925;S125;IDE0290;IDE0130</NoWarn>
   </PropertyGroup>
 
+  <!--
+    The Mac app's runtime settings, built in only when the build asks for them: bin/publish-macos passes
+    -p:CratedigDesktop=true, and nothing else does, so every other build (the Docker image, bin/build, bin/publish) is
+    exactly what it was. They suit a machine that is on only some of the time: a garbage collector that gives memory
+    back rather than one heap per core (measured: 677 MB after one large search without, 233 MB with), and thread pool
+    workers that sleep rather than spin between the searches that arrive every few milliseconds (idle CPU 3.2% to 1.9%).
+    The Docker image sets the same GC values with environment variables.
+  -->
+  <PropertyGroup Condition="'$(CratedigDesktop)' == 'true'">
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(CratedigDesktop)' == 'true'">
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="9" />
+    <RuntimeHostConfigurationOption Include="System.Threading.ThreadPool.UnfairSemaphoreSpinLimit" Value="0" />
+  </ItemGroup>
+
   <ItemGroup>
     <AdditionalFiles Include="Properties\stylecop.json" />
     <Content Update="wwwroot\**\*.*">

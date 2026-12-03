@@ -1,0 +1,687 @@
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) 2026 Robert S.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: 2026 Robert S.
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
+
+import AppKit
+import SwiftUI
+
+/// The app: starts the server, shows its UI, and stops the server when it quits.
+///
+/// Closing the window leaves the app running in the menu bar, so downloads and the user's shares carry on; Quit, from
+/// the menu bar or with Command-Q, stops everything.
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var paths: Paths!
+    private var settings: DesktopSettings!
+    private var server: ServerController!
+
+    /// The first-run setup, while it is on screen: the server restarts under it as the user signs in, and the window
+    /// keeps showing the setup through that rather than the usual "Starting".
+    private var setup: SetupModel?
+
+    /// Watches where the server stands with Soulseek, for the banner and the menu bar.
+    private var watching: Task<Void, Never>?
+    private var lastStatus: ServerController.Status?
+    private let statusLine = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
+    private let portLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+
+    /// Soulseek's port on the router: held while the app runs and the user has not switched it off.
+    private let mapper = PortMapper()
+    private var portMovedForRouter = 0
+
+    /// Whether the setup is still to be shown this launch: once, when the server first answers, if it has not been
+    /// finished. Not again after it is left with Not Now or for Settings, however often the server restarts.
+    private var setupPending = false
+    private var shownSettingsForTesting = false
+    private let window = MainWindow()
+    private let settingsWindow = SettingsWindow()
+    private let updater = Updater()
+
+    /// Settings while it is open, to hear the router's answer as it comes.
+    private weak var settingsModel: SettingsModel?
+    private var statusItem: NSStatusItem?
+    private var quitting = false
+    private var signalSource: DispatchSourceSignal?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.mainMenu = makeMainMenu()
+        window.onSections = { [weak self] sections in self?.sectionsChanged(sections) }
+        window.onRequest = { [weak self] request in self?.pageAsked(request) }
+        window.onNowPlaying = { [weak self] state in self?.nowPlaying.update(state) }
+        makeStatusItem()
+        handleTerminationSignal()
+
+        window.show()
+
+        paths = Paths.current()
+
+        // for automated testing only: see DebugBridge
+        if let port = ProcessInfo.processInfo.environment["CRATEDIG_DEBUG_PORT"].flatMap(UInt16.init) {
+            window.debugging = true
+            debugBridge = DebugBridge.start(port: port, tokenFile: paths.home.appendingPathComponent("debug-token")) {
+                [weak self] request, respond in self?.debugRequest(request, respond)
+            }
+        }
+
+        // before the settings: a server left running by a session that ended without stopping it still holds the port,
+        // and the settings would move the UI off a port it is about to give up
+        ServerController.stopLeftoverServer(paths: paths)
+
+        do {
+            settings = try DesktopSettings.loadOrCreate(at: paths.settingsFile)
+        } catch {
+            window.showStatus("cratedig could not keep its settings in \(paths.home.path): \(error.localizedDescription)", busy: false)
+            return
+        }
+
+        setupPending = !settings.setupComplete
+        applyAppearance(settings.appearance)
+        server = ServerController(paths: paths, settings: settings)
+        server.onStateChange = { [weak self] state in self?.serverChanged(state) }
+        mapper.onChange = { [weak self] status in self?.portChanged(status) }
+        server.start()
+        watch()
+        mapPort()
+    }
+
+    // MARK: - Server
+
+    private func serverChanged(_ state: ServerController.State) {
+        switch state {
+        case .stopped:
+            break
+        case .starting:
+            if setup == nil && window.isVisible { window.showStatus("Starting cratedig…") }
+        case .running:
+            if setupPending {
+                setupPending = false
+                showSetup()
+            } else if setup == nil && window.isVisible {
+                openPage()
+            }
+
+            // for testing: Settings at launch, to see it (CRATEDIG_SHOW_SETTINGS)
+            if ProcessInfo.processInfo.environment["CRATEDIG_SHOW_SETTINGS"] == "1", !shownSettingsForTesting {
+                shownSettingsForTesting = true
+                showSettings(nil)
+            }
+        case let .failed(message, folderAccess):
+            window.showStatus(message, busy: false)
+            window.show()
+
+            // not from here: this runs inside a block on the main queue, and a modal dialog (or quitting, which waits
+            // for the server to stop) run from inside one blocks every other block on that queue until it returns
+            RunLoop.main.perform { MainActor.assumeIsolated { self.explain(failure: message, folderAccess: folderAccess) } }
+        }
+    }
+
+    private func openPage() {
+        Task { @MainActor in
+            do {
+                let token = try await server.login()
+                window.showPage(base: server.baseURL, token: token)
+            } catch {
+                window.showStatus("cratedig could not log its window in: \(error.localizedDescription)", busy: false)
+            }
+        }
+    }
+
+    /// Says what went wrong, with the server's last words, and where to look.
+    private func explain(failure message: String, folderAccess refused: Bool) {
+        let output = server.lastOutput
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = message
+
+        // macOS refused a folder: the one thing the user can fix, and only in System Settings
+        if refused {
+            alert.informativeText = "macOS did not allow cratedig to use a folder it needs, such as Downloads. Allow it under "
+                + "System Settings, Privacy & Security, Files and Folders, then open cratedig again."
+            alert.addButton(withTitle: "Open System Settings")
+        } else {
+            let tail = output.split(separator: "\n").suffix(8).joined(separator: "\n")
+            alert.informativeText = tail.isEmpty ? "The server said nothing." : tail
+            alert.addButton(withTitle: "Show Logs")
+        }
+
+        alert.addButton(withTitle: "Quit")
+
+        if alert.runModal() == .alertFirstButtonReturn {
+            if refused {
+                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")!)
+            } else {
+                NSWorkspace.shared.open(paths.logs)
+            }
+        } else {
+            AppDelegate.quit()
+        }
+    }
+
+    /// Quits from the run loop rather than from wherever this is called. Quitting waits for the server to stop, and
+    /// hears that it has on the main queue: called from inside a block on that queue, it would wait forever.
+    static func quit() {
+        RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } }
+    }
+
+    // MARK: - Status
+
+    /// Every few seconds, while the server runs and the setup is not on screen: one request to the server on this Mac.
+    private func watch() {
+        watching?.cancel()
+        watching = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                if let self, case .running = self.server.state, self.setup == nil, let status = await self.server.status() {
+                    self.statusChanged(status)
+                }
+
+                self?.mapper.recheck()
+
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
+    }
+
+    private func statusChanged(_ status: ServerController.Status) {
+        defer { lastStatus = status }
+
+        let name = status.username ?? settings.soulseekUsername ?? ""
+        let trouble: Bool
+
+        if !settings.hasAccount {
+            statusLine.title = "Not signed in to Soulseek"
+            window.setBanner(
+                Banner(symbol: "person.crop.circle.badge.questionmark", message: "You are not signed in to Soulseek, so you cannot search or download.", action: "Sign In…"),
+                action: { [weak self] in self?.showSettings(nil) })
+            trouble = true
+        } else if status.refusal == "kicked" {
+            statusLine.title = "Signed out: \(name) signed in elsewhere"
+            window.setBanner(
+                Banner(
+                    symbol: "person.2.slash",
+                    message: "Soulseek signed you out because \(name) signed in somewhere else, perhaps in Nicotine+ or SoulseekQt. Quit it and sign in again here, or use another account.",
+                    action: "Sign In Again", other: "Use Another Account\u{2026}"),
+                action: { [weak self] in Task { await self?.server.reconnect() } },
+                // signing in again here signs the other client out, and it may sign back in: the two take turns. Another
+                // name ends that
+                other: { [weak self] in self?.useAnotherAccount() })
+            trouble = true
+        } else if status.refusal == "login" {
+            statusLine.title = "Signed out: Soulseek refused \(name)"
+            window.setBanner(
+                Banner(symbol: "key.slash", message: "Soulseek no longer accepts the password for \(name). Sign in again in Settings.", action: "Open Settings"),
+                action: { [weak self] in self?.showSettings(nil) })
+            trouble = true
+        } else if status.loggedIn {
+            statusLine.title = "Signed in as \(name)"
+            window.setBanner(nil)
+            trouble = false
+        } else {
+            statusLine.title = "Connecting to Soulseek…"
+            window.setBanner(nil)
+            trouble = false
+        }
+
+        statusItem?.button?.image = statusImage(trouble: trouble)
+
+        // a refusal that happens while nobody is looking: the Dock icon asks for a look, once
+        if trouble, status.refusal != nil, status.refusal != lastStatus?.refusal, !window.isVisible || !NSApp.isActive {
+            NSApp.requestUserAttention(.informationalRequest)
+        }
+    }
+
+    private func statusImage(trouble: Bool) -> NSImage? {
+        let image = NSImage(
+            systemSymbolName: trouble ? "exclamationmark.circle" : "opticaldisc",
+            accessibilityDescription: trouble ? "cratedig: not signed in" : "cratedig")
+        image?.isTemplate = true
+        return image
+    }
+
+    // MARK: - Router
+
+    /// Holds the listening port open on the router, or lets it go, as the settings say.
+    private func mapPort() {
+        if settings.openPort, let port = settings.listenPort {
+            if case let .open(_, local, _) = mapper.status, local == port { return }
+            mapper.start(port: port)
+        } else {
+            mapper.stop()
+        }
+    }
+
+    private func portChanged(_ status: PortMapper.Status) {
+        // in the app's console output too: where to look when a friend's router will not open the port
+        print("cratedig: \(PortMapper.describe(status, short: true)) [\(status)]")
+        fflush(stdout)
+
+        portLine.title = PortMapper.describe(status, short: true)
+        portLine.isHidden = status == .off
+        settingsModel?.portStatus = PortMapper.describe(status)
+
+        // the router chose another port outside than was asked for: Soulseek tells others the port this Mac listens on,
+        // so listen on the one the router gave, and map that. Twice at most, should the router keep moving it
+        if case let .open(_, local, external) = status, local != external, portMovedForRouter < 2 {
+            portMovedForRouter += 1
+            settings.listenPort = external
+            try? settings.save(to: paths.settingsFile)
+            server.restart(with: settings)
+            mapper.start(port: external)
+        }
+    }
+
+    // MARK: - Setup
+
+    private func showSetup() {
+        let model = SetupModel(
+            server: server,
+            paths: paths,
+            settings: settings,
+            finished: { [weak self] settings in self?.setupFinished(settings) },
+            dismissed: { [weak self] in self?.leaveSetup() })
+
+        setup = model
+        window.showView(NSHostingView(rootView: SetupView(model: model)))
+        window.show()
+    }
+
+    /// Not Now, or Settings opened from the setup: the app as it is, without an account if none was signed in.
+    private func leaveSetup() {
+        guard setup != nil else { return }
+
+        setup = nil
+        if case .running = server.state {
+            openPage()
+        } else {
+            window.showStatus("Starting cratedig…")
+        }
+    }
+
+    private func setupFinished(_ settings: DesktopSettings) {
+        self.settings = settings
+        setup = nil
+        window.showStatus("Starting cratedig…")
+
+        // the shares are read when the server starts; once it answers, the page opens
+        server.restart(with: settings)
+    }
+
+    // MARK: - Settings
+
+    @objc func showSettings(_ sender: Any?) {
+        guard let server else { return }
+
+        // Settings is the way out of the setup as much as Not Now is: it can sign in and choose shares itself
+        leaveSetup()
+
+        // as saved: a sign-in the setup finished a moment ago is in the file before it is anywhere else
+        settings = DesktopSettings.load(from: paths.settingsFile) ?? settings
+
+        let model = SettingsModel(
+            settings: settings,
+            server: server,
+            mapper: mapper,
+            paths: paths,
+            apply: { [weak self] settings in self?.apply(settings) },
+            accountChanged: { [weak self] settings in self?.settings = settings },
+            appearanceChanged: { [weak self] appearance in self?.setAppearance(appearance) },
+            openAdvanced: { [weak self] in self?.openAdvanced() },
+            logOut: { [weak self] in self?.confirmLogOut() })
+
+        settingsModel = model
+        settingsWindow.show(model: model)
+    }
+
+    /// Settings, with the account's choice open (I have an account, or create one): from the banner shown when the
+    /// account signed in somewhere else.
+    private func useAnotherAccount() {
+        showSettings(nil)
+        settingsModel?.changingAccount = true
+    }
+
+    // MARK: - What the page asks for
+
+    private func pageAsked(_ request: MainWindow.PageRequest) {
+        switch request {
+        case .openSettings:
+            showSettings(nil)
+        case .logOut:
+            confirmLogOut()
+        case .restartServer:
+            window.showStatus("Restarting cratedig\u{2026}")
+            server?.restart(with: settings)
+        }
+    }
+
+    /// The server's own settings page (the web UI's System), from Settings' Advanced.
+    private func openAdvanced() {
+        settingsWindow.close()
+        window.open(section: "/system")
+        showMainWindow(nil)
+    }
+
+    // MARK: - Appearance
+
+    private func setAppearance(_ appearance: DesktopSettings.Appearance) {
+        // as saved, so only this changes: Settings may hold edits not applied yet
+        guard var saved = DesktopSettings.load(from: paths.settingsFile) ?? settings else { return }
+        saved.appearance = appearance
+        try? saved.save(to: paths.settingsFile)
+        settings.appearance = appearance
+        applyAppearance(appearance)
+    }
+
+    /// The whole app's look: its windows, and the page, which follows it as the system's light or dark.
+    private func applyAppearance(_ appearance: DesktopSettings.Appearance) {
+        switch appearance {
+        case .system:
+            NSApp.appearance = nil
+        case .light:
+            NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark:
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+
+    // MARK: - Log Out
+
+    private func confirmLogOut() {
+        let alert = NSAlert()
+        alert.messageText = "Log out of Soulseek?"
+        alert.informativeText = "cratedig forgets the account on this Mac and goes back to its first screen, where you "
+            + "can sign in again or create an account. Your downloads and shared folders stay as they are."
+        let logOut = alert.addButton(withTitle: "Log Out")
+        logOut.hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            self.logOut()
+        }
+    }
+
+    /// Forgets the account, restarts the server without one (which signs it out of Soulseek), and shows the setup's
+    /// first screen.
+    private func logOut() {
+        guard var signedOut = DesktopSettings.load(from: paths.settingsFile) ?? settings else { return }
+        signedOut.soulseekUsername = nil
+        signedOut.soulseekPassword = nil
+        signedOut.setupComplete = false
+        try? signedOut.save(to: paths.settingsFile)
+        settings = signedOut
+
+        settingsWindow.close()
+        server?.restart(with: signedOut)
+        showSetup()
+    }
+
+    private func apply(_ settings: DesktopSettings) {
+        self.settings = settings
+        window.showStatus("Applying your settings…")
+        server.restart(with: settings)
+        mapPort()
+    }
+
+    // MARK: - Window
+
+    @objc func showMainWindow(_ sender: Any?) {
+        let reopening = !window.isVisible
+        window.show()
+
+        if let setup {
+            window.showView(NSHostingView(rootView: SetupView(model: setup)))
+        } else if reopening, case .running = server?.state {
+            openPage()
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { showMainWindow(nil) }
+        return true
+    }
+
+    // MARK: - Quitting
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let server, !quitting else { return .terminateNow }
+
+        quitting = true
+
+        // the router is told the port is free again; it would also let it lapse at the end of its lease
+        mapper.stop()
+        window.showStatus("Stopping cratedig…")
+        server.stop { NSApp.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
+    }
+
+    /// Quit when asked to by a signal too (a logout, `kill`), so the server is stopped rather than left behind.
+    private func handleTerminationSignal() {
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler { AppDelegate.quit() }
+        source.resume()
+        signalSource = source
+    }
+
+    // MARK: - Menus
+
+    private func makeStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = statusImage(trouble: false)
+
+        let menu = NSMenu()
+        statusLine.isEnabled = false
+        menu.addItem(statusLine)
+        portLine.isEnabled = false
+        portLine.isHidden = true
+        menu.addItem(portLine)
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Open cratedig", action: #selector(showMainWindow(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Settings…", action: #selector(showSettings(_:)), keyEquivalent: "")
+        if let check = updater.menuItem() {
+            menu.addItem(check)
+        }
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit cratedig", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        item.menu = menu
+
+        statusItem = item
+    }
+
+    private func makeMainMenu() -> NSMenu {
+        let main = NSMenu()
+
+        let app = NSMenu()
+        app.addItem(withTitle: "About cratedig", action: #selector(showAbout(_:)), keyEquivalent: "")
+        if let check = updater.menuItem() {
+            app.addItem(check)
+        }
+        app.addItem(.separator())
+        app.addItem(withTitle: "Settings…", action: #selector(showSettings(_:)), keyEquivalent: ",")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Hide cratedig", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let others = app.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        others.keyEquivalentModifierMask = [.command, .option]
+        app.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Quit cratedig", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        main.addItem(submenu: app, title: "cratedig")
+
+        // without these, copy and paste do nothing in a web view: the page gets the keys only through the menu
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        main.addItem(submenu: edit, title: "Edit")
+
+        let view = NSMenu(title: "View")
+        view.addItem(withTitle: "Reload", action: #selector(reload(_:)), keyEquivalent: "r")
+        view.addItem(withTitle: "Back", action: #selector(goBack(_:)), keyEquivalent: "[")
+        main.addItem(submenu: view, title: "View")
+
+        // filled by the page: its own sections, when it lists them
+        goMenuItem.submenu = goMenu
+        goMenuItem.isHidden = true
+        main.addItem(goMenuItem)
+
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(withTitle: "cratedig", action: #selector(showMainWindow(_:)), keyEquivalent: "0")
+        windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windowMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        main.addItem(submenu: windowMenu, title: "Window")
+        NSApp.windowsMenu = windowMenu
+
+        return main
+    }
+
+    @objc private func reload(_ sender: Any?) { window.reload() }
+
+    // MARK: - Go
+
+    /// Go: the page's own sections, the first nine on ⌘1 to ⌘9, so the keyboard reaches each without the page's
+    /// menu. The page says which there are (src/web/src/lib/desktopApp.js), so the app keeps no list of its own.
+    private var debugBridge: DebugBridge?
+
+    /// What the debug bridge offers:
+    /// - `POST /eval`, script as the body: run in the page as an async function's body; `{ "result": … }` or `{ "error" }`.
+    /// - `POST /media`, `play`, `pause`, `toggle` or `seek 42` as the body: passed to the player as macOS would.
+    /// - `GET /nowplaying`: what the app last told macOS's Now Playing.
+    /// - `GET /window`: the window's title bar and its buttons, as `WindowHeader` placed them.
+    private func debugRequest(_ request: DebugBridge.Request, _ respond: @escaping DebugBridge.Respond) {
+        let body = String(decoding: request.body, as: UTF8.self)
+
+        switch (request.method, request.path) {
+        case ("POST", "/eval"):
+            window.evaluate(body) { result in
+                switch result {
+                case let .success(value):
+                    respond(200, ["result": DebugBridge.jsonValue(value)])
+                case let .failure(error):
+                    respond(200, ["error": error.localizedDescription])
+                }
+            }
+        case ("POST", "/media"):
+            let words = body.split(separator: " ").map(String.init)
+            let status = nowPlaying.command(words.first ?? "", words.count > 1 ? Double(words[1]) : nil)
+            respond(200, ["status": status == .success ? "success" : "no page"])
+        case ("POST", "/snapshot"):
+            window.snapshot(of: body) { png in
+                if let png {
+                    respond(200, ["png": png.base64EncodedString()])
+                } else {
+                    respond(200, ["error": "nothing on the page matches, or it has no size"])
+                }
+            }
+        case ("GET", "/nowplaying"):
+            respond(200, nowPlaying.published.merging(["audio": window.audioState]) { current, _ in current })
+        case ("GET", "/window"):
+            respond(200, window.headerState)
+        default:
+            respond(404, ["error": "unknown: \(request.method) \(request.path)"])
+        }
+    }
+
+    /// The track in macOS's Now Playing, and the media keys: passed to the page's player.
+    private lazy var nowPlaying = NowPlaying(send: { [weak self] action, value in
+        self?.window.mediaCommand(action, value: value) ?? false
+    })
+
+    private let goMenu = NSMenu(title: "Go")
+    private let goMenuItem = NSMenuItem(title: "Go", action: nil, keyEquivalent: "")
+
+    private func sectionsChanged(_ sections: [PageSection]) {
+        goMenu.removeAllItems()
+        for (index, section) in sections.enumerated() {
+            let item = goMenu.addItem(
+                withTitle: section.title, action: #selector(goTo(_:)), keyEquivalent: index < 9 ? "\(index + 1)" : "")
+            item.representedObject = section.path
+        }
+        goMenuItem.isHidden = sections.isEmpty
+    }
+
+    @objc private func goTo(_ sender: NSMenuItem) {
+        guard let path = sender.representedObject as? String else { return }
+
+        window.open(section: path)
+        if !window.isVisible {
+            showMainWindow(nil)
+        }
+    }
+    @objc private func goBack(_ sender: Any?) { window.goBack() }
+
+    /// The licence's terms, where the app says what it is: a modified version of slskd, and where its source is.
+    @objc private func showAbout(_ sender: Any?) {
+        let credits = NSMutableAttributedString(
+            string: "cratedig is a modified version of slskd. It is not maintained by, endorsed by, or affiliated with the "
+                + "slskd project or its author(s).\n\nFree software under the GNU Affero General Public License v3.0, "
+                + "with Additional Terms. Source: ",
+            attributes: [.font: NSFont.systemFont(ofSize: 11)])
+        credits.append(NSAttributedString(
+            string: "https://github.com/deviationist/cratedig",
+            attributes: [.font: NSFont.systemFont(ofSize: 11), .link: URL(string: "https://github.com/deviationist/cratedig")!]))
+        credits.append(NSAttributedString(
+            string: "\n\nIncludes FFmpeg, under the LGPL v2.1 or later.",
+            attributes: [.font: NSFont.systemFont(ofSize: 11)]))
+
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+    }
+}
+
+private extension NSMenu {
+    func addItem(submenu: NSMenu, title: String) {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.submenu = submenu
+        addItem(item)
+    }
+}
+
+extension AppDelegate: NSMenuItemValidation {
+    /// View, Back: greyed out where the page has nowhere to go back to; Go, while the setup is showing.
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(goBack(_:)):
+            return window.canGoBack
+        case #selector(goTo(_:)):
+            // not over the first-run setup, which has its own way on
+            return setup == nil
+        default:
+            return true
+        }
+    }
+}

@@ -1,9 +1,13 @@
+import * as desktopApp from '../../lib/desktopApp';
 import { byFileName } from '../../lib/player/queue';
 import * as shareLinks from '../../lib/shareLinks';
 import * as transfers from '../../lib/transfers';
 import { formatBytes, formatBytesAsUnit, getFileName } from '../../lib/util';
+import { ConvertRowButton } from '../Conversion/Conversion';
 import { OneTaggerRowButton } from '../OneTagger/OneTagger';
 import { RowBadge, RowPlay } from '../Player/Parts';
+import MissingFileMark from './MissingFileMark';
+import { ShowInFinderCell } from './ShowInFinderButton';
 import TransferDetails from './TransferDetails';
 import React, { Component, useEffect } from 'react';
 import { toast } from 'react-toastify';
@@ -40,7 +44,7 @@ const VIEWPORT_MARGIN = 8;
    Sliding costs the arrow its alignment with the icon -- Semantic draws it as
    a :before at a fixed spot rather than through Popper's arrow modifier --
    which is the lesser of the two problems. */
-const detailsPopperModifiers = [
+export const detailsPopperModifiers = [
   {
     name: 'flip',
     options: {
@@ -306,7 +310,6 @@ class TransferList extends Component {
             loading={busy}
             name={busy ? 'spinner' : 'trash alternate'}
             onClick={() => this.handleRemove(file)}
-            size="small"
           />
         }
       />
@@ -318,6 +321,7 @@ class TransferList extends Component {
       deleteFileOnRemoval,
       directoryName,
       files,
+      onConvertRequested,
       onSelectionChange,
       onShareRequested,
       oneTaggerEnabled,
@@ -325,6 +329,7 @@ class TransferList extends Component {
     } = this.props;
     const { confirming, isFolded, removing, retrieving, unavailable } =
       this.state;
+    const showInFinderEnabled = desktopApp.canShowInFinder();
 
     return (
       <div>
@@ -369,21 +374,24 @@ class TransferList extends Component {
                     <Table.HeaderCell className="transferlist-size">
                       Size
                     </Table.HeaderCell>
+                    {showInFinderEnabled && (
+                      <Table.HeaderCell className="transferlist-finder" />
+                    )}
                     {onShareRequested && (
                       <Table.HeaderCell className="transferlist-share" />
                     )}
                     {oneTaggerEnabled && (
                       <Table.HeaderCell className="transferlist-onetagger" />
                     )}
+                    {onConvertRequested && (
+                      <Table.HeaderCell className="transferlist-convert" />
+                    )}
                     {retrievalEnabled && (
                       <Table.HeaderCell className="transferlist-retrieve" />
                     )}
                     <Table.HeaderCell className="transferlist-remove" />
                     <Table.HeaderCell className="transferlist-detail">
-                      <Icon
-                        name="info circle"
-                        size="small"
-                      />
+                      <Icon name="info circle" />
                     </Table.HeaderCell>
                   </Table.Row>
                 </Table.Header>
@@ -403,6 +411,7 @@ class TransferList extends Component {
                         <RowPlay file={f} />
                         {getFileName(f.filename)}
                         <RowBadge file={f} />
+                        <MissingFileMark file={f} />
                       </Table.Cell>
                       <Table.Cell className="transferlist-progress">
                         {f.state === 'InProgress' ? (
@@ -454,6 +463,7 @@ class TransferList extends Component {
                           </span>
                         </div>
                       </Table.Cell>
+                      <ShowInFinderCell file={f} />
                       {onShareRequested && (
                         <Table.Cell className="transferlist-share">
                           {shareLinks.isShareable(f) && (
@@ -466,7 +476,6 @@ class TransferList extends Component {
                                   link
                                   name="share alternate"
                                   onClick={() => onShareRequested([f])}
-                                  size="small"
                                 />
                               }
                             />
@@ -476,6 +485,14 @@ class TransferList extends Component {
                       {oneTaggerEnabled && (
                         <Table.Cell className="transferlist-onetagger">
                           <OneTaggerRowButton file={f} />
+                        </Table.Cell>
+                      )}
+                      {onConvertRequested && (
+                        <Table.Cell className="transferlist-convert">
+                          <ConvertRowButton
+                            file={f}
+                            onConvertRequested={onConvertRequested}
+                          />
                         </Table.Cell>
                       )}
                       {retrievalEnabled && (
@@ -500,13 +517,11 @@ class TransferList extends Component {
                                     <Icon
                                       disabled
                                       name="download"
-                                      size="small"
                                     />
                                     <Icon
                                       className="transferlist-retrieve-strike"
                                       color="grey"
                                       name="ban"
-                                      size="small"
                                     />
                                   </span>
                                 }
@@ -527,7 +542,6 @@ class TransferList extends Component {
                                         : 'download'
                                     }
                                     onClick={() => this.handleRetrieve(f)}
-                                    size="small"
                                   />
                                 }
                               />
@@ -549,7 +563,6 @@ class TransferList extends Component {
                               color="grey"
                               link
                               name="info circle"
-                              size="small"
                             />
                           }
                           wide="very"

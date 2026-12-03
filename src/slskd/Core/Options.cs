@@ -7,7 +7,7 @@
 //   │ Copyright (c) JP Dillingham.
 //   │ Copyright (c) 2026 Robert S.
 //   │ Modified: options for this fork's features (search watches, mail, notifications, player,
-//   │   compare, share links, OneTagger, locale, transfer sorting and removal)
+//   │   compare, share links, OneTagger, locale, transfer sorting and removal, audio conversion)
 //   │
 //   │ This program is free software: you can redistribute it and/or modify
 //   │ it under the terms of the GNU Affero General Public License as published
@@ -242,6 +242,18 @@ namespace slskd
         public string ConfigurationFile { get; init; } = Program.DefaultConfigurationFile;
 
         /// <summary>
+        ///     Gets the profile the application runs under: <c>server</c>, the default, or <c>desktop</c>. See
+        ///     <see cref="Profiles"/>. Read by Program before any configuration, from the command line or the environment
+        ///     only; it is here so that it is documented, and so the web UI can see it.
+        /// </summary>
+        [Argument(default, "profile")]
+        [EnvironmentVariable("PROFILE")]
+        [Description("the profile to run under: server (the default) or desktop")]
+        [YamlIgnore]
+        [RequiresRestart]
+        public string Profile => Program.Profile;
+
+        /// <summary>
         ///     Gets relay options.
         /// </summary>
         [Validate]
@@ -398,7 +410,7 @@ namespace slskd
         /// <summary>
         ///     Player options: auditioning finished downloads in the browser.
         /// </summary>
-        public class PlayerOptions
+        public class PlayerOptions : IValidatableObject
         {
             /// <summary>
             ///     Gets a value indicating whether the player is enabled.
@@ -427,6 +439,15 @@ namespace slskd
             public string Ffprobe { get; init; } = "ffprobe";
 
             /// <summary>
+            ///     Gets the formats, as comma separated extensions, that are sent as they are to a browser that says it
+            ///     plays them, rather than transcoded. Each must be one of <see cref="slskd.Player.Codecs.OriginalTypes"/>.
+            /// </summary>
+            [Argument(default, "player-originals")]
+            [EnvironmentVariable("PLAYER_ORIGINALS")]
+            [Description("comma separated extensions sent as they are to a browser that plays them")]
+            public string Originals { get; init; } = slskd.Player.Codecs.DefaultOriginals;
+
+            /// <summary>
             ///     Gets the cache options.
             /// </summary>
             [Validate]
@@ -443,6 +464,17 @@ namespace slskd
             /// </summary>
             [Validate]
             public PlayerAnalysisOptions Analysis { get; init; } = new PlayerAnalysisOptions();
+
+            /// <inheritdoc/>
+            public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+            {
+                var unknown = slskd.Player.Codecs.UnknownOriginals(Originals);
+
+                if (unknown.Count > 0)
+                {
+                    yield return new ValidationResult($"The {nameof(Originals)} field names {string.Join(", ", unknown)}, which cannot be sent as they are; it may name {string.Join(", ", slskd.Player.Codecs.OriginalTypes.Keys.Select(k => k.TrimStart('.')))}");
+                }
+            }
 
             /// <summary>
             ///     Where transcodes and waveforms are kept.
@@ -991,6 +1023,16 @@ namespace slskd
             public string[] Filters { get; init; } = Array.Empty<string>();
 
             /// <summary>
+            ///     Gets a value indicating whether only music is shared: audio files, and pictures in folders that also
+            ///     hold audio (cover art). Folders left with nothing shared are not listed either. See
+            ///     <see cref="slskd.Shares.SharedMusic"/>.
+            /// </summary>
+            [Argument(default, "share-music-only")]
+            [EnvironmentVariable("SHARE_MUSIC_ONLY")]
+            [Description("share only audio, and the pictures beside it; leave out folders with nothing shared")]
+            public bool MusicOnly { get; init; } = false;
+
+            /// <summary>
             ///     Share caching options.
             /// </summary>
             [Validate]
@@ -1163,6 +1205,164 @@ namespace slskd
             /// </summary>
             [Validate]
             public CompareOptions Compare { get; init; } = new CompareOptions();
+
+            /// <summary>
+            ///     Gets audio conversion options.
+            /// </summary>
+            [Validate]
+            public ConversionOptions Conversion { get; init; } = new ConversionOptions();
+
+            /// <summary>
+            ///     Audio conversion options: a finished download converted with ffmpeg, on demand or as it finishes,
+            ///     to a format of the operator's choosing or to what a named device plays. See docs/audio-conversion.md.
+            /// </summary>
+            public class ConversionOptions : IValidatableObject
+            {
+                /// <summary>
+                ///     Gets a value indicating whether finished downloads can be converted.
+                /// </summary>
+                /// <remarks>
+                ///     Off by default: a server converts nothing it did not convert before. Off, the API refuses and the
+                ///     page draws no Convert control.
+                /// </remarks>
+                [Argument(default, "conversion")]
+                [EnvironmentVariable("CONVERSION")]
+                [Description("allow finished downloads to be converted with ffmpeg")]
+                public bool Enabled { get; init; } = false;
+
+                /// <summary>
+                ///     Gets a value indicating whether each download is converted, by the same rule, as it finishes.
+                /// </summary>
+                [Argument(default, "conversion-on-completion")]
+                [EnvironmentVariable("CONVERSION_ON_COMPLETION")]
+                [Description("convert each download as it finishes")]
+                public bool OnCompletion { get; init; } = false;
+
+                /// <summary>
+                ///     Gets what a file is converted for: <c>custom</c>, for the format chosen under <see cref="Custom"/>,
+                ///     or the name of a device profile (see <see cref="slskd.Transfers.Conversion.DeviceProfiles"/>).
+                /// </summary>
+                [Argument(default, "conversion-target")]
+                [EnvironmentVariable("CONVERSION_TARGET")]
+                [Description("custom, or the device profile files are converted for")]
+                public string Target { get; init; } = "custom";
+
+                /// <summary>
+                ///     Gets the plain format choice, used when <see cref="Target"/> is <c>custom</c>.
+                /// </summary>
+                [Validate]
+                public ConversionCustomOptions Custom { get; init; } = new ConversionCustomOptions();
+
+                /// <summary>
+                ///     Gets the bitrate, in kbps, of an MP3 or AAC copy.
+                /// </summary>
+                [Range(96, 320)]
+                public int Bitrate { get; init; } = 320;
+
+                /// <summary>
+                ///     Gets a value indicating whether the source's tags are carried over to the copy.
+                /// </summary>
+                public bool Tags { get; init; } = true;
+
+                /// <summary>
+                ///     Gets a value indicating whether the source's cover is carried over to the copy, where its format can
+                ///     hold one.
+                /// </summary>
+                public bool Artwork { get; init; } = true;
+
+                /// <summary>
+                ///     Gets where a copy is written: <c>beside</c> the original, or under <see cref="Directory"/>
+                ///     (<c>folder</c>), in the same subfolders the original has under the downloads directory.
+                /// </summary>
+                public string Destination { get; init; } = "beside";
+
+                /// <summary>
+                ///     Gets the folder copies are written to when <see cref="Destination"/> is <c>folder</c>.
+                /// </summary>
+                public string Directory { get; init; } = null;
+
+                /// <summary>
+                ///     Gets what becomes of the original once its copy is checked: <c>keep</c> it; <c>replace</c> it,
+                ///     deleting it and recording the copy as the download's file; or <c>remove</c> it, deleting it and
+                ///     leaving the download's record as it was.
+                /// </summary>
+                public string Original { get; init; } = "keep";
+
+                /// <summary>
+                ///     Gets a value indicating whether the device profile named by <see cref="Target"/> is in use.
+                /// </summary>
+                public bool UsesProfile => !string.Equals(Target, "custom", StringComparison.OrdinalIgnoreCase);
+
+                /// <inheritdoc/>
+                public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+                {
+                    if (string.IsNullOrWhiteSpace(Target) || (UsesProfile && slskd.Transfers.Conversion.DeviceProfiles.Find(Target) is null))
+                    {
+                        var names = string.Join(", ", slskd.Transfers.Conversion.DeviceProfiles.All.Select(p => p.Name));
+                        yield return new ValidationResult($"The {nameof(Target)} field must be custom or one of the device profiles: {names}");
+                    }
+
+                    if (OnCompletion && !Enabled)
+                    {
+                        yield return new ValidationResult($"The {nameof(OnCompletion)} field needs {nameof(Enabled)}: conversion is off");
+                    }
+
+                    if (Destination is not ("beside" or "folder"))
+                    {
+                        yield return new ValidationResult($"The {nameof(Destination)} field must be beside or folder");
+                    }
+
+                    if (Destination == "folder" && (string.IsNullOrWhiteSpace(Directory) || !Path.IsPathFullyQualified(Directory)))
+                    {
+                        yield return new ValidationResult($"The {nameof(Directory)} field must be an absolute path when {nameof(Destination)} is folder");
+                    }
+
+                    if (Original is not ("keep" or "replace" or "remove"))
+                    {
+                        yield return new ValidationResult($"The {nameof(Original)} field must be keep, replace or remove");
+                    }
+
+                    // a replaced original's download names the copy from then on, and slskd serves, plays and deletes
+                    // only files inside its downloads directory; a folder of its own may be anywhere
+                    if (Original == "replace" && Destination != "beside")
+                    {
+                        yield return new ValidationResult($"The {nameof(Original)} field may be replace only when {nameof(Destination)} is beside");
+                    }
+                }
+            }
+
+            /// <summary>
+            ///     The plain format choice: which formats are converted, and to what.
+            /// </summary>
+            public class ConversionCustomOptions : IValidatableObject
+            {
+                /// <summary>
+                ///     Gets the format a copy is written in: aiff, wav, flac, alac, mp3 or aac.
+                /// </summary>
+                public string Format { get; init; } = "aiff";
+
+                /// <summary>
+                ///     Gets the formats of the files this applies to; any other file is left as it is.
+                /// </summary>
+                public string[] From { get; init; } = ["flac"];
+
+                /// <summary>
+                ///     Gets the highest sample rate of a copy, in Hz: a source above it comes down to it, and one at or
+                ///     below it keeps its own. Unset keeps the source's, where the format takes it.
+                /// </summary>
+                public int? SampleRate { get; init; } = null;
+
+                /// <summary>
+                ///     Gets the highest bit depth of an AIFF, WAV, FLAC or ALAC copy, a ceiling as the sample rate is.
+                ///     Unset keeps the source's, where the format takes it.
+                /// </summary>
+                public int? BitDepth { get; init; } = null;
+
+                /// <inheritdoc/>
+                public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+                    => slskd.Transfers.Conversion.ConversionTarget.Problems(Format, From, SampleRate, BitDepth)
+                        .Select(problem => new ValidationResult(problem));
+            }
 
             /// <summary>
             ///     Share link options: links that let someone without an account download copies of finished downloads
@@ -1598,10 +1798,19 @@ namespace slskd
                     public string Subdirectory { get; init; } = "${SOURCE_DIRECTORY}";
 
                     /// <summary>
-                    ///     Gets the strategy for handling existing files on disk.
+                    ///     Gets the strategy for handling existing files on disk: <c>rename</c> (the new file gets a
+                    ///     timestamp, <c>Track_638712345678901234.flac</c>), <c>number</c> (<c>Track (2).flac</c>, as
+                    ///     Finder does it) or <c>overwrite</c>.
                     /// </summary>
                     [Enum(typeof(DestinationExistsStrategy))]
                     public string Exists { get; init; } = DestinationExistsStrategy.Rename.ToString().ToLowerInvariant();
+
+                    /// <summary>
+                    ///     Gets a value indicating whether downloaded files and folders are named so that Finder shows them
+                    ///     as they are: a colon, which Finder shows as a slash, and a leading dot, which hides the name, are
+                    ///     replaced. See <see cref="slskd.Transfers.Downloads.FinderNames"/>.
+                    /// </summary>
+                    public bool FinderNames { get; init; } = false;
 
                     /// <summary>
                     ///     Gets the permissions to apply to downloaded files and directories.
@@ -2379,6 +2588,17 @@ namespace slskd
             public string Url { get; init; } = "/metrics";
 
             /// <summary>
+            ///     Gets a value indicating whether .NET runtime statistics (garbage collection, the thread pool, lock
+            ///     contention, the JIT, exceptions, sockets) are collected for the metrics endpoint. Collecting them
+            ///     means listening for the runtime's events, which costs CPU whether or not anything reads them.
+            /// </summary>
+            [Argument(default, "metrics-runtime-stats")]
+            [EnvironmentVariable("METRICS_RUNTIME_STATS")]
+            [Description("collect .NET runtime statistics for the metrics endpoint")]
+            [RequiresRestart]
+            public bool RuntimeStats { get; init; } = true;
+
+            /// <summary>
             ///     Gets metrics endpoint authentication options.
             /// </summary>
             [Validate]
@@ -2823,6 +3043,33 @@ namespace slskd
             [Description("message the installed web app shows when cratedig cannot be reached; blank is generic")]
             [StringLength(2000)]
             public string OfflineMessage { get; init; }
+
+            /// <summary>
+            ///     Gets a value indicating whether the page always uses the full width of the window, with no Wide toggle
+            ///     in the menu. Off, the page is held to 1200px until the toggle widens it, per browser.
+            /// </summary>
+            [Argument(default, "always-wide")]
+            [EnvironmentVariable("ALWAYS_WIDE")]
+            [Description("always use the full width of the window, with no Wide toggle")]
+            public bool AlwaysWide { get; init; } = false;
+
+            /// <summary>
+            ///     Gets a value indicating whether the menu leaves out Log Out: for an app that logs its own window in,
+            ///     where logging out leads to a login page with credentials nobody knows.
+            /// </summary>
+            [Argument(default, "hide-log-out")]
+            [EnvironmentVariable("HIDE_LOG_OUT")]
+            [Description("leave Log Out out of the menu, for an app that logs its own window in")]
+            public bool HideLogOut { get; init; } = false;
+
+            /// <summary>
+            ///     Gets a value indicating whether search results and transfers start in the Table View. A default
+            ///     rather than an instruction: a browser where the toggle has been used keeps its own choice.
+            /// </summary>
+            [Argument(default, "default-table-view")]
+            [EnvironmentVariable("DEFAULT_TABLE_VIEW")]
+            [Description("start search results and transfers in the Table View")]
+            public bool DefaultTableView { get; init; } = false;
 
             /// <summary>
             ///     Gets HTTPS options.

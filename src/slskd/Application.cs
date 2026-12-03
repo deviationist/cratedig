@@ -1019,10 +1019,15 @@ namespace slskd
             else if (args.Exception is LoginRejectedException)
             {
                 Log.Error("Disconnected from the Soulseek server: invalid username or password");
+                State.SetValue(state => state with
+                {
+                    Server = state.Server with { Refusal = "login", RefusalReason = LoginRefusal.Reason(args.Exception.Message) },
+                });
             }
             else if (args.Exception is KickedFromServerException)
             {
                 Log.Error("Disconnected from the Soulseek server: another client logged in using the same username");
+                State.SetValue(state => state with { Server = state.Server with { Refusal = "kicked", RefusalReason = null } });
             }
             else if (args.Exception is VPNClientException)
             {
@@ -1163,6 +1168,8 @@ namespace slskd
                     Address = Client.State.HasFlag(SoulseekClientStates.Disconnected) ? null : Client.Address,
                     IPEndPoint = Client.State.HasFlag(SoulseekClientStates.Disconnected) ? default : Client.IPEndPoint,
                     State = Client.State,
+                    Refusal = Client.State.HasFlag(SoulseekClientStates.LoggedIn) ? null : state.Server.Refusal,
+                    RefusalReason = Client.State.HasFlag(SoulseekClientStates.LoggedIn) ? null : state.Server.RefusalReason,
                 },
                 User = state.User with
                 {

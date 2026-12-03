@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- bin/build-macos fills in @SHORT_VERSION@ and @VERSION@ -->
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>cratedig</string>
+    <key>CFBundleDisplayName</key>
+    <string>cratedig</string>
+    <key>CFBundleIdentifier</key>
+    <string>io.github.deviationist.cratedig</string>
+    <key>CFBundleExecutable</key>
+    <string>cratedig</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@SHORT_VERSION@</string>
+    <key>CFBundleVersion</key>
+    <string>@VERSION@</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.music</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>A modified version of slskd. GNU AGPL v3.0 with Additional Terms.</string>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <!-- the window and the app talk to the server over loopback, in plain HTTP -->
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
+    <!-- updates (Sparkle): checked daily against the latest GitHub Release, installed only when the user says so, and
+         only if signed with the key whose public half bin/build-macos fills in. Without that key there is no updater -->
+    <key>SUFeedURL</key>
+    <string>https://github.com/deviationist/cratedig/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>@SPARKLE_PUBLIC_KEY@</string>
+    <key>SUEnableAutomaticChecks</key>
+    <true/>
+    <key>SUScheduledCheckInterval</key>
+    <integer>86400</integer>
+    <key>SUAutomaticallyUpdate</key>
+    <false/>
+    <key>SUAllowsAutomaticUpdates</key>
+    <false/>
+    <!-- what macOS shows when it asks for folder access on the app's behalf -->
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>cratedig saves your finished downloads in a cratedig folder in Downloads.</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>cratedig shares the folders you choose with other Soulseek users.</string>
+    <key>NSDesktopFolderUsageDescription</key>
+    <string>cratedig shares the folders you choose with other Soulseek users.</string>
+    <key>NSRemovableVolumesUsageDescription</key>
+    <string>cratedig shares the folders you choose with other Soulseek users, and can save downloads to an external drive.</string>
+    <key>NSNetworkVolumesUsageDescription</key>
+    <string>cratedig shares the folders you choose with other Soulseek users, and can save downloads to a network drive.</string>
+</dict>
+</plist>

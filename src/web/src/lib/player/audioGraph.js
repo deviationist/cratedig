@@ -1,4 +1,5 @@
-import { tapAudio } from './meter';
+import { readLevels, tapAudio } from './meter';
+import { isNativeAudio, nativeAudio } from './nativeAudio';
 
 /*
  * The one Web Audio graph the meter reads from, and when it may be built.
@@ -63,6 +64,12 @@ export const setOutputLevel = (element, value) => {
 
 // call synchronously from a click or tap handler that is about to play
 export const primeAudio = (element) => {
+  // the Mac app's player plays outside the page, and measures its own levels:
+  // nothing to build here
+  if (isNativeAudio(element)) {
+    return;
+  }
+
   // iOS treats Web Audio as ambient sound, which the silent switch mutes; a
   // plain <audio> is media. saying this page is a player (iOS 17+) keeps the
   // graph audible with the switch on silent
@@ -111,6 +118,20 @@ export const primeAudio = (element) => {
 // built, or suspended since (iOS suspends on a call or a lock)
 export const meterTaps = () =>
   context && context.state === 'running' ? taps : null;
+
+// the peaks the meter shows, per channel, 0..1: from the Mac app's player
+// there, from the graph elsewhere; null while there is nothing to read
+export const meterLevels = () => {
+  const native = nativeAudio();
+
+  if (native) {
+    return native.meterLevels();
+  }
+
+  const live = meterTaps();
+
+  return live ? readLevels(live) : null;
+};
 
 /*
  * The encoding to ask for: AAC for WebKit, the default (Opus) otherwise.

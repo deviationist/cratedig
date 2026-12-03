@@ -1,0 +1,100 @@
+name: Mac app
+
+# A desktop-v<version> tag makes a release of the Mac app with bin/release-macos: the app signed with the release
+# certificate, its .dmg, and the update feed the app reads, on a GitHub Release. A tag with anything after the version
+# (desktop-v1.2.0-test) makes a draft release instead, seen only by the repo's owners: a way to try all of this
+# without publishing.
+#
+# The keys are the repo's secrets, which bin/make-release-keys-macos made: MACOS_SIGNING_P12 (base64) and
+# MACOS_SIGNING_P12_PASSWORD, the certificate; SPARKLE_PRIVATE_KEY, the update key.
+
+on:
+  push:
+    tags: ['desktop-v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mac-app-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 60
+
+    steps:
+      - name: Version
+        id: version
+        run: |
+          tag=${GITHUB_REF_NAME#desktop-v}
+          if ! version=$(echo "$tag" | grep -oE '^[0-9]+\.[0-9]+\.[0-9]+'); then
+            echo "::error::$GITHUB_REF_NAME is not desktop-v followed by three numbers, such as desktop-v1.2.0"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$tag" != "$version" ]; then
+            echo "draft=--draft" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        with:
+          # the server's version comes from upstream's tags
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10'
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      # for dmgbuild (bin/dmg-macos)
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: Signing keychain
+        env:
+          P12: ${{ secrets.MACOS_SIGNING_P12 }}
+          P12_PASSWORD: ${{ secrets.MACOS_SIGNING_P12_PASSWORD }}
+        run: |
+          keychain=$RUNNER_TEMP/signing.keychain-db
+          password=$(openssl rand -hex 24)
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign > /dev/null
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          rm "$RUNNER_TEMP/signing.p12"
+
+          # codesign finds an identity only in a keychain on the search list
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+
+          # and only one macOS trusts for code signing: the self-signed certificate is trusted here, as on the owner's
+          # Mac. Without a user to ask, adding trust can be refused; allowing it for root first gets round that
+          trust() {
+            sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain \
+              macos/signing-certificate.pem
+          }
+          if ! trust; then
+            sudo security authorizationdb write com.apple.trust-settings.admin allow
+            trust
+          fi
+
+          echo "CRATEDIG_SIGN_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          VERSION: ${{ steps.version.outputs.version }}
+          DRAFT: ${{ steps.version.outputs.draft }}
+        run: bin/release-macos "$VERSION" --publish $DRAFT
+
+      - name: Remove the signing keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2> /dev/null || true
