@@ -89,6 +89,7 @@ describe('settings', () => {
     const storage = memory();
     expect(settingOn('slskd-player-meter', storage)).toBe(true);
     expect(settingOn('slskd-player-volume-control', storage)).toBe(false);
+    expect(settingOn('slskd-player-autoplay', storage)).toBe(false);
     setSetting('slskd-player-meter', false, storage);
     expect(settingOn('slskd-player-meter', storage)).toBe(false);
   });

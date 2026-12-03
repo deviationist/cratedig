@@ -14,8 +14,10 @@ import {
 import { playsOriginal } from '../../lib/player/formats';
 import { neighbours } from '../../lib/player/queue';
 import {
+  AUTOPLAY_KEY,
   readLast,
   readVolume,
+  settingOn,
   writeLast,
   writeVolume,
 } from '../../lib/player/remember';
@@ -596,6 +598,14 @@ export const PlayerProvider = ({ children, enabled = true }) => {
         onEnded={() => {
           setEnded(true);
           emit('ended', currentRef.current);
+
+          // and on to the next, where the player's settings say so: read now,
+          // so a switch flipped mid-track counts for this track's end
+          if (!settingOn(AUTOPLAY_KEY)) {
+            return;
+          }
+
+          next();
         }}
         onError={() => {
           const element = audio.current;

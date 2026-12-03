@@ -13,6 +13,7 @@
  */
 
 export const LAST_KEY = 'slskd-player-last';
+export const AUTOPLAY_KEY = 'slskd-player-autoplay';
 export const VOLUME_KEY = 'slskd-player-volume';
 
 const store = (kind) => {
@@ -114,6 +115,12 @@ export const SETTINGS = [
     label: 'Volume control',
     on: false,
     why: 'A mute button and a slider. Off, the player plays at full level, so it can never be stuck quiet from last week.',
+  },
+  {
+    key: AUTOPLAY_KEY,
+    label: 'Play the next track',
+    on: false,
+    why: 'When a track ends, the next one in the list it was played from starts, as the next button would play it: back to the top after the last. Off, the player stops at the end of each track.',
   },
 ];
 
