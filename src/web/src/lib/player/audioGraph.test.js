@@ -3,6 +3,7 @@ import {
   previewCodec,
   primeAudio,
   resetAudioGraph,
+  setOutputLevel,
 } from './audioGraph';
 
 // the two rules iOS makes:
@@ -36,6 +37,12 @@ class FakeContext {
 
   createChannelSplitter() {
     return node();
+  }
+
+  createGain() {
+    this.gain = { ...node(), gain: { value: 1 } };
+
+    return this.gain;
   }
 
   createMediaElementSource() {
@@ -114,5 +121,30 @@ describe('the audio graph', () => {
     vendor.mockReturnValue('Google Inc.');
     expect(previewCodec()).toBeUndefined();
     vendor.mockRestore();
+  });
+
+  it('sets the volume on the element until it is tapped', () => {
+    const audio = { muted: true, volume: 1 };
+
+    setOutputLevel(audio, 0.3);
+
+    expect(audio).toEqual({ muted: false, volume: 0.3 });
+  });
+
+  it('sets it on the gain once tapped, the element at full scale', async () => {
+    expect.assertions(4);
+    // WebKit ignores the element's own volume once it feeds the graph
+    const audio = { muted: false, volume: 1 };
+    setOutputLevel(audio, 0.4);
+    primeAudio(audio);
+    await settle();
+
+    expect(FakeContext.last.gain.gain.value).toBe(0.4);
+    expect(audio.volume).toBe(1);
+
+    setOutputLevel(audio, 0);
+
+    expect(FakeContext.last.gain.gain.value).toBe(0);
+    expect(audio.volume).toBe(1);
   });
 });
