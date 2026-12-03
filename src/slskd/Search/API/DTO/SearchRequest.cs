@@ -97,18 +97,20 @@ namespace slskd.Search.API
         /// <summary>
         ///     Maps to a new instance of <see cref="SearchOptions"/>.
         /// </summary>
+        /// <param name="defaults">The options to take what the request leaves out from; the client library's defaults when null.</param>
         /// <param name="responseFilter"></param>
         /// <param name="fileFilter"></param>
         /// <param name="stateChanged"></param>
         /// <param name="responseReceived"></param>
         /// <returns></returns>
         public SearchOptions ToSearchOptions(
+            SearchOptions defaults = null,
             Func<SearchResponse, bool> responseFilter = null,
             Func<File, bool> fileFilter = null,
             Action<(SearchStates PreviousState, Search Search)> stateChanged = null,
             Action<(Search Search, SearchResponse Response)> responseReceived = null)
         {
-            var def = new SearchOptions();
+            var def = defaults ?? new SearchOptions();
 
             return new SearchOptions(
                 searchTimeout: SearchTimeout ?? def.SearchTimeout,

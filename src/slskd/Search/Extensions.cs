@@ -39,6 +39,19 @@ namespace slskd.Search
     public static class Extensions
     {
         /// <summary>
+        ///     The options a search starts from where its request names none: the configured limits (no cap on users
+        ///     unless one is set, and the file ceiling), and the client library's defaults for the rest.
+        /// </summary>
+        /// <param name="searches">The searches options.</param>
+        /// <returns>The search options.</returns>
+        public static SearchOptions ToSearchDefaults(this Options.SearchesOptions searches)
+        {
+            return new SearchOptions(
+                responseLimit: searches.ResponseLimit ?? int.MaxValue,
+                fileLimit: searches.FileLimit);
+        }
+
+        /// <summary>
         ///     Returns a copy of the specified <paramref name="options"/> with the specified actions bound, while retaining the existing actions.
         /// </summary>
         /// <param name="options"></param>
