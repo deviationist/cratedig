@@ -675,6 +675,10 @@ namespace slskd
                 // the same for share links, whose expiry sweep starts with the service
                 _ = app.Services.GetService<slskd.Transfers.ShareLinks.ShareLinkService>();
 
+                // and for conversion, which subscribes to finished downloads for its on-completion rule; with the
+                // option off, it hears each one and does nothing
+                _ = app.Services.GetService<slskd.Transfers.Conversion.ConversionService>();
+
                 // and for the notifiers, which subscribe to the events they notify when they are constructed
                 _ = app.Services.GetService<slskd.Integrations.Notifications.PrivateMessageNotifier>();
                 _ = app.Services.GetService<slskd.Integrations.Notifications.RoomMentionNotifier>();
@@ -869,6 +873,8 @@ namespace slskd
             services.AddSingleton<slskd.Player.AnalysisProvider>();
             services.AddSingleton<slskd.Transfers.Compare.Builtin.BuiltinCompare>();
             services.AddSingleton<slskd.Transfers.Compare.CompareProvider>();
+            services.AddSingleton<slskd.Transfers.Conversion.IConversionTool, slskd.Transfers.Conversion.ConversionTool>();
+            services.AddSingleton<slskd.Transfers.Conversion.ConversionService>();
             services.AddSingleton<slskd.Search.SearchExistence>();
 
             services.AddSingleton<IRelayService, RelayService>();

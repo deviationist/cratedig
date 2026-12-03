@@ -7,7 +7,7 @@
 //   │ Copyright (c) JP Dillingham.
 //   │ Copyright (c) 2026 Robert S.
 //   │ Modified: endpoints for retrieving finished downloads and archives, the player, analysis,
-//   │   compare and share links
+//   │   compare, share links and conversion
 //   │
 //   │ This program is free software: you can redistribute it and/or modify
 //   │ it under the terms of the GNU Affero General Public License as published
@@ -77,6 +77,9 @@ namespace slskd.Transfers.API
         /// <param name="downloadFileAvailability"></param>
         /// <param name="downloadFileDuration"></param>
         /// <param name="searchExistence"></param>
+        /// <param name="analysisStore">The analyses saved, by download, whose verdicts the list carries.</param>
+        /// <param name="playerService">The player, whose cached copies of a deleted file are dropped with it.</param>
+        /// <param name="conversionService">The conversions, whose state the list carries.</param>
         public TransfersController(
             TransferService transferService,
             IUserService userService,
@@ -87,10 +90,12 @@ namespace slskd.Transfers.API
             slskd.Search.SearchExistence searchExistence,
             IOptionsSnapshot<Options> optionsSnapshot,
             slskd.Player.AnalysisStore analysisStore = null,
-            slskd.Player.PlayerService playerService = null)
+            slskd.Player.PlayerService playerService = null,
+            slskd.Transfers.Conversion.ConversionService conversionService = null)
         {
             AnalysisStore = analysisStore;
             Player = playerService;
+            Conversions = conversionService;
             Transfers = transferService;
             Users = userService;
             Files = fileService;
@@ -127,6 +132,7 @@ namespace slskd.Transfers.API
         private slskd.Search.SearchExistence SearchExistence { get; }
         private slskd.Player.AnalysisStore AnalysisStore { get; }
         private slskd.Player.PlayerService Player { get; }
+        private slskd.Transfers.Conversion.ConversionService Conversions { get; }
         private IOptionsSnapshot<Options> OptionsSnapshot { get; }
         private ILogger Log { get; set; } = Serilog.Log.ForContext<TransfersController>();
 
@@ -1502,6 +1508,10 @@ namespace slskd.Transfers.API
                 {
                     download.Analysis = verdict;
                 }
+
+                // from memory, and only once something has been converted: with conversion off this is null for every
+                // row, and the list is what it always was
+                download.Conversion = Conversions?.StatusOf(download.Id);
 
                 if (download.SearchId.HasValue && !await SearchExistence.ExistsAsync(download.SearchId.Value))
                 {
