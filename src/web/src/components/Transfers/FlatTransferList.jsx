@@ -1016,7 +1016,6 @@ const FlatTransferList = ({
                                 link
                                 name="object group outline"
                                 onClick={() => selectSearch(fromSameSearch)}
-                                size="small"
                               />
                             }
                           />
@@ -1038,7 +1037,6 @@ const FlatTransferList = ({
                                 link
                                 name="share alternate"
                                 onClick={() => onShareRequested([row])}
-                                size="small"
                               />
                             }
                           />
@@ -1067,13 +1065,11 @@ const FlatTransferList = ({
                                       <Icon
                                         disabled
                                         name="download"
-                                        size="small"
                                       />
                                       <Icon
                                         className="transferlist-retrieve-strike"
                                         color="grey"
                                         name="ban"
-                                        size="small"
                                       />
                                     </span>
                                   }
@@ -1094,7 +1090,6 @@ const FlatTransferList = ({
                                           : 'download'
                                       }
                                       onClick={() => retrieve(row)}
-                                      size="small"
                                     />
                                   }
                                 />
@@ -1117,7 +1112,6 @@ const FlatTransferList = ({
                                     : 'trash alternate'
                                 }
                                 onClick={() => askThenRemove(row)}
-                                size="small"
                               />
                             }
                           />
@@ -1133,7 +1127,6 @@ const FlatTransferList = ({
                               color="grey"
                               link
                               name="info circle"
-                              size="small"
                             />
                           }
                           wide="very"
