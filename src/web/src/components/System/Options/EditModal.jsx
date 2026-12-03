@@ -1,3 +1,4 @@
+import { errorMessage } from '../../../lib/errors';
 import {
   getYaml,
   getYamlLocation,
@@ -59,9 +60,7 @@ const EditModal = ({ onClose, open, theme }) => {
         await updateYaml({ yaml: newYaml });
         onClose();
       } catch (nextUpdateError) {
-        setUpdateError(
-          nextUpdateError?.response?.data ?? nextUpdateError?.message,
-        );
+        setUpdateError(errorMessage(nextUpdateError));
       }
     }
   };

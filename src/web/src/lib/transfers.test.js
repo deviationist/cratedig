@@ -271,6 +271,25 @@ describe('summariseDeletions', () => {
       message: '1 of 1 could not be removed: Network Error',
     });
   });
+
+  // what the screenshot of 2026-12-03 showed: a 404 with an empty body, from a
+  // proxy that had decoded the %2F in a username, came out as "could not be
+  // removed:" and nothing after it
+  it('names the status when the response has no body', () => {
+    const emptyNotFound = {
+      error: {
+        message: 'Request failed with status code 404',
+        response: { data: '', status: 404 },
+      },
+      ok: false,
+    };
+
+    expect(transfers.summariseDeletions([emptyNotFound])).toMatchObject({
+      kind: 'error',
+      message:
+        '1 of 1 could not be removed: Request failed with status code 404',
+    });
+  });
 });
 
 const file = (requestedAt) => ({ filename: requestedAt, requestedAt });
@@ -511,6 +530,15 @@ describe('describeArchiveError', () => {
       transfers.describeArchiveError({
         message: 'Request failed',
         response: { data: undefined, status: 403 },
+      }),
+    ).toContain('remote_file_retrieval');
+  });
+
+  it('treats an empty body as no body', () => {
+    expect(
+      transfers.describeArchiveError({
+        message: 'Request failed',
+        response: { data: '', status: 403 },
       }),
     ).toContain('remote_file_retrieval');
   });

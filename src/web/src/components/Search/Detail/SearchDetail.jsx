@@ -1,3 +1,4 @@
+import { errorMessage } from '../../../lib/errors';
 import { tableView } from '../../../lib/layout';
 import { usePullRefresh } from '../../../lib/pullToRefresh';
 import {
@@ -817,9 +818,7 @@ const SearchDetail = ({
               toast.success(`Watching '${search.searchText}'`);
             } catch (watchError) {
               console.error(watchError);
-              toast.error(
-                watchError?.response?.data ?? watchError?.message ?? watchError,
-              );
+              toast.error(errorMessage(watchError));
             }
           }}
           open

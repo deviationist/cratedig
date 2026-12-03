@@ -1,3 +1,4 @@
+import { errorMessage } from '../../../lib/errors';
 import { deleteSavedAnalyses, getSavedAnalyses } from '../../../lib/player/api';
 import { clearCompleted } from '../../../lib/transfers';
 import React, { useEffect, useState } from 'react';
@@ -11,7 +12,7 @@ const clear = async ({ direction, setState }) => {
     await clearCompleted({ direction });
     toast.success(`Completed ${direction}s cleared!`);
   } catch (error) {
-    toast.error(error?.response?.data ?? error?.message ?? error);
+    toast.error(errorMessage(error));
   } finally {
     setState(false);
   }

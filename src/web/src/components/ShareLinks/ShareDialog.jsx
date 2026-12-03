@@ -1,4 +1,5 @@
 import './ShareLinks.css';
+import { errorMessage } from '../../lib/errors';
 import * as shareLinks from '../../lib/shareLinks';
 import { formatBytes, formatDate } from '../../lib/util';
 import CopyField from './CopyField';
@@ -186,7 +187,7 @@ const ShareDialog = ({
 
       setCreated(link);
     } catch (createError) {
-      setError(createError?.response?.data ?? createError?.message ?? 'Failed');
+      setError(errorMessage(createError, 'Failed'));
     } finally {
       setBusy(false);
     }

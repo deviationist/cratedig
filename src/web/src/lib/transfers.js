@@ -1,5 +1,6 @@
 import { apiBaseUrl } from '../config';
 import api from './api';
+import { errorMessage, responseText } from './errors';
 import {
   downloadFile,
   getFileExtension,
@@ -135,9 +136,7 @@ export const cancel = ({ direction, id, remove = false, username }) => {
  */
 const firstReason = (list) =>
   list[0]?.data?.error ??
-  list[0]?.error?.response?.data ??
-  list[0]?.error?.message ??
-  'see the log';
+  (list[0]?.error ? errorMessage(list[0].error) : 'see the log');
 
 /**
  * What to say about a batch of removals, when the server took files with them.
@@ -487,10 +486,10 @@ export const retrieveArchive = async ({ username, ids }) => {
  * and worth reaching for first.
  */
 export const describeArchiveError = (error) =>
-  error?.response?.data ??
+  responseText(error) ??
   (error?.response?.status === 403
     ? 'Downloading files to the browser is not enabled on this server (remote_file_retrieval)'
-    : error?.message ?? 'the archive could not be started');
+    : errorMessage(error, 'the archive could not be started'));
 
 export const clearCompleted = ({ direction }) => {
   return api.delete(`/transfers/${direction}s/all/completed`);
