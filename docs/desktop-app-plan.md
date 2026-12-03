@@ -340,6 +340,15 @@ folders needs Finder's picker and macOS's folder permissions.
 
   Checked live: a wrong password gives `refusal: login`, `refusalReason:
   INVALIDPASS`; the right one, logged in with neither.
+
+  **Fixed after a real install:** a right password could still say "could not
+  reach Soulseek" while the server's log showed it signed in. Restarting set the
+  state to `starting` only once the old server had gone, so the wait for the new
+  one took the old one, on its way out, for it, and the first question to it
+  failed; that one failure was reported as Soulseek unreachable. Now the state
+  is `starting` from the moment of the restart, and the wait keeps asking its
+  own server until its 30 seconds are up: only Soulseek not answering in that
+  time is "unreachable".
 - **Share your music** (second screen): folders through Finder's picker, checked
   before they are accepted (`SharedFolders.swift`, below); *Share what you
   download* on by default; what leaves the Mac said in so many words; Skip for Now.
@@ -437,9 +446,18 @@ this is what makes the app as reachable as Nicotine+ is for them.
   its approach (which protocols, renewal, removal on quit) is what macOS's API
   does anyway, and its code is GPL-3.0-or-later, which would not sit simply
   beside slskd's AGPL-3.0-only and Additional Terms.
-- **The listening port** is kept in the app's settings: 50300 (slskd's own) when
-  nothing else holds it, else a free one up to 50399, checked as a server's own
-  socket would bind it. Passed as `SLSKD_SLSK_LISTEN_PORT`.
+- **The listening port** is kept in the app's settings, chosen once at random
+  from the free ones of 50301-50399 (checked as a server's own socket would bind
+  them), and never 50300, slskd's own. Passed as `SLSKD_SLSK_LISTEN_PORT`.
+  - **Why not 50300:** everyone behind one router shares its address, and a port
+    forwarded there reaches one computer. A household that also runs a cratedig
+    or slskd server has most likely forwarded 50300 to it. An app listening on
+    50300 too had others' connections delivered to that server: they connected
+    fine, so nobody fell back to the other way round, and the server dropped what
+    it had not asked for. One search found 28 files on the app and over 1,000 on
+    the server. A port nobody forwards fails instead, and others then reach the
+    app through Soulseek's server (the app connecting out), so its results
+    arrive. Random, so two Macs in one house do not pick the same one either.
 - **When the router gives a different outside port** (the API warns it may),
   the app listens on that one instead and maps it, since Soulseek tells others
   the port the client listens on. Twice at most.
@@ -566,22 +584,41 @@ install.
   refuses for want of a user, `sudo security authorizationdb write
   com.apple.trust-settings.admin allow` first).
 
+- **The keys are made** (`bin/make-release-keys-macos`, run by the owner): the
+  public halves are in the repo, the private ones in the repo's secrets and the
+  owner's backup.
+- **`bin/dmg-macos`:** the app and a link to Applications over a picture with the
+  two steps (drag it to Applications; the first time, Done, then System Settings,
+  Privacy & Security, Open Anyway). The window is written by **dmgbuild** (MIT,
+  `macos/dmg/requirements.txt`: it and its two libraries pinned by hash, wheels
+  only, installed into `dist/macos/.build`; Python 3.11 or newer), which writes
+  Finder's layout file itself, so it needs no Finder and no one logged in, as on
+  a build server. The picture is drawn by `macos/Tools/DmgBackground.swift` at 1x
+  and 2x; both it and dmgbuild read the positions from `macos/dmg/layout.json`.
+  LZMA (`ULMO`): 47 MB for a 158 MB app. The same file is what Sparkle installs
+  updates from.
+  - **The names under the icons** are Finder's, black in light mode and white in
+    dark mode, whatever the background: so the picture is a middle grey behind
+    them (about 4.5:1 for either), darkening only below, where the steps are
+    drawn in white.
+  - **Checked:** the layout file holds the picture (both sizes), the two
+    positions and a 640 by 440 window with no toolbar or sidebar; installing by
+    dragging works. Still to see by eye: the window in light and dark mode.
+  - **A `.dmg` made on the Mac itself carries no quarantine,** so opening the app
+    from it never asks for Open Anyway. That step is seen only with a download,
+    from the first GitHub Release.
+
 ### Still to build
 
-1. **Run `bin/make-release-keys-macos`** (the owner), back up its folder, and
-   commit the two public halves.
-2. **The `.dmg`** (`hdiutil`): the app, a link to Applications, and a background
-   that shows the two steps (drag to Applications; the first time, System
-   Settings, Privacy & Security, Open Anyway).
-3. **`bin/release-macos`:** build, sign, package, and write `appcast.xml` signed
+1. **`bin/release-macos`:** build, sign, package, and write `appcast.xml` signed
    with the Sparkle key, the download links pointing at the release.
-4. **`.github/workflows/macos.yml`:** on a tag (`desktop-v*`), on a macOS runner
+2. **`.github/workflows/macos.yml`:** on a tag (`desktop-v*`), on a macOS runner
    (free for a public repo): the tests, the build, signing from the secrets, and
    a GitHub Release with the `.dmg` and `appcast.xml`.
-5. **Docs:** the README ("no binaries are published" stops being true), a FORK.md
+3. **Docs:** the README ("no binaries are published" stops being true), a FORK.md
    section, the About window's licence and source link (there), and a page on
    installing it for a friend.
-6. **Check:** that an update installed by Sparkle does not need Open Anyway again.
+4. **Check:** that an update installed by Sparkle does not need Open Anyway again.
 
 ## Later: not in a phase yet
 
@@ -745,3 +782,12 @@ their own `fix/` or `pr/` branches when they're done.
    recommended) or quit?
 2. Oldest macOS version to support: this decides which Macs your friends can use.
 3. Is a Nicotine+ settings import worth it, or is a four-step setup enough?
+4. **The search's cap of 250 users** (the client library's default, as is its
+   25,000 files; the web UI sends neither, so every search gets them). It keeps
+   whoever answers first, not who has the best match. A client with an open port
+   is answered by 250 users within a second and stops there: one search ended
+   after 0.8 s with 250 users and 1,535 files, while the app with its port
+   closed went on for 27 s and kept 3,556 files from 183. The search's own end
+   is 15 s after the last answer, so without the cap it ends when answers stop.
+   Proposed, for both profiles: no cap on users, and the file ceiling kept as a
+   setting, against a very broad search filling the memory.
