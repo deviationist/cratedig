@@ -79,7 +79,7 @@ final class SettingsModel: ObservableObject {
         limitDownloads = settings.downloadSpeedLimit != nil
         downloadLimit = settings.downloadSpeedLimit ?? 5000
         openPort = settings.openPort
-        listenPort = settings.listenPort ?? Port.soulseek
+        listenPort = settings.listenPort ?? Port.listenRange.lowerBound
         portStatus = PortMapper.describe(mapper.status)
         self.apply = apply
         username = settings.soulseekUsername ?? ""

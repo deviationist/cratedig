@@ -110,7 +110,7 @@ struct DesktopSettings: Codable {
     var uploadSpeedLimit: Int?
     var downloadSpeedLimit: Int?
 
-    /// The port other Soulseek users connect to, kept once chosen: 50300 when it is free.
+    /// The port other Soulseek users connect to, kept once chosen: one of `Port.listenRange`, at random.
     var listenPort: Int?
 
     /// Whether the app asks the router to open `listenPort` (UPnP, NAT-PMP or PCP).
@@ -173,16 +173,14 @@ struct DesktopSettings: Codable {
         return created
     }
 
-    /// Settles the port Soulseek listens on: the one kept, while nothing else holds it; else 50300, slskd's own; else a
-    /// free one near it. True when it changed.
+    /// Settles the port Soulseek listens on: the one kept, while nothing else holds it; else a free one of
+    /// `Port.listenRange`, at random. True when it changed.
     mutating func chooseListenPort() -> Bool {
         if let kept = listenPort, Port.isFree(kept, anywhere: true) {
             return false
         }
 
-        let chosen = Port.isFree(Port.soulseek, anywhere: true)
-            ? Port.soulseek
-            : (Port.soulseek + 1...Port.soulseek + 99).first { Port.isFree($0, anywhere: true) } ?? Port.soulseek
+        let chosen = Port.listenRange.shuffled().first { Port.isFree($0, anywhere: true) } ?? Port.listenRange.lowerBound
 
         defer { listenPort = chosen }
         return chosen != listenPort
@@ -222,6 +220,13 @@ enum Port {
 
     /// slskd's own port for Soulseek's peers.
     static let soulseek = 50300
+
+    /// Where the app's Soulseek port is chosen from, at random, and never slskd's own 50300. Everyone behind one
+    /// router shares its address, and a port forwarded there reaches one computer only: another Soulseek client in the
+    /// house, such as a cratedig or slskd server, has most likely been given 50300. Listening on the same port, the app
+    /// would have others' connections, and with them its search results, delivered to that one, and it cannot tell.
+    /// A port nobody forwards just fails, and others then reach the app the other way round, through Soulseek's server.
+    static let listenRange = (soulseek + 1)...(soulseek + 99)
 
     /// Whether nothing is listening on `port`: on 127.0.0.1, or on every interface when `anywhere`.
     static func isFree(_ port: Int, anywhere: Bool = false) -> Bool {

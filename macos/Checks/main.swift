@@ -106,5 +106,21 @@ check(nicotine.shares.map(\.path) == ["/Users/me/Music", "/Volumes/Drive/It's mi
 check(NicotineSettings.parse("[server]\nlogin = None\n").username == nil, "an unset Nicotine+ account is no account")
 check(NicotineSettings.sharedFolders("['/Users/me/Old']").map(\.path) == ["/Users/me/Old"], "old Nicotine+ shares, bare paths, are read")
 
+// MARK: - the Soulseek port
+
+// a household's own server most likely has 50300 forwarded; the app listening there would lose its results to it
+var fresh = DesktopSettings(port: 5030, webUsername: "cratedig", webPassword: "p", jwtKey: "k")
+_ = fresh.chooseListenPort()
+check(fresh.listenPort.map(Port.listenRange.contains) == true, "a new listening port is in 50301-50399: \(String(describing: fresh.listenPort))")
+check(!Port.listenRange.contains(Port.soulseek), "50300, slskd's own, is never chosen")
+let picks = Set((0..<20).compactMap { _ -> Int? in
+    var settings = DesktopSettings(port: 5030, webUsername: "cratedig", webPassword: "p", jwtKey: "k")
+    _ = settings.chooseListenPort()
+    return settings.listenPort
+})
+check(picks.count > 1, "the port is chosen at random, so two Macs in one house differ: \(picks.sorted())")
+var kept = fresh
+check(!kept.chooseListenPort() && kept.listenPort == fresh.listenPort, "a port once chosen is kept")
+
 print(failures == 0 ? "all checks passed" : "\(failures) check(s) failed")
 exit(failures == 0 ? 0 : 1)
