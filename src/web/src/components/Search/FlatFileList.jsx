@@ -219,6 +219,7 @@ const FlatFileList = ({
   rows: unsorted,
   searchId,
   total,
+  usersTotal = undefined,
 }) => {
   const [selected, setSelected] = useState(() => new Set());
 
@@ -245,6 +246,12 @@ const FlatFileList = ({
   const rows = useMemo(
     () => sortRows({ columns: SORT_COLUMNS, rows: unsorted, sort }),
     [sort, unsorted],
+  );
+
+  // the users the listed files come from, for the line above the table
+  const users = useMemo(
+    () => new Set(unsorted.map(({ username }) => username)),
+    [unsorted],
   );
 
   const sortBy = (key, append) => {
@@ -505,7 +512,15 @@ const FlatFileList = ({
       raised
     >
       <div className="flatlist-summary">
-        <span>{describeSelection({ selection, total: rows.length })}</span>
+        <span>
+          {describeSelection({
+            of: total,
+            selection,
+            total: rows.length,
+            users: users.size,
+            usersOf: usersTotal,
+          })}
+        </span>
         <SortHint />
         {selection.count > 0 && (
           <Button
