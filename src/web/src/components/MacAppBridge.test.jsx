@@ -56,4 +56,19 @@ describe('MacAppBridge', () => {
 
     expect(location.pathname).toBe('/downloads');
   });
+
+  it("tells the app how tall the menu is, as the window's title bar", () => {
+    const postMessage = jest.fn();
+    window.webkit = { messageHandlers: { cratedig: { postMessage } } };
+    const menu = document.createElement('div');
+    menu.className = 'ui sidebar navigation';
+    document.body.append(menu);
+    render();
+
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'window', op: 'header' }),
+    );
+
+    menu.remove();
+  });
 });

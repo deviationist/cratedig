@@ -141,3 +141,89 @@ export const listenForMediaCommands = (handle) => {
     delete window.cratedigMedia;
   };
 };
+
+/*
+ * The page's menu as the Mac app's title bar
+ * (macos/Sources/cratedig/WindowHeader.swift).
+ *
+ * While the app draws no title bar over the page it marks <html> with
+ * `cratedig-header`, and the menu leaves room at its left for the window's
+ * buttons (App.css). A web view takes every click, so the menu tells the app
+ * what a title bar would have heard: its height, so the buttons sit centred
+ * in it, and a press or a double click on its empty space, so the window
+ * moves or zooms. On an item, a link or a button, a click is the page's own.
+ */
+const HEADER_CLASS = 'cratedig-header';
+const OWN_CONTROLS =
+  'a, button, input, select, textarea, label, [role="button"], [role="menuitem"], .item, .dropdown';
+
+const post = (message) =>
+  channel()?.postMessage({ action: 'window', ...message });
+
+/**
+ * Whether the app has the page's menu as its title bar now.
+ * @returns {boolean} True while the app draws no title bar over the page.
+ */
+export const ownsWindowHeader = () =>
+  document.documentElement.classList.contains(HEADER_CLASS);
+
+/**
+ * Whether `target` is the header's empty space rather than one of its
+ * controls.
+ * @param {EventTarget} target - Where the press landed.
+ * @param {Element} header - The menu.
+ * @returns {boolean} True for the menu's own background.
+ */
+export const isHeaderSpace = (target, header) => {
+  if (!(target instanceof Element) || !header.contains(target)) {
+    return false;
+  }
+
+  const control = target.closest(OWN_CONTROLS);
+  return !control || !header.contains(control);
+};
+
+/**
+ * Tells the app `header`'s height, again whenever it changes, and passes on
+ * presses and double clicks on its empty space.
+ * @param {Element} header - The menu.
+ * @returns {Function} What stops it.
+ */
+export const listenForWindowHeader = (header) => {
+  const report = () =>
+    post({ height: header.getBoundingClientRect().height, op: 'header' });
+  const onSpace = (event) =>
+    ownsWindowHeader() && isHeaderSpace(event.target, header);
+
+  // the second press of a double click is the double click's, not a drag
+  const press = (event) => {
+    if (event.button !== 0 || event.detail > 1 || !onSpace(event)) {
+      return;
+    }
+
+    // nothing selected, no focus moved: the press is the window's
+    event.preventDefault();
+    post({ op: 'drag' });
+  };
+
+  const doubleClick = (event) => {
+    if (onSpace(event)) {
+      post({ op: 'doubleClick' });
+    }
+  };
+
+  header.addEventListener('mousedown', press);
+  header.addEventListener('dblclick', doubleClick);
+  const observer =
+    typeof ResizeObserver === 'undefined'
+      ? undefined
+      : new ResizeObserver(report);
+  observer?.observe(header);
+  report();
+
+  return () => {
+    header.removeEventListener('mousedown', press);
+    header.removeEventListener('dblclick', doubleClick);
+    observer?.disconnect();
+  };
+};
