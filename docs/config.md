@@ -276,6 +276,37 @@ player:
         downloads: /app/downloads
 ```
 
+### Previews
+
+The player can play the start of a file in a search result before it is downloaded. Soulseek has no preview, so a preview
+asks the other user for the file like any download, keeps the first `seconds` of it (at most `max_size` megabytes), stops the
+transfer, and transcodes what arrived for the browser. It is **off by default**, because each one asks another user to start an
+upload that is then stopped part-way. It needs the player.
+
+A preview never touches the downloads, incomplete or shared directories, and is not listed with the downloads. Its bytes are kept
+in `directory` (by default `player-previews` under the application's data directory), which may not be or be inside any of those:
+the received part only until it is transcoded, the transcode for `keep` minutes, and nothing past a restart. A preview still
+fetching a file that is then downloaded gives way to the download. The design, and what the other user sees, is in
+[audio-preview.md](audio-preview.md).
+
+| Command-Line       | Environment Variable     | Description                                        |
+| ------------------ | ------------------------ | -------------------------------------------------- |
+| `--player-preview` | `SLSKD_PLAYER_PREVIEW`   | Determines whether previews of search results are offered |
+
+#### **YAML**
+```yaml
+player:
+  preview:
+    enabled: false      # off by default
+    seconds: 30         # of audio to fetch, 5 to 120
+    max_size: 16        # megabytes at most, whatever the seconds come to
+    queue_timeout: 30   # seconds to wait in the other user's queue for a slot, 5 to 600
+    timeout: 120        # seconds for the whole transfer; whatever has arrived by then is played
+    concurrency: 1      # previews fetched at once; starting one more stops the oldest
+    keep: 15            # minutes a fetched preview stays playable
+    directory: ~        # default: player-previews under the application's data directory
+```
+
 # Shares
 
 ## Directories

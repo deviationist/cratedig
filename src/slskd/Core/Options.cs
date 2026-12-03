@@ -445,6 +445,72 @@ namespace slskd
             public PlayerAnalysisOptions Analysis { get; init; } = new PlayerAnalysisOptions();
 
             /// <summary>
+            ///     Gets the preview options: the start of a search result, heard before it is downloaded.
+            /// </summary>
+            [Validate]
+            public PlayerPreviewOptions Preview { get; init; } = new PlayerPreviewOptions();
+
+            /// <summary>
+            ///     Previews: the first seconds of a file on another user's computer, fetched by starting a transfer
+            ///     and stopping it once enough has arrived. See docs/audio-preview.md.
+            /// </summary>
+            public class PlayerPreviewOptions
+            {
+                /// <summary>
+                ///     Gets a value indicating whether previews are offered. Off by default: each one asks another user
+                ///     to start sending a file that is then stopped part-way.
+                /// </summary>
+                [Argument(default, "player-preview")]
+                [EnvironmentVariable("PLAYER_PREVIEW")]
+                [Description("enable previews of search results in the player")]
+                public bool Enabled { get; init; } = false;
+
+                /// <summary>
+                ///     Gets the seconds of audio a preview fetches.
+                /// </summary>
+                [Range(5, 120)]
+                public int Seconds { get; init; } = 30;
+
+                /// <summary>
+                ///     Gets the most a preview fetches, in megabytes, however many bytes the seconds come to.
+                /// </summary>
+                [Range(1, 64)]
+                public int MaxSize { get; init; } = 16;
+
+                /// <summary>
+                ///     Gets the seconds a preview waits in the other user's queue for an upload slot before it gives up.
+                ///     Not 0: most clients answer every request with "queued" and start the upload a moment later.
+                /// </summary>
+                [Range(5, 600)]
+                public int QueueTimeout { get; init; } = 30;
+
+                /// <summary>
+                ///     Gets the seconds a preview's transfer may take in all, queue included. Whatever has arrived by
+                ///     then is played.
+                /// </summary>
+                [Range(10, 900)]
+                public int Timeout { get; init; } = 120;
+
+                /// <summary>
+                ///     Gets the number of previews fetched at once. Starting one more stops the oldest.
+                /// </summary>
+                [Range(1, 4)]
+                public int Concurrency { get; init; } = 1;
+
+                /// <summary>
+                ///     Gets the minutes a fetched preview stays playable before its file is deleted.
+                /// </summary>
+                [Range(1, 1440)]
+                public int Keep { get; init; } = 15;
+
+                /// <summary>
+                ///     Gets the directory previews are kept in while they last. Empty means a folder under the
+                ///     application's data directory. Never the downloads, incomplete or a shared directory.
+                /// </summary>
+                public string Directory { get; init; } = null;
+            }
+
+            /// <summary>
             ///     Where transcodes and waveforms are kept.
             /// </summary>
             public class PlayerCacheOptions

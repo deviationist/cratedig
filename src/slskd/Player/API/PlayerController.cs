@@ -126,7 +126,12 @@ public class PlayerController : ControllerBase
             return NotFound();
         }
 
-        return Ok(new StreamTicketResponse { Ticket = Tickets.Issue(), Analysis = Analysis.Configured });
+        return Ok(new StreamTicketResponse
+        {
+            Ticket = Tickets.Issue(),
+            Analysis = Analysis.Configured,
+            Preview = OptionsMonitor.CurrentValue.Player.Preview.Enabled,
+        });
     }
 
     /// <summary>

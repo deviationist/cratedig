@@ -49,6 +49,12 @@ public record StreamTicketResponse
     ///     analysis at all without asking about a file to find out.
     /// </summary>
     public bool Analysis { get; init; }
+
+    /// <summary>
+    ///     Gets a value indicating whether previews of search results are offered (<c>player.preview.enabled</c>), so
+    ///     the page knows whether to draw a preview button.
+    /// </summary>
+    public bool Preview { get; init; }
 }
 
 /// <summary>

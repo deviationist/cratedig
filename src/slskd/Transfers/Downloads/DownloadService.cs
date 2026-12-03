@@ -6,7 +6,7 @@
 //   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
 //   │ Copyright (c) JP Dillingham.
 //   │ Copyright (c) 2026 Robert S.
-//   │ Modified: optional file deletion on removal, and the search a download came from
+//   │ Modified: optional file deletion on removal, the search a download came from, and previews giving way to a download
 //   │
 //   │ This program is free software: you can redistribute it and/or modify
 //   │ it under the terms of the GNU Affero General Public License as published
@@ -198,8 +198,10 @@ namespace slskd.Transfers.Downloads
             FileService fileService,
             IRelayService relayService,
             IFTPService ftpClient,
-            EventBus eventBus)
+            EventBus eventBus,
+            IYieldsToDownloads previews = null)
         {
+            Previews = previews;
             Batches = batchService;
             Searches = searchService;
             Client = soulseekClient;
@@ -239,6 +241,7 @@ namespace slskd.Transfers.Downloads
         /// </summary>
         private ConcurrentDictionary<Guid, CancellationTokenSource> CancellationTokens { get; } = new ConcurrentDictionary<Guid, CancellationTokenSource>();
         private ISoulseekClient Client { get; }
+        private IYieldsToDownloads Previews { get; }
         private IDbContextFactory<TransfersDbContext> ContextFactory { get; }
         private IFTPService FTP { get; }
         private FileService Files { get; }
@@ -331,6 +334,13 @@ namespace slskd.Transfers.Downloads
             IPEndPoint endpoint;
 
             Log.Information("Requested enqueue of {Count} files from user {Username}", fileList.Count, username);
+
+            // a preview still fetching one of these files holds the client's one transfer of it, and the download
+            // would be refused as already in progress. it gives way; with previews off there is nothing to wait for
+            if (Previews is not null)
+            {
+                await Previews.YieldAsync(username, fileList.Select(f => f.Filename), cancellationToken);
+            }
 
             // get the user's ip and port. this will throw if they are offline.
             try
@@ -1577,9 +1587,11 @@ namespace slskd.Transfers.Downloads
                     // directory, excluding any pending downloads in a subdirectory.
                     var remoteDirectorySeparator = transfer.Filename.GuessDirectorySeparator();
                     var remoteDirectoryName = transfer.Filename.GetDirectoryName(directorySeparator: remoteDirectorySeparator);
+                    // a preview of a file in the same folder is not a download the folder is waiting for
                     var pendingDownloadsInDirectory = Client.Downloads
                         .Where(t => t.Username == transfer.Username)
-                        .Where(t => t.Filename.GetDirectoryName(directorySeparator: remoteDirectorySeparator) == remoteDirectoryName);
+                        .Where(t => t.Filename.GetDirectoryName(directorySeparator: remoteDirectorySeparator) == remoteDirectoryName)
+                        .Where(t => Previews is null || !Previews.Holds(t.Username, t.Filename));
 
                     if (!pendingDownloadsInDirectory.Any())
                     {
