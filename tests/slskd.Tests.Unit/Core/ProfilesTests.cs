@@ -265,6 +265,7 @@ public class ProfilesTests
                 ["slskd:metrics:enabled"] = "true",
                 ["slskd:integrations:vpn:enabled"] = "true",
                 ["slskd:integrations:notifications:events:connectionlost:enabled"] = "true",
+                ["slskd:remotefileretrieval"] = "true",
             })
             .AddProfileLocks(Profiles.Desktop, Section));
 
@@ -273,6 +274,7 @@ public class ProfilesTests
         Assert.False(options.Metrics.Enabled);
         Assert.False(options.Integrations.Vpn.Enabled);
         Assert.False(options.Integrations.Notifications.Events.ConnectionLost.Enabled);
+        Assert.False(options.RemoteFileRetrieval);
     }
 
     [Fact]

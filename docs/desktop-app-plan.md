@@ -129,8 +129,9 @@ preset's values are in place.
 ### Which feature goes where
 
 The rule: **lock only what cannot work** on a machine that is on some of the
-time and that nobody else can reach. A feature that works but needs setting up
-stays as it is, off unless configured, so the user can still turn it on.
+time and that nobody else can reach, and what the app does another way. A
+feature that works but needs setting up stays as it is, off unless configured,
+so the user can still turn it on.
 
 | Locked off under `desktop` | Why |
 |---|---|
@@ -139,6 +140,7 @@ stays as it is, off unless configured, so the user can still turn it on.
 | Metrics endpoint (`metrics.enabled`) | Prometheus pulls from an address it can always reach. |
 | VPN (`integrations.vpn.enabled`) | The Gluetun integration is a container beside a container. |
 | "Soulseek connection lost" alerts | A laptop closing its lid or changing network is not news. |
+| Downloading a finished file through the browser (`remote_file_retrieval`) | It copies the file from the Mac to the same Mac; *Show in Finder* goes to it where it is. Locked by the owner's decision (2026-12-03), so it cannot be turned on in Advanced either. Docker keeps it, off by default: there the browser is usually on another machine. |
 
 | Not locked: off unless configured | Note |
 |---|---|
@@ -146,7 +148,6 @@ stays as it is, off unless configured, so the user can still turn it on.
 
 | For the app's own UI (Phases 3 and 4) | |
 |---|---|
-| Downloading a finished file through the browser (`remote_file_retrieval`, off by default) | Replaced by *Show in Finder*. |
 | The installable web app: home-screen install, offline page, service worker, "new build" prompt, pull-to-refresh | Mostly inert in a web view (no standalone mode, no service worker). *To check:* the "new build" prompt's five-minute poll. |
 | The YAML editor (`remote_configuration`, off by default), users, API keys | Replaced by the desktop settings page and the automatic login. |
 

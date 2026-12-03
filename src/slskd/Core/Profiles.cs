@@ -147,7 +147,7 @@ public static class Profiles
 
     /// <summary>
     ///     What the desktop keeps off, above everything else: features that only work on a machine that is always on
-    ///     and that others can reach.
+    ///     and that others can reach, and one the app does another way.
     /// </summary>
     private static readonly IReadOnlyDictionary<string, string> DesktopLocks = new Dictionary<string, string>
     {
@@ -165,6 +165,10 @@ public static class Profiles
 
         // a laptop's lid closes and its network changes: on a desktop this would be noise, not news
         ["integrations:notifications:events:connectionlost:enabled"] = "false",
+
+        // downloading a file to the browser copies it from this Mac to the same Mac: the app shows it in Finder instead,
+        // where it already is
+        ["remotefileretrieval"] = "false",
     };
 
     /// <summary>
