@@ -326,12 +326,12 @@ The decision needs these encoders and muxers: `pcm_s16be`, `pcm_s24be`,
 for covers `mjpeg` and the `scale` filter (swscale); and `aresample`.
 
 - **Docker image**: Ubuntu 24.04's `ffmpeg` (6.1.1, the distribution's full
-  build, which Debian and Ubuntu build with LAME) should have all of them. Not
-  verified inside the image in this slice: check with
-  `ffmpeg -hide_banner -encoders | grep -E 'mp3|alac|flac'`.
-- **Mac app**: its bundled ffmpeg is built by `bin/build-ffmpeg-macos` on the
-  desktop branch (`feature/desktop-app`; the script is not on `main`), audio-only
-  and LGPL. It builds LAME 4.0 (from lame.sourceforge.io, LGPL, linked
+  build, which Debian and Ubuntu build with LAME) has all of them: checked in
+  the built image, with `ffmpeg -hide_banner -encoders` (`libmp3lame`, `aac`,
+  `alac`, `flac`, the `pcm_` ones) and `ffmpeg -hide_banner -muxers` (`aiff`,
+  `ipod`, `mp4`, `wav`, `flac`, `mp3`).
+- **Mac app**: its bundled ffmpeg is built by `bin/build-ffmpeg-macos`,
+  audio-only and LGPL. It builds LAME 4.0 (from lame.sourceforge.io, LGPL, linked
   statically) and enables the `pcm_s16be`, `pcm_s24be`, `pcm_s32be`, `pcm_s24le`,
   `flac`, `alac`, `mjpeg` and `libmp3lame` encoders, the `aiff`, `wav`, `flac`,
   `ipod` and `mp3` muxers, and swscale with the `scale` filter, besides what the
