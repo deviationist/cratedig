@@ -504,10 +504,32 @@ install.
 - **`bin/build-macos`** signs with `CRATEDIG_SIGN_IDENTITY`, from the login
   keychain or `CRATEDIG_SIGN_KEYCHAIN`, ad hoc otherwise.
 - Sparkle's tools (`generate_keys`, `sign_update`, `generate_appcast`) come from
-  its release tarball, pinned: `Sparkle-2.10.1.tar.xz`, sha256
-  `1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27`.
+  its release tarball, pinned in `bin/sparkle-tools-macos` (version and SHA-256,
+  checked against the version `macos/Package.resolved` pins for the app), which
+  fetches them into `dist/macos/.build` and prints their folder.
   `generate_appcast --ed-key-file -` reads the private key from standard input,
   so in CI it never touches the disk.
+- **`bin/make-release-keys-macos`**, run once by the owner, on their own Mac:
+  - the signing certificate "cratedig release signing" (self-signed, RSA 3072,
+    twenty years, made with macOS's own LibreSSL so the keychain imports its
+    `.p12`), and Sparkle's update key, kept in the login keychain under the
+    account `cratedig` so it cannot mix with another app's;
+  - the public halves into the repo, to be committed:
+    `macos/signing-certificate.pem` and `macos/sparkle-public-key.txt`;
+  - the private halves into a folder outside it (`~/cratedig-release-keys`
+    unless `--out`), readable only by the owner, with a README: what each file
+    is, the designated requirement it gives, the secrets, and how to restore
+    them on another Mac;
+  - then it asks whether to store them as GitHub secrets (`MACOS_SIGNING_P12`,
+    base64; `MACOS_SIGNING_P12_PASSWORD`; `SPARKLE_PRIVATE_KEY`), and whether to
+    trust the certificate on this Mac for signed builds here.
+  - It refuses when the repo already has the public halves (new keys would make
+    the next release a new app everywhere), and a failed run removes its
+    half-made folder, but never after the public halves are written.
+  - Tried in a copy of the repo, with a test account for the update key: macOS
+    imports the `.p12` as a code-signing identity, the exported update key
+    (a 32-byte seed) signs what the keychain's verifies, and a second run
+    refuses.
 
 ### Found while trying the signing
 
@@ -517,21 +539,37 @@ install.
 - **`codesign` will not use a self-signed certificate macOS does not trust.** One
   made with `openssl` (code signing usage) and imported into a keychain shows as
   `CSSMERR_TP_NOT_TRUSTED`, and `codesign` answers "no identity found", by name
-  and by fingerprint alike. Two ways through, to try next:
-  - trust the certificate for code signing: `security add-trusted-cert -r
-    trustRoot -p codeSign` (a password prompt on a Mac; `sudo` on a GitHub
-    runner, which has it without one);
-  - or sign without a keychain at all: `rcodesign` (apple-codesign, open source)
-    signs with the `.p12` directly, on a runner as anywhere.
+  and by fingerprint alike.
+- **Trusting it for code signing works** (`security add-trusted-cert -r trustRoot
+  -p codeSign`, one password prompt on a Mac), with one more condition: the
+  keychain must be in the user's keychain search list (`security list-keychains
+  -d user -s …`). With only `--keychain`, `codesign` answers "The specified item
+  could not be found in the keychain."
+- **Signed this way, the app's identity is the certificate:** `designated =>
+  identifier "io.github.deviationist.cratedig" and certificate leaf = H"…"` (the
+  certificate's SHA-1), the same for two builds. The app, the server, ffmpeg and
+  Sparkle's parts all carry it, and `bin/build-macos` needed no change. Because the
+  requirement names this one certificate, a new certificate (a renewal too) is a
+  new app to every Mac: the certificate is made to last (twenty years).
+- **On a Mac that neither has nor trusts the certificate** (a friend's), the app
+  still checks out: `codesign --verify --deep --strict` says "valid on disk" and
+  "satisfies its Designated Requirement". Trust is needed only where it is
+  signed. Gatekeeper rejects it (`spctl`: "rejected", origin the certificate's
+  name), as expected without notarization: Open Anyway, once.
+- **A keychain name without a path is created in `~/Library/Keychains`,** not in
+  the current folder: scripts pass full paths.
+- **Not `rcodesign`:** it is not in Homebrew and its last release is from
+  November 2024. Apple's own `codesign` with a trusted certificate needs nothing
+  added.
+- **Still to try on a GitHub runner:** trusting without a prompt (`sudo security
+  add-trusted-cert -d … -k /Library/Keychains/System.keychain`; if the runner
+  refuses for want of a user, `sudo security authorizationdb write
+  com.apple.trust-settings.admin allow` first).
 
 ### Still to build
 
-1. **`bin/make-release-keys-macos`**, run once by the owner, on their own Mac: the
-   signing certificate (`.p12` and its password) and the Sparkle key, the public
-   halves written into the repo (the certificate's fingerprint, and
-   `macos/sparkle-public-key.txt`), the private ones kept out of it, with the
-   `gh secret set` commands to store them as GitHub secrets. To be backed up: a
-   lost certificate makes the next release a new app to every Mac.
+1. **Run `bin/make-release-keys-macos`** (the owner), back up its folder, and
+   commit the two public halves.
 2. **The `.dmg`** (`hdiutil`): the app, a link to Applications, and a background
    that shows the two steps (drag to Applications; the first time, System
    Settings, Privacy & Security, Open Anyway).
