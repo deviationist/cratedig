@@ -18,7 +18,9 @@ format = "ULMO"
 
 files = [app]
 symlinks = {"Applications": "/Applications"}
-hide_extensions = [name]
+# no hide_extensions: it hides ".app" by writing Finder information onto the bundle itself, which is outside its
+# signature, and a strict check of the app then fails ("Finder information, or similar detritus not allowed"). Finder
+# hides an app's extension anyway
 
 icon = defines["icon"]  # noqa: F821
 background = defines["background"]  # noqa: F821
