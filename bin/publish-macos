@@ -53,7 +53,8 @@ while test $# -gt 0; do
 done
 
 if [ -z "${version:-}" ]; then
-  version=$(git -C "$root" describe --tags --abbrev=0)+$(git -C "$root" rev-parse --short HEAD)
+  # upstream's release it is built on: its tags are numbers, the Mac app's own are desktop-v...
+  version=$(git -C "$root" describe --tags --abbrev=0 --match '[0-9]*')+$(git -C "$root" rev-parse --short HEAD)
 fi
 
 cd "$root"

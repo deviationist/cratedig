@@ -30,6 +30,7 @@ while test $# -gt 0; do
       echo '--no-publish        use the server and ffmpeg already in dist/macos'
       echo '--no-prebuild       passed to bin/publish-macos: skip the web UI build and the tests'
       echo '--version           version for the app and the server. defaults to current git tag+SHA'
+      echo '--app-version       the app'"'"'s own version, three numbers, which Sparkle compares (bin/release-macos)'
       exit 0
       ;;
     --no-publish)
@@ -45,6 +46,11 @@ while test $# -gt 0; do
       version=$1
       shift
       ;;
+    --app-version)
+      shift
+      app_version=$1
+      shift
+      ;;
     *)
       echo "error: unknown option $1"
       exit 1
@@ -57,12 +63,24 @@ if [ "$(uname -s)" != Darwin ]; then
   exit 1
 fi
 
+# the server's version: upstream's release it is built on (its tags are numbers; the app's own are desktop-v...)
 if [ -z "${version:-}" ]; then
-  version=$(git -C "$root" describe --tags --abbrev=0)+$(git -C "$root" rev-parse --short HEAD)
+  version=$(git -C "$root" describe --tags --abbrev=0 --match '[0-9]*')+$(git -C "$root" rev-parse --short HEAD)
 fi
 
-# CFBundleShortVersionString takes three numbers at most
-short_version=$(echo "$version" | grep -oE '^[0-9]+(\.[0-9]+){0,2}' || echo 0.0.0)
+# the app's: a release's own (bin/release-macos), which is what Sparkle compares to decide what is newer; else the
+# server's, for a build of one's own. CFBundleShortVersionString takes three numbers at most
+if [ -n "${app_version:-}" ]; then
+  if ! echo "$app_version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+    echo "error: --app-version is three numbers, such as 1.2.0"
+    exit 1
+  fi
+  short_version=$app_version
+  bundle_version=$app_version
+else
+  short_version=$(echo "$version" | grep -oE '^[0-9]+(\.[0-9]+){0,2}' || echo 0.0.0)
+  bundle_version=$version
+fi
 
 cd "$root"
 
@@ -101,7 +119,7 @@ if [ -f macos/sparkle-public-key.txt ]; then
   sparkle_key=$(tr -d '[:space:]' < macos/sparkle-public-key.txt)
 fi
 
-sed -e "s/@SHORT_VERSION@/$short_version/" -e "s/@VERSION@/$version/" -e "s#@SPARKLE_PUBLIC_KEY@#$sparkle_key#" \
+sed -e "s/@SHORT_VERSION@/$short_version/" -e "s/@VERSION@/$bundle_version/" -e "s#@SPARKLE_PUBLIC_KEY@#$sparkle_key#" \
   macos/Info.plist > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist" > /dev/null
 
