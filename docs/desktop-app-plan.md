@@ -702,6 +702,13 @@ install.
 
 ## Later: not in a phase yet
 
+- **Search Again from the list of searches.** A Search Again icon on each row of
+  the Searches table, just left of its delete icon (`SearchActionIcon` in
+  `src/web/src/components/Search/List/SearchListRow.jsx`), so a search can be
+  run again in one click to see whether more files have turned up since. It
+  does what the search's own Search Again does (`searches.search_again`): `new`
+  adds a row beside the old one, so the two counts can be compared; `rerun`
+  updates the row in place. Both profiles: a web UI change.
 - **Hearing a track before keeping it: the download is the preview.** Soulseek
   has no preview, so any listen is a transfer from the other user, and the wait
   before it starts (their accepting, connecting, perhaps queueing: often 5 to 30
