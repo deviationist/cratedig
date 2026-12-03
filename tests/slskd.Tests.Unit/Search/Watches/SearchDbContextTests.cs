@@ -34,6 +34,7 @@ namespace slskd.Tests.Unit.Search.Watches;
 using System;
 using System.Linq;
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using slskd.Search;
 using slskd.Search.Watches;
@@ -59,8 +60,17 @@ public class SearchDbContextTests : IDisposable
 
     public void Dispose()
     {
+        // a pooled connection keeps the database open after the context has gone, and with it SQLite's -wal and
+        // -shm files beside it: those were left in the temp directory after every run
+        var connection = (SqliteConnection)context.Database.GetDbConnection();
         context.Dispose();
-        System.IO.File.Delete(Path);
+        SqliteConnection.ClearPool(connection);
+
+        foreach (var file in new[] { Path, $"{Path}-wal", $"{Path}-shm" })
+        {
+            System.IO.File.Delete(file);
+        }
+
         GC.SuppressFinalize(this);
     }
 

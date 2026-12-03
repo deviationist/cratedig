@@ -1,12 +1,19 @@
 import * as watchLibrary from '../../../lib/watches';
-import { Timestamp } from '../../Shared';
+import Timestamp from '../../Shared/Timestamp';
 import SearchStatusIcon from '../SearchStatusIcon';
 import SearchActionIcon from './SearchActionIcon';
 import React, { useState } from 'react';
 import { Link, useRouteMatch } from 'react-router-dom';
 import { Icon, Label, Popup, Table } from 'semantic-ui-react';
 
-const SearchListRow = ({ onRemove, onStop, search, watch = undefined }) => {
+const SearchListRow = ({
+  onRemove,
+  onSearchAgain = undefined,
+  onStop,
+  search,
+  searchAgainInPlace = false,
+  watch = undefined,
+}) => {
   const [working, setWorking] = useState(false);
   const match = useRouteMatch();
   const badge = watchLibrary.watchBadge({ watch });
@@ -72,6 +79,28 @@ const SearchListRow = ({ onRemove, onStop, search, watch = undefined }) => {
         />
       </Table.Cell>
       <Table.Cell className="search-list-action-cell">
+        {/* run it again from here, to see whether more has turned up since;
+            only once it has finished, where the delete icon is beside it */}
+        {onSearchAgain && !working && search.state.includes('Completed') && (
+          <Popup
+            content={
+              searchAgainInPlace
+                ? 'Search again, replacing these results'
+                : 'Search again: a new search beside this one, to compare'
+            }
+            position="left center"
+            trigger={
+              <Icon
+                aria-label="Search again"
+                className="search-list-again"
+                link
+                name="refresh"
+                onClick={() => invoke(() => onSearchAgain(search))}
+                role="button"
+              />
+            }
+          />
+        )}
         <SearchActionIcon
           loading={working}
           onRemove={() => invoke(() => onRemove(search))}
