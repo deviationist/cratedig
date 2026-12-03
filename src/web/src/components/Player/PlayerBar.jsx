@@ -33,8 +33,10 @@ import {
   ChevronDownIcon,
   CogIcon,
   ForwardIcon,
+  NextIcon,
   PauseIcon,
   PlayIcon,
+  PreviousIcon,
   ReplayIcon,
   SpinnerIcon,
   VolumeIcon,
@@ -49,6 +51,7 @@ import {
   PlayerSettings,
 } from './Parts';
 import { usePlayer } from './PlayerContext';
+import { useListChanges } from './PlayList';
 import { useSetting } from './settings';
 import React, {
   useCallback,
@@ -127,6 +130,9 @@ const useMediaSession = (player) => {
   const latest = useRef(player);
   latest.current = player;
   const { art, current, playing } = player;
+  const around = player.around?.() ?? {};
+  const hasNext = Boolean(around.next);
+  const hasPrevious = Boolean(around.previous);
   const session =
     typeof navigator !== 'undefined' ? navigator.mediaSession : undefined;
 
@@ -207,6 +213,33 @@ const useMediaSession = (player) => {
     };
   }, [active, session]);
 
+  // previous and next only where there is a track that way: a handler makes
+  // the button show, and one that would do nothing reads as broken
+  useEffect(() => {
+    if (!session || !active) {
+      return undefined;
+    }
+
+    const handle = (action, handler) => {
+      try {
+        session.setActionHandler(action, handler);
+      } catch {
+        // an action this browser does not know
+      }
+    };
+
+    handle('nexttrack', hasNext ? () => latest.current.next() : null);
+    handle(
+      'previoustrack',
+      hasPrevious ? () => latest.current.previous() : null,
+    );
+
+    return () => {
+      handle('nexttrack', null);
+      handle('previoustrack', null);
+    };
+  }, [active, hasNext, hasPrevious, session]);
+
   useEffect(() => {
     if (session) {
       session.playbackState = !current
@@ -232,8 +265,21 @@ const PlayerBar = () => {
 // the same state behind three sets of props
 // eslint-disable-next-line complexity
 const Bar = ({ player }) => {
-  const { at, current, ended, failed, loading, playing, seek, stop, toggle } =
-    player;
+  const {
+    at,
+    current,
+    ended,
+    failed,
+    loading,
+    next,
+    playing,
+    previous,
+    seek,
+    stop,
+    toggle,
+  } = player;
+  useListChanges();
+  const around = player.around();
   const artworkOn = useSetting('slskd-player-artwork');
   const meterOn = useSetting('slskd-player-meter');
   const cursorOn = useSetting('slskd-player-cursor');
@@ -664,6 +710,27 @@ const Bar = ({ player }) => {
     </button>
   );
 
+  // the previous and the next track in the list the track was played from
+  const step = (which) => {
+    const track = around[which];
+    const name = which === 'next' ? 'Next' : 'Previous';
+
+    return (
+      <button
+        aria-label={`${name} track`}
+        className={`player-icon-button player-step player-${which}`}
+        disabled={!track}
+        onClick={which === 'next' ? next : previous}
+        title={
+          track ? `${name}: ${track.title}` : `No ${name.toLowerCase()} track`
+        }
+        type="button"
+      >
+        {which === 'next' ? <NextIcon /> : <PreviousIcon />}
+      </button>
+    );
+  };
+
   const leading = (shape) => (
     <>
       {artworkOn && shape !== 'full' && (
@@ -674,7 +741,9 @@ const Bar = ({ player }) => {
           src={art}
         />
       )}
+      {shape === 'wide' && step('previous')}
       {shape !== 'full' && transport(42, 16)}
+      {shape === 'wide' && step('next')}
       <div className={`player-meta player-meta-${shape}`}>
         <div
           className="player-title"
@@ -1078,7 +1147,9 @@ const Bar = ({ player }) => {
         )}
         {leading('full')}
         {waveform}
+        {step('previous')}
         {theClock}
+        {step('next')}
         {meterCanvas || <span className="player-meter-space" />}
         <button
           aria-label={`Back ${SEEK_STEP} seconds`}
