@@ -484,7 +484,7 @@ public class WatchService
                 id: watch.SearchId,
                 query: SearchQuery.FromText(search.SearchText),
                 scope: SearchScope.Network,
-                options: new SearchOptions(),
+                options: OptionsMonitor.CurrentValue.Searches.ToSearchDefaults(),
                 replaceExisting: true);
 
             var completed = await AwaitCompletionAsync(watch.SearchId);

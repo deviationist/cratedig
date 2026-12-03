@@ -1562,6 +1562,28 @@ searches:
   search_again: rerun
 ```
 
+# Search Limits
+
+How much one search keeps. A search ends 15 seconds after the last answer arrives, so it runs for as long as answers keep coming.
+
+`response_limit` is the most users whose answers one search keeps; when it is reached, the search stops listening. **None by default.** A cap keeps whoever answers first, not whoever has the best match, and a client whose listening port is open is answered by hundreds of users within a second: with the client library's own cap of 250, such a search ended in under a second, before the larger collections had answered, and found fewer files than the same search from a client whose port was closed. Set it only to bound searches on a small machine.
+
+`file_limit` is the most files one search keeps, 25,000 by default (the client library's own). It is a safety net against a very broad search filling the memory, not a size to aim for.
+
+Both apply to searches from the web UI and the API (a request can still set its own `responseLimit` and `fileLimit`) and to search watches.
+
+| Command-Line              | Environment Variable          | Description                                                          |
+| ------------------------- | ----------------------------- | -------------------------------------------------------------------- |
+| `--search-response-limit` | `SLSKD_SEARCH_RESPONSE_LIMIT` | The most users whose answers one search keeps; none when not set     |
+| `--search-file-limit`     | `SLSKD_SEARCH_FILE_LIMIT`     | The most files one search keeps (default 25,000)                     |
+
+#### **YAML**
+```yaml
+searches:
+  response_limit: 1000
+  file_limit: 25000
+```
+
 # Search Watches
 
 A **watch** turns a one-off search into a standing one: slskd re-runs it on a schedule and notifies you when a file
