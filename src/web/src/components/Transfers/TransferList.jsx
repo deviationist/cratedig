@@ -4,6 +4,7 @@ import * as transfers from '../../lib/transfers';
 import { formatBytes, formatBytesAsUnit, getFileName } from '../../lib/util';
 import { OneTaggerRowButton } from '../OneTagger/OneTagger';
 import { RowBadge, RowPlay } from '../Player/Parts';
+import MissingFileMark from './MissingFileMark';
 import TransferDetails from './TransferDetails';
 import React, { Component, useEffect } from 'react';
 import { toast } from 'react-toastify';
@@ -403,6 +404,7 @@ class TransferList extends Component {
                         <RowPlay file={f} />
                         {getFileName(f.filename)}
                         <RowBadge file={f} />
+                        <MissingFileMark file={f} />
                       </Table.Cell>
                       <Table.Cell className="transferlist-progress">
                         {f.state === 'InProgress' ? (

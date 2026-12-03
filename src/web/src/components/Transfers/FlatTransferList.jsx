@@ -36,6 +36,7 @@ import {
   SortRank,
   Timestamp,
 } from '../Shared';
+import MissingFileMark from './MissingFileMark';
 import TransferDetails from './TransferDetails';
 import {
   ConfirmRemovalModal,
@@ -667,6 +668,7 @@ const FlatTransferList = ({
               <RowPlay file={row} />
               <span className="flatlist-name">{getFileName(row.filename)}</span>
               <RowBadge file={row} />
+              <MissingFileMark file={row} />
             </div>
           </Table.Cell>
         );

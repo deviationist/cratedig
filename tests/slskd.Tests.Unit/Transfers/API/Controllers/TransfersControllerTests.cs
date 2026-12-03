@@ -294,6 +294,30 @@ namespace slskd.Tests.Unit.Transfers.API.Controllers
         }
 
         [Fact]
+        public async Task A_File_Whose_Whole_Folder_Has_Been_Moved_Away_Is_Already_Gone_Not_A_Failure()
+        {
+            // File.Delete does not throw over a missing file but does over a missing folder, which is what moving
+            // an album folder out of the downloads directory leaves behind. what was asked for is that the file not
+            // be there, and it is not
+            var id = Guid.NewGuid();
+            var filename = Path.Combine(Temp, "Moved Album", "01 track.flac");
+
+            GivenDownload(id, filename);
+            GivenTheRecordIsRemoved();
+            GivenDeletionResult(
+                filename,
+                new DirectoryNotFoundException($"Could not find a part of the path '{filename}'."),
+                onDisk: false);
+
+            var result = await Controller.CancelDownloadAsync("user", id.ToString(), remove: true);
+
+            var outcome = Assert.IsType<RemovalResult>(Assert.IsType<OkObjectResult>(result).Value);
+            Assert.True(outcome.Removed);
+            Assert.True(outcome.Deleted);
+            Assert.Null(outcome.Error);
+        }
+
+        [Fact]
         public async Task The_Removal_Is_Reported_By_Remove_Itself_Not_Inferred()
         {
             // Remove() applies its own filter and answers whether it removed anything. a caller told
