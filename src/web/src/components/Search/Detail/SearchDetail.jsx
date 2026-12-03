@@ -762,6 +762,7 @@ const SearchDetail = ({
             rows={flatRows}
             searchId={search.id}
             total={search.fileCount + search.lockedFileCount}
+            usersTotal={search.responseCount}
           />
         )}
         {loaded &&

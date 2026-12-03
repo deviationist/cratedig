@@ -398,20 +398,43 @@ export const selectionState = ({ rows = [], selected = new Set() }) => {
   };
 };
 
+const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+// "120 of 3556 files" where filtering took some away, "120 files" where not
+const counted = (count, all, word) =>
+  all > count ? `${count} of ${plural(all, word)}` : plural(count, word);
+
 /**
  * The line above the list: how many files there are, and how many are picked.
  *
  * "605 files, all selected" rather than "605 files, 605 selected". The second
  * makes the reader compare two numbers to learn something the first just says,
  * and they are the same number often enough for that to be a chore.
+ *
+ * With a filter on, what is listed is only what the filter left: "120 of 3556
+ * files", so it is plain how much it took away. Each total is given only where
+ * it is larger, so with nothing filtered the line is as it was. Where the rows
+ * come from several users (a search's results), how many of them too.
  * @param {object} params
  * @param {number} params.total - How many files are listed.
+ * @param {number} [params.of] - How many there are before filtering.
+ * @param {number} [params.users] - How many users the listed files come from.
+ * @param {number} [params.usersOf] - How many users there are before filtering.
  * @param {object} params.selection - The result of `selectionState`.
  * @param {string} params.noun - What the rows are, singular.
  * @returns {string} The line.
  */
-export const describeSelection = ({ total = 0, selection, noun = 'file' }) => {
-  const files = `${total} ${noun}${total === 1 ? '' : 's'}`;
+export const describeSelection = ({
+  total = 0,
+  of = undefined,
+  users = undefined,
+  usersOf = undefined,
+  selection,
+  noun = 'file',
+}) => {
+  const files =
+    counted(total, of, noun) +
+    (users === undefined ? '' : ` from ${counted(users, usersOf, 'user')}`);
 
   if (!selection?.count) {
     return files;
