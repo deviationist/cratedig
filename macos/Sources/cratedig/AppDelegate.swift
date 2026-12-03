@@ -213,8 +213,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if status.refusal == "kicked" {
             statusLine.title = "Signed out: \(name) signed in elsewhere"
             window.setBanner(
-                Banner(symbol: "person.2.slash", message: "Soulseek signed you out because \(name) signed in somewhere else, perhaps in Nicotine+ or SoulseekQt. Quit it, then sign in again here.", action: "Sign In Again"),
-                action: { [weak self] in Task { await self?.server.reconnect() } })
+                Banner(
+                    symbol: "person.2.slash",
+                    message: "Soulseek signed you out because \(name) signed in somewhere else, perhaps in Nicotine+ or SoulseekQt. Quit it and sign in again here, or use another account.",
+                    action: "Sign In Again", other: "Use Another Account\u{2026}"),
+                action: { [weak self] in Task { await self?.server.reconnect() } },
+                // signing in again here signs the other client out, and it may sign back in: the two take turns. Another
+                // name ends that
+                other: { [weak self] in self?.useAnotherAccount() })
             trouble = true
         } else if status.refusal == "login" {
             statusLine.title = "Signed out: Soulseek refused \(name)"
@@ -340,6 +346,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         settingsModel = model
         settingsWindow.show(model: model)
+    }
+
+    /// Settings, with the account's choice open (I have an account, or create one): from the banner shown when the
+    /// account signed in somewhere else.
+    private func useAnotherAccount() {
+        showSettings(nil)
+        settingsModel?.changingAccount = true
     }
 
     // MARK: - What the page asks for

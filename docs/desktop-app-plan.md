@@ -727,22 +727,13 @@ install.
     sees nothing unusual.
   Worth keeping from the prototype: the check for an MP4's index before playing,
   and a real download taking precedence over a listen of the same file.
-- **Signed out from elsewhere: another account, not only this one again.** When
-  another client signs in with the account (`refusal: kicked`), the banner
-  offers only "Sign In Again", which signs this account back in, and so out of
-  the other client: the two then take turns. Beside it, "Use Another Account…":
-  Settings' account choice (I have an account / Create an account), to move to
-  another name instead. The banner holds one action today (`Banner` in
-  `MainWindow.swift`, set by the status watch in `AppDelegate.swift`), so it
-  needs room for a second.
-- **A search's results: the total beside what the filter leaves.** With a filter
-  on, a single search shows only what is left, so it is hard to tell how much
-  the filter took away. The Table View's summary says "120 files" (the filtered
-  rows: `describeSelection` in `src/web/src/components/Search/FlatFileList.jsx`),
-  and the card view says only at the very bottom how many results (users, not
-  files) the filters hide (`ShowMore` in `Search/Detail/SearchDetail.jsx`). Show
-  both wherever the count is, as "120 of 3,556 files", and the same for users,
-  with the plain count when no filter is on. Both profiles: a web UI change.
+- ~~**Signed out from elsewhere: another account, not only this one again.**~~
+  Done: the banner has "Use Another Account…" left of "Sign In Again", opening
+  Settings with the account choice showing (`Banner.other` in `MainWindow.swift`).
+- ~~**A search's results: the total beside what the filter leaves.**~~ Done, in
+  `main` (pull request 206): the Table View's line reads "120 of 3556 files from
+  40 of 183 users" with a filter on. The card view keeps its count of users the
+  filters hide, at the bottom.
 - **Audio conversion, built in.** Convert a finished download on demand (for
   example FLAC to AIFF or MP3 for DJ software), and optionally convert
   automatically when a download finishes. For both profiles, as options that

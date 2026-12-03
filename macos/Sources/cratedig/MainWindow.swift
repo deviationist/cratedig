@@ -37,16 +37,19 @@ struct Banner: Equatable {
     var symbol: String
     var message: String
     var action: String
+    /// A second way on, left of the first, where there is one.
+    var other: String?
 
-    /// Compared by what it says; the handler is the same for the same banner.
+    /// Compared by what it says; the handlers are the same for the same banner.
     static func == (lhs: Banner, rhs: Banner) -> Bool {
-        lhs.symbol == rhs.symbol && lhs.message == rhs.message && lhs.action == rhs.action
+        lhs.symbol == rhs.symbol && lhs.message == rhs.message && lhs.action == rhs.action && lhs.other == rhs.other
     }
 }
 
 private struct BannerView: View {
     let banner: Banner
     let act: () -> Void
+    let actOther: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
@@ -55,6 +58,9 @@ private struct BannerView: View {
             Text(banner.message)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 12)
+            if let other = banner.other {
+                Button(other, action: actOther)
+            }
             Button(banner.action, action: act)
         }
         .padding(.horizontal, 16)
@@ -111,6 +117,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     private let page = NSView()
     private var banner: Banner?
     private var bannerAction: (() -> Void)?
+    private var bannerOtherAction: (() -> Void)?
     private var bannerHost: NSView?
     private var webViewTop: NSLayoutConstraint?
     private var base: URL?
@@ -274,11 +281,12 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     }
 
     /// Shows `banner` above the page, or takes it away when nil. Kept across page loads until changed.
-    func setBanner(_ banner: Banner?, action: (() -> Void)? = nil) {
+    func setBanner(_ banner: Banner?, action: (() -> Void)? = nil, other: (() -> Void)? = nil) {
         guard banner != self.banner || (banner != nil && bannerHost == nil) else { return }
 
         self.banner = banner
         bannerAction = action
+        bannerOtherAction = other
         layOutBanner()
 
         // for testing: the window as the banner changes it
@@ -295,7 +303,10 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         bannerHost = nil
 
         if let banner {
-            let host = NSHostingView(rootView: BannerView(banner: banner) { [weak self] in self?.bannerAction?() })
+            let host = NSHostingView(rootView: BannerView(
+                banner: banner,
+                act: { [weak self] in self?.bannerAction?() },
+                actOther: { [weak self] in self?.bannerOtherAction?() }))
             host.translatesAutoresizingMaskIntoConstraints = false
             page.addSubview(host)
             NSLayoutConstraint.activate([
