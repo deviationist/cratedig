@@ -35,7 +35,6 @@ const ShowInFinderButton = ({ file }) => {
             color="grey"
             link
             name="folder open outline"
-            size="small"
           />
         </span>
       }
