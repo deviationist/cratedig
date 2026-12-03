@@ -6,7 +6,7 @@
 //   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
 //   │ Copyright (c) JP Dillingham.
 //   │ Copyright (c) 2026 Robert S.
-//   │ Modified: where a download's file now is, its play length and its analysis
+//   │ Modified: where a download's file now is, its play length, its analysis and its conversion
 //   │
 //   │ This program is free software: you can redistribute it and/or modify
 //   │ it under the terms of the GNU Affero General Public License as published
@@ -229,6 +229,17 @@ public class Transfer
     /// </remarks>
     [NotMapped]
     public slskd.Player.AnalysisVerdict Analysis { get; set; }
+
+    /// <summary>
+    ///     Gets or sets where the conversion of the file this download produced stands, or null where none has been
+    ///     asked for since the application started.
+    /// </summary>
+    /// <remarks>
+    ///     Not persisted: it is the <see cref="slskd.Transfers.Conversion.ConversionService"/>'s, held in memory, and
+    ///     this is it read back. Filled in when a list is served, so a row shows its conversion without asking.
+    /// </remarks>
+    [NotMapped]
+    public slskd.Transfers.Conversion.ConversionStatus Conversion { get; set; }
 
     /// <summary>
     ///     Gets or sets the text of the search this download was started from, as it was at the time.

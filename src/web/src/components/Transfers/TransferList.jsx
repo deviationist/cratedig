@@ -2,6 +2,7 @@ import { byFileName } from '../../lib/player/queue';
 import * as shareLinks from '../../lib/shareLinks';
 import * as transfers from '../../lib/transfers';
 import { formatBytes, formatBytesAsUnit, getFileName } from '../../lib/util';
+import { ConvertRowButton } from '../Conversion/Conversion';
 import { OneTaggerRowButton } from '../OneTagger/OneTagger';
 import { RowBadge, RowPlay } from '../Player/Parts';
 import MissingFileMark from './MissingFileMark';
@@ -319,6 +320,7 @@ class TransferList extends Component {
       deleteFileOnRemoval,
       directoryName,
       files,
+      onConvertRequested,
       onSelectionChange,
       onShareRequested,
       oneTaggerEnabled,
@@ -375,6 +377,9 @@ class TransferList extends Component {
                     )}
                     {oneTaggerEnabled && (
                       <Table.HeaderCell className="transferlist-onetagger" />
+                    )}
+                    {onConvertRequested && (
+                      <Table.HeaderCell className="transferlist-convert" />
                     )}
                     {retrievalEnabled && (
                       <Table.HeaderCell className="transferlist-retrieve" />
@@ -478,6 +483,14 @@ class TransferList extends Component {
                       {oneTaggerEnabled && (
                         <Table.Cell className="transferlist-onetagger">
                           <OneTaggerRowButton file={f} />
+                        </Table.Cell>
+                      )}
+                      {onConvertRequested && (
+                        <Table.Cell className="transferlist-convert">
+                          <ConvertRowButton
+                            file={f}
+                            onConvertRequested={onConvertRequested}
+                          />
                         </Table.Cell>
                       )}
                       {retrievalEnabled && (

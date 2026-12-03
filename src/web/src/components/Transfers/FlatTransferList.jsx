@@ -1,4 +1,5 @@
 import { urlBase } from '../../config';
+import * as conversion from '../../lib/conversion';
 import * as shareLinks from '../../lib/shareLinks';
 import {
   describeEmpty,
@@ -25,6 +26,7 @@ import {
   scrollParentOf,
 } from '../../lib/util';
 import CompareButton from '../Compare/CompareButton';
+import { ConvertButton, ConvertRowButton } from '../Conversion/Conversion';
 import { OneTaggerRowButton } from '../OneTagger/OneTagger';
 import { RowBadge, RowPlay } from '../Player/Parts';
 import { PlayList } from '../Player/PlayList';
@@ -217,6 +219,7 @@ const timingCell = ({ key, now, row }) => {
  * @param {object} params
  * @param {Function} params.onCancelAll - Cancels the selection.
  * @param {Function} [params.onCompareRequested] - Opens the compare dialog; absent where Compare is off.
+ * @param {Function} [params.onConvertRequested] - Opens the convert dialog; absent where conversion is off.
  * @param {Function} params.onRemoveAll - Removes the selection.
  * @param {Function} params.onRetryAll - Retries the selection.
  * @param {Function} [params.onShareRequested] - Opens the share dialog; absent where links cannot be made.
@@ -227,6 +230,7 @@ const timingCell = ({ key, now, row }) => {
 const SelectionActions = ({
   onCancelAll,
   onCompareRequested,
+  onConvertRequested,
   onRemoveAll,
   onRetryAll,
   onShareRequested,
@@ -358,6 +362,13 @@ const SelectionActions = ({
               ticked={rows}
             />
           ),
+          onConvertRequested && rows.some(conversion.isConvertible) && (
+            <ConvertButton
+              key="convert"
+              onConvertRequested={onConvertRequested}
+              rows={rows}
+            />
+          ),
         ])}
       </Button.Group>
     </div>
@@ -384,6 +395,7 @@ const SelectionActions = ({
  * @param {Function} params.onRemoveAll - Removes a selection.
  * @param {Function} params.onRetryAll - Retries a selection.
  * @param {Function} [params.onCompareRequested] - Opens the compare dialog for some rows; absent where Compare is off.
+ * @param {Function} [params.onConvertRequested] - Opens the convert dialog for some rows; absent where conversion is off.
  * @param {Function} params.onPlaceInQueueRequested - Asks a peer where we are in its queue.
  * @param {Function} params.onRemoveRequested - Removes one transfer.
  * @param {Function} params.onRetryRequested - Retries one transfer.
@@ -400,6 +412,7 @@ const FlatTransferList = ({
   filterQuery,
   onCancelAll,
   onCompareRequested,
+  onConvertRequested,
   onPlaceInQueueRequested,
   onRemoveAll,
   onRemoveRequested,
@@ -845,6 +858,7 @@ const FlatTransferList = ({
             <SelectionActions
               onCancelAll={onCancelAll}
               onCompareRequested={onCompareRequested}
+              onConvertRequested={onConvertRequested}
               onRemoveAll={onRemoveAll}
               onRetryAll={onRetryAll}
               onShareRequested={onShareRequested}
@@ -1008,6 +1022,12 @@ const FlatTransferList = ({
                           />
                         )}
                         {oneTaggerEnabled && <OneTaggerRowButton file={row} />}
+                        {onConvertRequested && (
+                          <ConvertRowButton
+                            file={row}
+                            onConvertRequested={onConvertRequested}
+                          />
+                        )}
                         {onShareRequested && shareLinks.isShareable(row) && (
                           <Popup
                             content="Share: a link anyone can download this from, for a while"

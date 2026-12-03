@@ -702,6 +702,35 @@ transfers:
         downloads: /app/downloads
 ```
 
+## Audio Conversion
+
+A finished download can be converted with ffmpeg, from its row or a selection, or as it finishes: to a chosen format, or for a
+device (`target: pioneer-xdj-rx2`, say), in which case only what that device cannot play is converted. A copy never claims more
+than its source: no higher rate, depth or bitrate, and never a lossy file into a lossless format. It is **off by default**. The
+Convert dialog chooses a format or a device for each conversion, remembered per file extension in the browser; `target` is what the
+automatic rule converts for, and where the dialog starts. Every option, the device profiles and their sources, and the rule are in
+[audio-conversion.md](audio-conversion.md).
+
+| Command-Line                  | Environment Variable              | Description                                      |
+| ----------------------------- | --------------------------------- | ------------------------------------------------ |
+| `--conversion`                | `SLSKD_CONVERSION`                | Allow finished downloads to be converted         |
+| `--conversion-on-completion`  | `SLSKD_CONVERSION_ON_COMPLETION`  | Convert each download as it finishes             |
+| `--conversion-target`         | `SLSKD_CONVERSION_TARGET`         | `custom`, or the device profile to convert for   |
+
+#### **YAML**
+```yaml
+transfers:
+  conversion:
+    enabled: false
+    on_completion: false
+    target: custom          # or a device profile, e.g. pioneer-xdj-rx2
+    custom:
+      format: aiff          # aiff, wav, flac, alac, mp3 or aac
+      from: [flac]
+    destination: beside     # or folder, with directory
+    original: keep          # keep, replace or remove
+```
+
 ## Global Upload Limits
 
 Global upload limits define the number of queued, daily, and weekly uploads on a _per user_ basis.  These limits behave as defaults and are applied if limits for a user's group have not been set.
