@@ -30,9 +30,19 @@ image. `FORKING.md` is upstream's guide to these terms.
 Done on 2026-11-04 in `docs/modified-version-notice`, `fix/unique-network-version`,
 `fix/oci-labels-for-fork`, `fix/modified-version-notices`,
 `fix/file-header-attribution` and `feature/rename-cratedig`; the repository was
-renamed from `deviationist/slskd` at the same time. Still open: the API's Swagger
-page is titled slskd and names upstream as its contact, and the update check
-compares this fork's version against slskd's releases and links to them.
+renamed from `deviationist/slskd` at the same time. Since then (pull request
+208): the API's Swagger page is titled cratedig and names this repository as its
+contact, the default Soulseek profile description is cratedig's, and the pages
+shown when cratedig cannot be reached and when a share link is opened show
+cratedig's icon rather than slskd's logo.
+
+The update check is upstream's, unchanged: at startup it compares this fork's
+version against slskd's releases and links to them. It is not shown in practice:
+a build with the local-build version suffix (`.65534`, as this fork's images are
+built) counts as a canary build and skips it, and the Mac app switches it off
+(`flags.no_version_check`), since it takes its own updates from this
+repository's releases. Anyone running another build of this fork would see
+slskd's releases there; `--no-version-check` turns it off.
 
 ## Branches
 
