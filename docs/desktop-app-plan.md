@@ -700,6 +700,22 @@ install.
 
 ## Later: not in a phase yet
 
+- **Signed out from elsewhere: another account, not only this one again.** When
+  another client signs in with the account (`refusal: kicked`), the banner
+  offers only "Sign In Again", which signs this account back in, and so out of
+  the other client: the two then take turns. Beside it, "Use Another Account…":
+  Settings' account choice (I have an account / Create an account), to move to
+  another name instead. The banner holds one action today (`Banner` in
+  `MainWindow.swift`, set by the status watch in `AppDelegate.swift`), so it
+  needs room for a second.
+- **A search's results: the total beside what the filter leaves.** With a filter
+  on, a single search shows only what is left, so it is hard to tell how much
+  the filter took away. The Table View's summary says "120 files" (the filtered
+  rows: `describeSelection` in `src/web/src/components/Search/FlatFileList.jsx`),
+  and the card view says only at the very bottom how many results (users, not
+  files) the filters hide (`ShowMore` in `Search/Detail/SearchDetail.jsx`). Show
+  both wherever the count is, as "120 of 3,556 files", and the same for users,
+  with the plain count when no filter is on. Both profiles: a web UI change.
 - **Audio conversion, built in.** Convert a finished download on demand (for
   example FLAC to AIFF or MP3 for DJ software), and optionally convert
   automatically when a download finishes. For both profiles, as options that
