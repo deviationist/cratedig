@@ -1,3 +1,4 @@
+import * as desktopApp from '../../lib/desktopApp';
 import { byFileName } from '../../lib/player/queue';
 import * as shareLinks from '../../lib/shareLinks';
 import * as transfers from '../../lib/transfers';
@@ -6,6 +7,7 @@ import { ConvertRowButton } from '../Conversion/Conversion';
 import { OneTaggerRowButton } from '../OneTagger/OneTagger';
 import { RowBadge, RowPlay } from '../Player/Parts';
 import MissingFileMark from './MissingFileMark';
+import { ShowInFinderCell } from './ShowInFinderButton';
 import TransferDetails from './TransferDetails';
 import React, { Component, useEffect } from 'react';
 import { toast } from 'react-toastify';
@@ -327,6 +329,7 @@ class TransferList extends Component {
     } = this.props;
     const { confirming, isFolded, removing, retrieving, unavailable } =
       this.state;
+    const showInFinderEnabled = desktopApp.canShowInFinder();
 
     return (
       <div>
@@ -371,6 +374,9 @@ class TransferList extends Component {
                     <Table.HeaderCell className="transferlist-size">
                       Size
                     </Table.HeaderCell>
+                    {showInFinderEnabled && (
+                      <Table.HeaderCell className="transferlist-finder" />
+                    )}
                     {onShareRequested && (
                       <Table.HeaderCell className="transferlist-share" />
                     )}
@@ -457,6 +463,7 @@ class TransferList extends Component {
                           </span>
                         </div>
                       </Table.Cell>
+                      <ShowInFinderCell file={f} />
                       {onShareRequested && (
                         <Table.Cell className="transferlist-share">
                           {shareLinks.isShareable(f) && (

@@ -893,6 +893,11 @@ namespace slskd.Transfers.Downloads
 
             destination = FileSafety.SanitizePath(destination, replacement: '_');
 
+            if (OptionsMonitor.CurrentValue.Transfers.Download.Destination.FinderNames)
+            {
+                destination = FinderNames.RelativePath(destination);
+            }
+
             Log.Debug("Derived destination for download of {Filename} from {User}: {Destination} (id: {Id}, configuration: {Pattern}, args: {Args})", FileSafety.GetFileNameSafely(transfer.Filename), transfer.Username, destination, transfer.Id, pattern, new { source_username, source_path, source_directory, batch_id, batch_external_id, search_id, search_text });
 
             // the only way to get here is through a regression in the logic above; if we are seeing this, ensure we are
@@ -1393,6 +1398,14 @@ namespace slskd.Transfers.Downloads
                 var incompleteDirectory = OptionsMonitor.CurrentValue.Directories.Incomplete;
                 var sanitizedUsername = FileSafety.SanitizePathSegment(transfer.Username);
                 var sanitizedFilename = FileSafety.GetFileNameSafely(transfer.Filename, sanitize: true);
+
+                // the file keeps this name when it moves to the downloads directory, so this is where it is named for
+                // Finder, when that is asked for
+                if (OptionsMonitor.CurrentValue.Transfers.Download.Destination.FinderNames)
+                {
+                    sanitizedFilename = FinderNames.Name(sanitizedFilename);
+                }
+
                 var sanitizedRemotePath = FileSafety.GetDirectoryNameSafely(transfer.Filename, sanitize: true) ?? string.Empty;
 
                 var incompleteFilename = FileSafety.CombineSafely(incompleteDirectory, sanitizedUsername, sanitizedRemotePath, sanitizedFilename);
@@ -1541,7 +1554,8 @@ namespace slskd.Transfers.Downloads
                     destinationDirectory: destinationDirectory,
                     unixFileMode: unixFileMode,
                     overwrite: existsStrategy == DestinationExistsStrategy.Overwrite,
-                    deleteSourceDirectoryIfEmptyAfterMove: true);
+                    deleteSourceDirectoryIfEmptyAfterMove: true,
+                    number: existsStrategy == DestinationExistsStrategy.Number);
 
                 Log.Information("Moved file {Filename} from {Username} from {Incomplete} to {Destination}", FileSafety.GetFileNameSafely(transfer.Filename), transfer.Username, incompleteFilename, finalFilename);
 

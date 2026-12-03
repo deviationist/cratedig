@@ -39,6 +39,7 @@ import {
   Timestamp,
 } from '../Shared';
 import MissingFileMark from './MissingFileMark';
+import ShowInFinderButton from './ShowInFinderButton';
 import TransferDetails from './TransferDetails';
 import {
   ConfirmRemovalModal,
@@ -1021,6 +1022,7 @@ const FlatTransferList = ({
                           />
                         )}
                         {oneTaggerEnabled && <OneTaggerRowButton file={row} />}
+                        <ShowInFinderButton file={row} />
                         {onConvertRequested && (
                           <ConvertRowButton
                             file={row}

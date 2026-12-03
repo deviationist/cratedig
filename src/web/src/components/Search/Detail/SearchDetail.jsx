@@ -1,4 +1,5 @@
 import { errorMessage } from '../../../lib/errors';
+import { tableView } from '../../../lib/layout';
 import { usePullRefresh } from '../../../lib/pullToRefresh';
 import {
   addResponseChunk,
@@ -102,11 +103,14 @@ const ShowMore = ({ filteredCount, onShowMore, remainingCount }) => {
  */
 const FLAT_STORAGE_KEY = 'slskd-search-flat-results';
 
+// null where the toggle has never been used here: the server's default then
+// decides (web.default_table_view)
 const readStoredFlat = () => {
   try {
-    return window.localStorage.getItem(FLAT_STORAGE_KEY) === 'true';
+    const stored = window.localStorage.getItem(FLAT_STORAGE_KEY);
+    return stored === null ? null : stored === 'true';
   } catch {
-    return false;
+    return null;
   }
 };
 
@@ -376,7 +380,8 @@ const SearchDetail = ({
   const [hideLocked, setHideLocked] = useState(true);
   const [hideNoFreeSlots, setHideNoFreeSlots] = useState(false);
   const [foldResults, setFoldResults] = useState(false);
-  const [flatResults, setFlatResults] = useState(readStoredFlat);
+  const [storedFlat, setStoredFlat] = useState(readStoredFlat);
+  const flatResults = tableView(storedFlat, options);
   const downloads = useDownloads(flatResults);
   const [resultFilters, setResultFilters] = useResultFilters(
     options?.searches?.defaultFilter,
@@ -761,7 +766,7 @@ const SearchDetail = ({
             hideNoFreeSlots={hideNoFreeSlots}
             resultFilters={resultFilters}
             resultSort={resultSort}
-            setFlatResults={setFlatResults}
+            setFlatResults={setStoredFlat}
             setFoldResults={setFoldResults}
             setHideLocked={setHideLocked}
             setHideNoFreeSlots={setHideNoFreeSlots}

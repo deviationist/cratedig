@@ -262,13 +262,13 @@ namespace slskd.Tests.Unit.Player
         }
 
         [Fact]
-        public void Only_formats_every_browser_may_play_are_offered_as_they_are()
+        public void Only_formats_every_browser_may_play_are_offered_as_they_are_by_default()
         {
-            // no browser plays AIFF, and an M4A may be ALAC, which Chrome does not
-            Assert.Contains(".flac", Codecs.Originals.Keys);
-            Assert.DoesNotContain(".aiff", Codecs.Originals.Keys);
-            Assert.DoesNotContain(".aif", Codecs.Originals.Keys);
-            Assert.DoesNotContain(".m4a", Codecs.Originals.Keys);
+            // Chrome and Firefox do not play AIFF, and an M4A may be ALAC, which Chrome does not
+            Assert.NotNull(Codecs.OriginalType(".flac", Codecs.DefaultOriginals));
+            Assert.Null(Codecs.OriginalType(".aiff", Codecs.DefaultOriginals));
+            Assert.Null(Codecs.OriginalType(".aif", Codecs.DefaultOriginals));
+            Assert.Null(Codecs.OriginalType(".m4a", Codecs.DefaultOriginals));
         }
 
         private PlayerService ServiceAt(int kbps) => new(

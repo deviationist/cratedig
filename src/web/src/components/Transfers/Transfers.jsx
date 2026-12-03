@@ -2,6 +2,7 @@ import './Transfers.css';
 import * as compareLibrary from '../../lib/compare';
 import * as conversionLibrary from '../../lib/conversion';
 import { errorMessage } from '../../lib/errors';
+import { tableView } from '../../lib/layout';
 import * as oneTaggerLibrary from '../../lib/oneTagger';
 import { cardRows } from '../../lib/player/queue';
 import { usePullRefresh } from '../../lib/pullToRefresh';
@@ -48,11 +49,14 @@ const sortStorageKey = (direction) => `slskd-transfers-${direction}-sort`;
  */
 const flatKey = (direction) => `slskd-transfers-flat-${direction}`;
 
+// null where the toggle has never been used here: the server's default then
+// decides (web.default_table_view)
 const readStoredFlat = (direction) => {
   try {
-    return window.localStorage.getItem(flatKey(direction)) === 'true';
+    const stored = window.localStorage.getItem(flatKey(direction));
+    return stored === null ? null : stored === 'true';
   } catch {
-    return false;
+    return null;
   }
 };
 
@@ -88,7 +92,8 @@ const Transfers = ({ direction, server }) => {
   const [connecting, setConnecting] = useState(true);
   const [transfers, setTransfers] = useState([]);
   const [storedSort, setStoredSort] = useState(() => readStoredSort(direction));
-  const [flat, setFlat] = useState(() => readStoredFlat(direction));
+  const [storedFlat, setStoredFlat] = useState(() => readStoredFlat(direction));
+  const flat = tableView(storedFlat, options);
   const [filter, setFilter] = useState('');
   const [shownCards, setShownCards] = useState(CARD_BATCH);
 
@@ -172,7 +177,7 @@ const Transfers = ({ direction, server }) => {
     setStoredSort(readStoredSort(direction));
     // and the view, for the same reason: read once, Uploads opened from
     // Downloads came up in whichever view Downloads was in
-    setFlat(readStoredFlat(direction));
+    setStoredFlat(readStoredFlat(direction));
     setShownCards(CARD_BATCH);
   }, [direction]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -462,7 +467,7 @@ const Transfers = ({ direction, server }) => {
         onCancelAll={cancelAll}
         onFilterChange={setFilter}
         onFlatChange={(next) => {
-          setFlat(next);
+          setStoredFlat(next);
           storeFlat(direction, next);
         }}
         onRemoveAll={askThenRemoveAll}

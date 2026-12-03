@@ -242,6 +242,18 @@ namespace slskd
         public string ConfigurationFile { get; init; } = Program.DefaultConfigurationFile;
 
         /// <summary>
+        ///     Gets the profile the application runs under: <c>server</c>, the default, or <c>desktop</c>. See
+        ///     <see cref="Profiles"/>. Read by Program before any configuration, from the command line or the environment
+        ///     only; it is here so that it is documented, and so the web UI can see it.
+        /// </summary>
+        [Argument(default, "profile")]
+        [EnvironmentVariable("PROFILE")]
+        [Description("the profile to run under: server (the default) or desktop")]
+        [YamlIgnore]
+        [RequiresRestart]
+        public string Profile => Program.Profile;
+
+        /// <summary>
         ///     Gets relay options.
         /// </summary>
         [Validate]
@@ -398,7 +410,7 @@ namespace slskd
         /// <summary>
         ///     Player options: auditioning finished downloads in the browser.
         /// </summary>
-        public class PlayerOptions
+        public class PlayerOptions : IValidatableObject
         {
             /// <summary>
             ///     Gets a value indicating whether the player is enabled.
@@ -427,6 +439,15 @@ namespace slskd
             public string Ffprobe { get; init; } = "ffprobe";
 
             /// <summary>
+            ///     Gets the formats, as comma separated extensions, that are sent as they are to a browser that says it
+            ///     plays them, rather than transcoded. Each must be one of <see cref="slskd.Player.Codecs.OriginalTypes"/>.
+            /// </summary>
+            [Argument(default, "player-originals")]
+            [EnvironmentVariable("PLAYER_ORIGINALS")]
+            [Description("comma separated extensions sent as they are to a browser that plays them")]
+            public string Originals { get; init; } = slskd.Player.Codecs.DefaultOriginals;
+
+            /// <summary>
             ///     Gets the cache options.
             /// </summary>
             [Validate]
@@ -443,6 +464,17 @@ namespace slskd
             /// </summary>
             [Validate]
             public PlayerAnalysisOptions Analysis { get; init; } = new PlayerAnalysisOptions();
+
+            /// <inheritdoc/>
+            public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+            {
+                var unknown = slskd.Player.Codecs.UnknownOriginals(Originals);
+
+                if (unknown.Count > 0)
+                {
+                    yield return new ValidationResult($"The {nameof(Originals)} field names {string.Join(", ", unknown)}, which cannot be sent as they are; it may name {string.Join(", ", slskd.Player.Codecs.OriginalTypes.Keys.Select(k => k.TrimStart('.')))}");
+                }
+            }
 
             /// <summary>
             ///     Where transcodes and waveforms are kept.
@@ -989,6 +1021,16 @@ namespace slskd
             [EnvironmentVariable("SHARE_FILTER")]
             [Description("regular expressions to filter files from shares")]
             public string[] Filters { get; init; } = Array.Empty<string>();
+
+            /// <summary>
+            ///     Gets a value indicating whether only music is shared: audio files, and pictures in folders that also
+            ///     hold audio (cover art). Folders left with nothing shared are not listed either. See
+            ///     <see cref="slskd.Shares.SharedMusic"/>.
+            /// </summary>
+            [Argument(default, "share-music-only")]
+            [EnvironmentVariable("SHARE_MUSIC_ONLY")]
+            [Description("share only audio, and the pictures beside it; leave out folders with nothing shared")]
+            public bool MusicOnly { get; init; } = false;
 
             /// <summary>
             ///     Share caching options.
@@ -1756,10 +1798,19 @@ namespace slskd
                     public string Subdirectory { get; init; } = "${SOURCE_DIRECTORY}";
 
                     /// <summary>
-                    ///     Gets the strategy for handling existing files on disk.
+                    ///     Gets the strategy for handling existing files on disk: <c>rename</c> (the new file gets a
+                    ///     timestamp, <c>Track_638712345678901234.flac</c>), <c>number</c> (<c>Track (2).flac</c>, as
+                    ///     Finder does it) or <c>overwrite</c>.
                     /// </summary>
                     [Enum(typeof(DestinationExistsStrategy))]
                     public string Exists { get; init; } = DestinationExistsStrategy.Rename.ToString().ToLowerInvariant();
+
+                    /// <summary>
+                    ///     Gets a value indicating whether downloaded files and folders are named so that Finder shows them
+                    ///     as they are: a colon, which Finder shows as a slash, and a leading dot, which hides the name, are
+                    ///     replaced. See <see cref="slskd.Transfers.Downloads.FinderNames"/>.
+                    /// </summary>
+                    public bool FinderNames { get; init; } = false;
 
                     /// <summary>
                     ///     Gets the permissions to apply to downloaded files and directories.
@@ -2537,6 +2588,17 @@ namespace slskd
             public string Url { get; init; } = "/metrics";
 
             /// <summary>
+            ///     Gets a value indicating whether .NET runtime statistics (garbage collection, the thread pool, lock
+            ///     contention, the JIT, exceptions, sockets) are collected for the metrics endpoint. Collecting them
+            ///     means listening for the runtime's events, which costs CPU whether or not anything reads them.
+            /// </summary>
+            [Argument(default, "metrics-runtime-stats")]
+            [EnvironmentVariable("METRICS_RUNTIME_STATS")]
+            [Description("collect .NET runtime statistics for the metrics endpoint")]
+            [RequiresRestart]
+            public bool RuntimeStats { get; init; } = true;
+
+            /// <summary>
             ///     Gets metrics endpoint authentication options.
             /// </summary>
             [Validate]
@@ -2981,6 +3043,33 @@ namespace slskd
             [Description("message the installed web app shows when cratedig cannot be reached; blank is generic")]
             [StringLength(2000)]
             public string OfflineMessage { get; init; }
+
+            /// <summary>
+            ///     Gets a value indicating whether the page always uses the full width of the window, with no Wide toggle
+            ///     in the menu. Off, the page is held to 1200px until the toggle widens it, per browser.
+            /// </summary>
+            [Argument(default, "always-wide")]
+            [EnvironmentVariable("ALWAYS_WIDE")]
+            [Description("always use the full width of the window, with no Wide toggle")]
+            public bool AlwaysWide { get; init; } = false;
+
+            /// <summary>
+            ///     Gets a value indicating whether the menu leaves out Log Out: for an app that logs its own window in,
+            ///     where logging out leads to a login page with credentials nobody knows.
+            /// </summary>
+            [Argument(default, "hide-log-out")]
+            [EnvironmentVariable("HIDE_LOG_OUT")]
+            [Description("leave Log Out out of the menu, for an app that logs its own window in")]
+            public bool HideLogOut { get; init; } = false;
+
+            /// <summary>
+            ///     Gets a value indicating whether search results and transfers start in the Table View. A default
+            ///     rather than an instruction: a browser where the toggle has been used keeps its own choice.
+            /// </summary>
+            [Argument(default, "default-table-view")]
+            [EnvironmentVariable("DEFAULT_TABLE_VIEW")]
+            [Description("start search results and transfers in the Table View")]
+            public bool DefaultTableView { get; init; } = false;
 
             /// <summary>
             ///     Gets HTTPS options.

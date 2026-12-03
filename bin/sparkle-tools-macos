@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Fetches Sparkle's command-line tools (generate_keys, sign_update, generate_appcast) from its GitHub release, checks
+# the download against a pinned SHA-256, and prints the folder that holds them. Used by bin/make-release-keys-macos and
+# bin/release-macos. The version is the one macos/Package.resolved pins for the app, so the tools and the framework in
+# the app stay in step.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+
+# change both together when Sparkle is updated in macos/Package.swift
+version=2.10.1
+sha256=1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27
+
+pinned=$(jq -r '.pins[] | select(.identity == "sparkle") | .state.version' "$root/macos/Package.resolved")
+if [ "$pinned" != "$version" ]; then
+  echo "error: the app pins Sparkle $pinned (macos/Package.resolved), this script $version; update the version and sha256 here" >&2
+  exit 1
+fi
+
+dir=$root/dist/macos/.build/sparkle-$version
+if [ -x "$dir/bin/sign_update" ] && [ -x "$dir/bin/generate_appcast" ] && [ -x "$dir/bin/generate_keys" ]; then
+  echo "$dir/bin"
+  exit 0
+fi
+
+download=$root/dist/macos/.build/download
+archive=$download/Sparkle-$version.tar.xz
+mkdir -p "$download"
+echo "fetching Sparkle $version tools" >&2
+curl -fsSL "https://github.com/sparkle-project/Sparkle/releases/download/$version/Sparkle-$version.tar.xz" -o "$archive"
+
+if ! echo "$sha256  $archive" | shasum -a 256 -c - > /dev/null; then
+  rm -f "$archive"
+  echo "error: Sparkle-$version.tar.xz does not match its pinned SHA-256" >&2
+  exit 1
+fi
+
+rm -rf "$dir"
+mkdir -p "$dir"
+tar -xf "$archive" -C "$dir"
+echo "$dir/bin"

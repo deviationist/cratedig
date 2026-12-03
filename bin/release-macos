@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# Makes a release of the Mac app: the app signed with the release certificate, its .dmg, and appcast.xml, the update
+# feed the app's Sparkle reads, in dist/macos/release/. The release workflow (.github/workflows/macos.yml) runs it on a
+# desktop-v<version> tag, and it runs the same on the owner's Mac.
+#
+#   bin/release-macos <version>                  e.g. 1.2.0: the app's version, which Sparkle compares
+#   bin/release-macos <version> --publish        also the GitHub Release desktop-v<version>, with gh; the tag must be
+#                                                on the commit being built
+#   bin/release-macos <version> --publish --draft    the same as a draft, seen only by the repo's owners
+#
+# Signing: the certificate in macos/signing-certificate.pem (bin/make-release-keys-macos made it), from the login
+# keychain or CRATEDIG_SIGN_KEYCHAIN, trusted for code signing where this runs. The release is refused unless the
+# app's designated requirement names that certificate: one signed with another would be a new app on every Mac.
+#
+# The update key: SPARKLE_PRIVATE_KEY (the repo's secret, in the workflow), else the login keychain's (account
+# cratedig). Refused unless its public half is macos/sparkle-public-key.txt, the one the app trusts.
+#
+# The feed is the latest release's appcast.xml (SUFeedURL in macos/Info.plist), and GitHub's latest release is the
+# newest one that is neither a draft nor a pre-release. So the app's releases are the repo's only full releases:
+# anything else published as one would become the latest, and the app would find no feed there.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+version=""
+publish=false
+draft=false
+
+while test $# -gt 0; do
+  case "$1" in
+    -h|--help)
+      sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    --publish)
+      publish=true
+      shift
+      ;;
+    --draft)
+      draft=true
+      shift
+      ;;
+    -*)
+      echo "error: unknown option $1"
+      exit 1
+      ;;
+    *)
+      version=$1
+      shift
+      ;;
+  esac
+done
+
+if ! echo "$version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+  echo "usage: bin/release-macos <version> [--publish [--draft]]; the version is three numbers, such as 1.2.0"
+  exit 1
+fi
+
+if [ "$(uname -s)" != Darwin ]; then
+  echo "error: this releases the Mac app, and runs on a Mac"
+  exit 1
+fi
+
+cd "$root"
+tag=desktop-v$version
+out=$root/dist/macos/release
+app=$root/dist/macos/cratedig.app
+dmg=$out/cratedig-$version.dmg
+certificate=$root/macos/signing-certificate.pem
+public_key=$(tr -d '[:space:]' < "$root/macos/sparkle-public-key.txt")
+tools=$("$root/bin/sparkle-tools-macos")
+
+if [ "$publish" == true ]; then
+  if [ "$(git rev-parse "$tag^{commit}" 2> /dev/null)" != "$(git rev-parse HEAD)" ]; then
+    echo "error: --publish needs the tag $tag on the commit being built ($(git rev-parse --short HEAD))"
+    exit 1
+  fi
+  if ! git diff --quiet HEAD; then
+    echo "error: --publish needs a clean checkout: a release is what the tag says, nothing more"
+    exit 1
+  fi
+fi
+
+printf '\n%s\n' "keys"
+fingerprint=$(/usr/bin/openssl x509 -in "$certificate" -noout -fingerprint -sha1 | cut -d= -f2 | tr -d :)
+keychain=()
+if [ -n "${CRATEDIG_SIGN_KEYCHAIN:-}" ]; then
+  keychain=("$CRATEDIG_SIGN_KEYCHAIN")
+fi
+# ${a[@]+"${a[@]}"}: an empty list, which macOS's own bash 3.2 calls unbound under set -u
+if ! security find-identity -v -p codesigning ${keychain[@]+"${keychain[@]}"} | grep -q "$fingerprint"; then
+  echo "error: no trusted code-signing identity for macos/signing-certificate.pem (SHA-1 $fingerprint)"
+  echo "here; bin/make-release-keys-macos's README says how to restore it"
+  exit 1
+fi
+
+# the update key's public half, worked out from the secret, or as the keychain has it
+if [ -n "${SPARKLE_PRIVATE_KEY:-}" ]; then
+  key_public=$(printf '%s' "$SPARKLE_PRIVATE_KEY" | swift "$root/macos/Tools/SparklePublicKey.swift")
+else
+  key_public=$("$tools/generate_keys" --account cratedig -p 2> /dev/null | tr -d '[:space:]' || true)
+fi
+if [ "$key_public" != "$public_key" ]; then
+  echo "error: the update key here is not the one the app trusts (macos/sparkle-public-key.txt)"
+  exit 1
+fi
+echo "signing certificate $fingerprint, update key $public_key"
+
+printf '\n%s\n' "build"
+CRATEDIG_SIGN_IDENTITY=$fingerprint "$root/bin/build-macos" --app-version "$version"
+
+printf '\n%s\n' "check"
+requirement=$(codesign -d -r- "$app" 2>&1 | grep 'designated =>' || true)
+if ! echo "$requirement" | grep -qi "certificate leaf = H\"$fingerprint\""; then
+  echo "error: the app is not signed with the release certificate: $requirement"
+  exit 1
+fi
+for key in CFBundleShortVersionString CFBundleVersion; do
+  if [ "$(plutil -extract "$key" raw "$app/Contents/Info.plist")" != "$version" ]; then
+    echo "error: the app's $key is not $version"
+    exit 1
+  fi
+done
+if [ "$(plutil -extract SUPublicEDKey raw "$app/Contents/Info.plist")" != "$public_key" ]; then
+  echo "error: the app does not carry the update key's public half, so it would have no updater"
+  exit 1
+fi
+echo "$requirement"
+
+printf '\n%s\n' "dmg"
+rm -rf "$out"
+mkdir -p "$out"
+"$root/bin/dmg-macos" --app "$app" --out "$dmg"
+
+# the app as it comes out of the .dmg, which is what a friend's Mac checks: anything the packing added to the bundle
+# (dmgbuild's hide_extensions once did) breaks its signature there, and macOS then calls the app damaged
+mount=$(mktemp -d)
+hdiutil attach -quiet -readonly -nobrowse -mountpoint "$mount" "$dmg"
+if ! codesign --verify --deep --strict "$mount/cratedig.app"; then
+  hdiutil detach -quiet "$mount"
+  echo "error: the app in the .dmg does not pass a strict check of its signature"
+  exit 1
+fi
+hdiutil detach -quiet "$mount"
+rmdir "$mount"
+echo "the app in the .dmg passes a strict check of its signature"
+
+printf '\n%s\n' "update signature"
+if [ -n "${SPARKLE_PRIVATE_KEY:-}" ]; then
+  signed=$(printf '%s' "$SPARKLE_PRIVATE_KEY" | "$tools/sign_update" --ed-key-file - "$dmg")
+else
+  signed=$("$tools/sign_update" --account cratedig "$dmg")
+fi
+signature=$(echo "$signed" | grep -oE 'sparkle:edSignature="[^"]+"' | cut -d'"' -f2)
+length=$(stat -f %z "$dmg")
+if [ -z "$signature" ]; then
+  echo "error: sign_update gave no signature: $signed"
+  exit 1
+fi
+
+printf '\n%s\n' "appcast"
+# the repo, from the feed the app reads: https://github.com/<owner>/<repo>/releases/latest/download/appcast.xml
+feed=$(plutil -extract SUFeedURL raw "$app/Contents/Info.plist")
+repo_url=${feed%/releases/latest/download/appcast.xml}
+minimum=$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")
+published=$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')
+
+cat > "$out/appcast.xml" <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>cratedig</title>
+    <link>$repo_url</link>
+    <item>
+      <title>cratedig $version</title>
+      <pubDate>$published</pubDate>
+      <link>$repo_url/releases/tag/$tag</link>
+      <sparkle:version>$version</sparkle:version>
+      <sparkle:shortVersionString>$version</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>$minimum</sparkle:minimumSystemVersion>
+      <enclosure url="$repo_url/releases/download/$tag/cratedig-$version.dmg" length="$length" type="application/octet-stream" sparkle:edSignature="$signature"/>
+    </item>
+  </channel>
+</rss>
+EOF
+xmllint --noout "$out/appcast.xml"
+
+ls -l "$dmg" "$out/appcast.xml" | awk '{print $5, $NF}'
+
+if [ "$publish" == true ]; then
+  printf '\n%s\n' "GitHub Release $tag"
+  notes=$(cat <<EOF
+**Installing:** download \`cratedig-$version.dmg\` below, open it, and drag cratedig onto Applications.
+
+**The first time** you open it, macOS says it could not check it: click Done, then in System Settings → Privacy & Security, click Open Anyway. After that it opens like any other app, and it offers its own updates.
+EOF
+)
+  flags=()
+  if [ "$draft" == true ]; then
+    flags=(--draft)
+  fi
+  gh release create "$tag" "$dmg" "$out/appcast.xml" --verify-tag --title "cratedig $version" --notes "$notes" \
+    ${flags[@]+"${flags[@]}"}
+fi
+
+printf '\n%s\n' "release $version made"

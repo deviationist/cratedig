@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# Puts together dist/macos/cratedig.app: the Mac app's window and menu bar item (macos/), the server with its web UI and
+# the desktop's runtime settings, and ffmpeg (both from bin/publish-macos).
+#
+#   cratedig.app/Contents/
+#     MacOS/cratedig          the app: starts the server under the desktop profile and shows its UI
+#     Frameworks/Sparkle.framework   updates, from GitHub Releases
+#     Resources/server/       the same server the Docker image runs, built for osx-arm64
+#     Resources/ffmpeg/       ffmpeg and ffprobe, with their licence
+#     Resources/AppIcon.icns, LICENSE, NOTICE
+#
+# Signed ad hoc unless CRATEDIG_SIGN_IDENTITY names a code-signing identity (bin/make-release-keys-macos makes one), in
+# the login keychain or in CRATEDIG_SIGN_KEYCHAIN. A stable identity is what lets macOS see an update as the same app.
+# Either way it is not notarized, so the first launch needs Open Anyway.
+#
+# The updater is built in only when macos/sparkle-public-key.txt holds the public half of the update signing key; a
+# build without it has no updater.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+out=$root/dist/macos
+publish=true
+publish_args=()
+
+while test $# -gt 0; do
+  case "$1" in
+    -h|--help)
+      echo 'options:'
+      echo '-h, --help          show help'
+      echo '--no-publish        use the server and ffmpeg already in dist/macos'
+      echo '--no-prebuild       passed to bin/publish-macos: skip the web UI build and the tests'
+      echo '--version           version for the app and the server. defaults to current git tag+SHA'
+      echo '--app-version       the app'"'"'s own version, three numbers, which Sparkle compares (bin/release-macos)'
+      exit 0
+      ;;
+    --no-publish)
+      publish=false
+      shift
+      ;;
+    --no-prebuild)
+      publish_args+=(--no-prebuild)
+      shift
+      ;;
+    --version)
+      shift
+      version=$1
+      shift
+      ;;
+    --app-version)
+      shift
+      app_version=$1
+      shift
+      ;;
+    *)
+      echo "error: unknown option $1"
+      exit 1
+      ;;
+  esac
+done
+
+if [ "$(uname -s)" != Darwin ]; then
+  echo "error: this builds the Mac app, and runs on a Mac"
+  exit 1
+fi
+
+# the server's version: upstream's release it is built on (its tags are numbers; the app's own are desktop-v...)
+if [ -z "${version:-}" ]; then
+  version=$(git -C "$root" describe --tags --abbrev=0 --match '[0-9]*')+$(git -C "$root" rev-parse --short HEAD)
+fi
+
+# the app's: a release's own (bin/release-macos), which is what Sparkle compares to decide what is newer; else the
+# server's, for a build of one's own. CFBundleShortVersionString takes three numbers at most
+if [ -n "${app_version:-}" ]; then
+  if ! echo "$app_version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+    echo "error: --app-version is three numbers, such as 1.2.0"
+    exit 1
+  fi
+  short_version=$app_version
+  bundle_version=$app_version
+else
+  short_version=$(echo "$version" | grep -oE '^[0-9]+(\.[0-9]+){0,2}' || echo 0.0.0)
+  bundle_version=$version
+fi
+
+cd "$root"
+
+if [ "$publish" == true ]; then
+  bin/publish-macos "${publish_args[@]}" --version "$version"
+fi
+
+for required in "$out/server/slskd" "$out/ffmpeg/ffmpeg" "$out/ffmpeg/ffprobe"; do
+  if [ ! -x "$required" ]; then
+    echo "error: $required is missing; run bin/publish-macos"
+    exit 1
+  fi
+done
+
+printf '\n%s\n' "checks"
+bin/check-macos
+
+printf '\n%s\n' "swift build"
+swift build -c release --arch arm64 --package-path macos
+products=$(swift build -c release --arch arm64 --package-path macos --show-bin-path)
+shell=$products/cratedig
+
+app=$out/cratedig.app
+work=$out/.build/app
+rm -rf "$app" "$work"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks" "$work"
+
+cp "$shell" "$app/Contents/MacOS/cratedig"
+ditto "$products/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
+cp -R "$out/server" "$app/Contents/Resources/server"
+cp -R "$out/ffmpeg" "$app/Contents/Resources/ffmpeg"
+cp LICENSE NOTICE "$app/Contents/Resources/"
+
+sparkle_key=""
+if [ -f macos/sparkle-public-key.txt ]; then
+  sparkle_key=$(tr -d '[:space:]' < macos/sparkle-public-key.txt)
+fi
+
+sed -e "s/@SHORT_VERSION@/$short_version/" -e "s/@VERSION@/$bundle_version/" -e "s#@SPARKLE_PUBLIC_KEY@#$sparkle_key#" \
+  macos/Info.plist > "$app/Contents/Info.plist"
+plutil -lint "$app/Contents/Info.plist" > /dev/null
+
+printf '\n%s\n' "icon"
+swift macos/Tools/AppIcon.swift src/web/public/pwa/icon-512.png "$work/AppIcon.iconset"
+iconutil -c icns -o "$app/Contents/Resources/AppIcon.icns" "$work/AppIcon.iconset"
+
+# innermost first: each binary, then the app around them
+printf '\n%s\n' "sign"
+identity=${CRATEDIG_SIGN_IDENTITY:--}
+sign=(codesign --force --sign "$identity")
+if [ -n "${CRATEDIG_SIGN_KEYCHAIN:-}" ]; then
+  sign+=(--keychain "$CRATEDIG_SIGN_KEYCHAIN")
+fi
+
+sparkle=$app/Contents/Frameworks/Sparkle.framework
+for binary in \
+  "$sparkle/Versions/B/XPCServices/Installer.xpc" \
+  "$sparkle/Versions/B/XPCServices/Downloader.xpc" \
+  "$sparkle/Versions/B/Autoupdate" \
+  "$sparkle/Versions/B/Updater.app" \
+  "$sparkle" \
+  "$app/Contents/Resources/ffmpeg/ffmpeg" \
+  "$app/Contents/Resources/ffmpeg/ffprobe" \
+  "$app/Contents/Resources/server/libe_sqlite3.dylib" \
+  "$app/Contents/Resources/server/slskd" \
+  "$app/Contents/MacOS/cratedig"; do
+  "${sign[@]}" "$binary"
+done
+"${sign[@]}" "$app"
+codesign --verify --deep --strict "$app"
+
+if [ -n "$sparkle_key" ]; then
+  echo "updates: on, from the latest GitHub Release"
+else
+  echo "updates: off (no macos/sparkle-public-key.txt)"
+fi
+
+printf '\n%s\n' "$app"
+du -sh "$app"
+printf '\n%s\n' "app built"

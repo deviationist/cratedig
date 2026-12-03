@@ -80,6 +80,58 @@ curl --location --request PATCH 'http://localhost:5030/api/v0/options' \
 
 Note: the Soulseek server is updated to reflect changes in `listenPort` automatically; there is no need to reconnect.
 
+## Profiles
+
+A profile changes what the configuration is made of, for running the application somewhere other than an always-on server. It is chosen
+when the application starts, with `--profile` or `SLSKD_PROFILE`, and never from the configuration file, because it decides what that file
+sits between. Without one, the profile is `server`, which adds nothing: the configuration is exactly what it would have been before profiles
+existed, from the sources above.
+
+| Command Line | Environment Variable | Description                                           |
+| ------------ | -------------------- | ----------------------------------------------------- |
+| `--profile`  | `SLSKD_PROFILE`      | The profile to run under: `server` (the default) or `desktop` |
+
+`desktop` is for a machine that is on only some of the time, such as a laptop, run from an app on the same machine. It adds two sources:
+
+```
+Default Values < Profile Preset < Environment Variables < YAML Configuration File < Command Line Arguments < Run-Time Overlay < Profile Locks
+```
+
+The **preset** holds defaults suited to the desktop. Each is an ordinary option, and anything the user sets wins over it:
+
+| Option                                          | Desktop value                        | Why                                                         |
+| ----------------------------------------------- | ------------------------------------ | ----------------------------------------------------------- |
+| `web.ip_address`                                | `127.0.0.1`                          | The app on the same machine is the only client              |
+| `web.https.disabled`                            | `true`                               | The app talks to the server over loopback                   |
+| `web.https.ip_address`                          | `127.0.0.1`                          | HTTPS has an address of its own, and listens everywhere without one |
+| `soulseek.distributed_network.disable_children` | `true`                               | Relaying other users' searches costs a laptop wakeups and traffic; the user's own files are still searched |
+| `shares.music_only`                             | `true`                               | A share is a folder a friend chose; only music leaves the Mac |
+| `shares.cache.workers`                          | `2`                                  | A first scan should not occupy every core                   |
+| `transfers.download.destination.exists`         | `number`                             | A second copy is `Track (2).flac`, as Finder names it       |
+| `transfers.download.destination.finder_names`   | `true`                               | The downloads folder is looked at in Finder                 |
+| `web.always_wide`                               | `true`                               | The window is the app, not a page beside others in a browser |
+| `web.hide_log_out`                              | `true`                               | The app logs its window in; logging out would strand it at a login page |
+| `web.default_table_view`                        | `true`                               | Results and transfers start in the Table View               |
+| `player.originals`                              | `flac,wav,mp3,ogg,opus,aiff,aif,m4a` | The Mac's web view plays AIFF and M4A as they are           |
+| `metrics.runtime_stats`                         | `false`                              | Nothing scrapes Prometheus on a desktop                     |
+
+The **locks** keep off the features that only work on a machine that is always on and that others can reach. They come after every
+other source, the run-time overlay included, so nothing switches them back on:
+
+| Option                                                  | Why                                                                 |
+| ------------------------------------------------------- | ------------------------------------------------------------------- |
+| `transfers.share_links.enabled`                         | A link is opened by someone else, whenever they choose               |
+| `relay.enabled`                                         | A relay controller and its agents reach each other across machines   |
+| `metrics.enabled`                                       | Prometheus pulls from an address it can always reach                 |
+| `integrations.vpn.enabled`                              | The Gluetun integration is a container beside a container            |
+| `integrations.notifications.events.connection_lost.enabled` | A laptop closing its lid or changing network is not news         |
+
+The garbage collector and thread pool settings the desktop also wants are runtime settings, not options. The Mac app's build (`bin/publish-macos`) builds
+them into its server with `-p:CratedigDesktop=true`; no other build does.
+
+The endpoints of the share link and relay features are not mapped under `desktop`, so a request for them finds nothing. Features that work
+on a desktop but need setting up (mail, ntfy, Pushbullet, webhooks, scripts, FTP, OneTagger) are left as they are: off unless configured.
+
 # Remote Configuration
 
 The application contains APIs for retrieving and updating the YAML configuration file. By default, this option is disabled. Applications run within untrusted networks, especially those where the application is internet-facing, should consider the risks of enabling this option.
@@ -220,6 +272,7 @@ because iOS starts sound only inside the tap that asked for it, and fetching a t
 | `--player`         | `SLSKD_PLAYER`           | Determines whether the player is enabled           |
 | `--player-ffmpeg`  | `SLSKD_PLAYER_FFMPEG`    | The ffmpeg executable, by name or absolute path    |
 | `--player-ffprobe` | `SLSKD_PLAYER_FFPROBE`   | The ffprobe executable, by name or absolute path   |
+| `--player-originals` | `SLSKD_PLAYER_ORIGINALS` | Comma separated extensions sent as they are to a browser that plays them |
 
 #### **YAML**
 ```yaml
@@ -227,6 +280,7 @@ player:
   enabled: true
   ffmpeg: ffmpeg
   ffprobe: ffprobe
+  originals: flac,wav,mp3,ogg,opus  # may also name aiff, aif and m4a
   bitrate: 320        # kbps, for a file the browser cannot play as it is (MP3 tops out at 320)
   cache:
     directory: ~      # default: player-cache under the application's data directory
@@ -234,8 +288,10 @@ player:
     ttl: 30           # days a transcode is kept unused; 0 keeps them to the capacity
 ```
 
-The player sends a file as it is whenever the browser says it plays the format -- FLAC, WAV, MP3 and Ogg in every current browser -- and
-transcodes only what it cannot, such as AIFF, or a file it was sure of that would not play after all. A transcode made at another bitrate is made again
+The player sends a file as it is whenever the browser says it plays the format and `originals` names it -- FLAC, WAV, MP3 and Ogg in every
+current browser -- and transcodes only what it cannot, or a file it was sure of that would not play after all. AIFF and M4A are left out by
+default because Chrome and Firefox do not play AIFF, and an M4A may be ALAC, which Chrome does not. Safari plays both, so where Safari or a
+Mac's web view is the only browser, adding `aiff,aif,m4a` sends nearly everything as it is. A transcode made at another bitrate is made again
 on its next play.
 
 A track's waveform and transcodes are dropped with it when slskd deletes its file. Transcodes of files that went any other way -- moved, or deleted
@@ -329,6 +385,27 @@ shares:
     - \.ini$
     - Thumbs.db$
     - \.DS_Store$
+```
+
+## Music Only
+
+A share sends everything in it that is not hidden, to anyone who asks.  Pointed at a music collection that is the music; pointed a level too high,
+or at a folder that holds more than music, it is also documents, photos and playlists, and a playlist or a rip log can name paths on your machine.
+With `music_only` on, a file is shared only if it is audio (by extension: MP3, FLAC, AIFF, WAV, M4A, Ogg, Opus, WMA, APE, WavPack, DSD and a few
+more) or a picture (JPEG, PNG, GIF, WebP, BMP) in a folder that also holds audio, which is where cover art lives.  A folder left with nothing
+shared is not listed either, so its name is not seen.
+
+Hidden files and folders, and links that lead out of a share, are never shared, with or without it.  Off by default; on under the `desktop`
+[profile](#profiles).
+
+| Command Line              | Environment Variable          | Description                                                           |
+| ------------------------- | ----------------------------- | --------------------------------------------------------------------- |
+| `--share-music-only`      | `SLSKD_SHARE_MUSIC_ONLY`      | Share only audio, and the pictures beside it                          |
+
+#### **YAML**
+```yaml
+shares:
+  music_only: false
 ```
 
 ## Cache
@@ -499,6 +576,31 @@ transfers:
 ```
 
 ## Destination
+
+### Existing Files
+
+When a finished download's name is already taken in its folder, `exists` decides what happens: `rename`, the default, keeps both and adds a timestamp to
+the new file's name (`Track_638712345678901234.flac`); `number` keeps both and numbers the new one as Finder does (`Track (2).flac`, then
+`Track (3).flac`); `overwrite` replaces the file already there.  On a Mac's default volume, names that differ only in case (`track.flac` and
+`Track.flac`) are the same name, and are kept apart the same way.
+
+### Names for Finder
+
+A Mac allows a colon in a file name, and Finder shows it as a slash, so a peer's folder `Artist: Album` appears as `Artist/ Album`.  A name that starts
+with a dot is hidden, so a download into `.Album` seems never to arrive.  With `finder_names` on, both are replaced with `_` in the names of downloaded
+files and folders.  Off by default; worth turning on wherever the downloads folder is browsed from a Mac, a network share included.
+
+Turning it on renames nothing already downloaded.  A download interrupted before the change starts again rather than resuming, because its partial file
+was named the other way.
+
+#### **YAML**
+```yaml
+transfers:
+  download:
+    destination:
+      exists: rename      # 'rename', 'number' or 'overwrite'
+      finder_names: false
+```
 
 ### Permissions
 
@@ -1234,6 +1336,15 @@ Logging of HTTP requests is disabled by default.
 | `--http-logging`           | `SLSKD_HTTP_LOGGING`           | Determines whether HTTP requests are to be logged   |
 | `--ui-locale`              | `SLSKD_UI_LOCALE`              | The locale the web UI formats dates in              |
 | `--offline-message`        | `SLSKD_OFFLINE_MESSAGE`        | What the installed app says when slskd is unreachable |
+| `--always-wide`            | `SLSKD_ALWAYS_WIDE`            | Always use the full width of the window, with no Wide toggle |
+| `--hide-log-out`           | `SLSKD_HIDE_LOG_OUT`           | Leave Log Out out of the menu                       |
+| `--default-table-view`     | `SLSKD_DEFAULT_TABLE_VIEW`     | Start search results and transfers in the Table View |
+
+`always_wide` makes the page use the full width of the window in every browser, and takes the Wide toggle out of the menu. Without it, the
+page is held to 1200px until the toggle widens it, and each browser keeps its own choice. `hide_log_out` takes Log Out out of the menu, for
+an app that logs its own window in: there, logging out leads to a login page with credentials nobody knows. `default_table_view` starts
+search results and the Downloads and Uploads pages in the Table View; it is a default, not an instruction, so a browser where the toggle has
+been used keeps its own choice. All three are off by default, and on under the `desktop` [profile](#profiles).
 
 The web UI renders every date and time in the locale given by `locale`, a BCP 47
 tag. This sets date order, separators and month names: `en-GB` gives
@@ -2040,6 +2151,7 @@ If the application will be exposed to the internet, it's a good idea to leave th
 | `--metrics-no-auth`  | `SLSKD_METRICS_NO_AUTH`    | Disables authentication for the metrics endpoint          |
 | `--metrics-username` | `SLSKD_METRICS_USERNAME`   | The username for the metrics endpoint                     |
 | `--metrics-password` | `SLSKD_METRICS_PASSWORD`   | The password for the metrics endpoint                     |
+| `--metrics-runtime-stats` | `SLSKD_METRICS_RUNTIME_STATS` | Collects .NET runtime statistics (GC, thread pool, contention, JIT, exceptions, sockets) for the endpoint |
 
 #### **YAML**
 
@@ -2047,6 +2159,7 @@ If the application will be exposed to the internet, it's a good idea to leave th
 metrics:
   enabled: false
   url: /metrics
+  runtime_stats: true   # collected whether or not the endpoint is enabled; listening for them costs CPU
   authentication:
     disabled: false
     username: slskd

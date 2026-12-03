@@ -1,0 +1,7 @@
+{
+  "window": { "width": 640, "height": 440 },
+  "icon_size": 112,
+  "text_size": 13,
+  "app": { "x": 170, "y": 130 },
+  "applications": { "x": 470, "y": 130 }
+}

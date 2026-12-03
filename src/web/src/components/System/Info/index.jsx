@@ -1,4 +1,5 @@
 import { getVersion, restart, shutdown } from '../../../lib/application';
+import { inMacApp, logOut, restartServer } from '../../../lib/desktopApp';
 import {
   CodeEditor,
   LoaderSegment,
@@ -51,67 +52,96 @@ const Info = ({ state, theme }) => {
             Get Privileges
           </ShrinkableButton>
         </div>
-        <Modal
-          actions={[
-            'Cancel',
-            {
-              content: 'Shut Down',
-              key: 'done',
-              negative: true,
-              onClick: shutdown,
-            },
-          ]}
-          centered
-          content="Are you sure you want to shut the application down?  You'll need to manually start it again."
-          header={
-            <Header
-              content="Confirm Shutdown"
-              icon="redo"
-            />
-          }
-          size="mini"
-          trigger={
+        {inMacApp() ? (
+          // in the Mac app: quitting it stops the server, and Settings
+          // restarts it when it has to, so Log Out in place of Shut Down; and
+          // Restart only for an option that needs it, done by the app
+          <>
+            {pendingRestart && (
+              <ShrinkableButton
+                color="yellow"
+                disabled={!contents}
+                icon="redo"
+                mediaQuery="(max-width: 686px)"
+                onClick={restartServer}
+              >
+                Restart
+              </ShrinkableButton>
+            )}
             <ShrinkableButton
               disabled={!contents}
-              icon="shutdown"
+              icon="sign out"
               mediaQuery="(max-width: 686px)"
-              negative
+              onClick={logOut}
             >
-              Shut Down
+              Log Out
             </ShrinkableButton>
-          }
-        />
-        <Modal
-          actions={[
-            'Cancel',
-            {
-              content: 'Restart',
-              key: 'done',
-              negative: true,
-              onClick: restart,
-            },
-          ]}
-          centered
-          content="Are you sure you want restart the application?"
-          header={
-            <Header
-              content="Confirm Restart"
-              icon="redo"
+          </>
+        ) : (
+          <>
+            <Modal
+              actions={[
+                'Cancel',
+                {
+                  content: 'Shut Down',
+                  key: 'done',
+                  negative: true,
+                  onClick: shutdown,
+                },
+              ]}
+              centered
+              content="Are you sure you want to shut the application down?  You'll need to manually start it again."
+              header={
+                <Header
+                  content="Confirm Shutdown"
+                  icon="redo"
+                />
+              }
+              size="mini"
+              trigger={
+                <ShrinkableButton
+                  disabled={!contents}
+                  icon="shutdown"
+                  mediaQuery="(max-width: 686px)"
+                  negative
+                >
+                  Shut Down
+                </ShrinkableButton>
+              }
             />
-          }
-          size="mini"
-          trigger={
-            <ShrinkableButton
-              color={pendingRestart ? 'yellow' : undefined}
-              disabled={!contents}
-              icon="redo"
-              mediaQuery="(max-width: 686px)"
-              negative={!pendingRestart}
-            >
-              Restart
-            </ShrinkableButton>
-          }
-        />
+            <Modal
+              actions={[
+                'Cancel',
+                {
+                  content: 'Restart',
+                  key: 'done',
+                  negative: true,
+                  onClick: restart,
+                },
+              ]}
+              centered
+              content="Are you sure you want restart the application?"
+              header={
+                <Header
+                  content="Confirm Restart"
+                  icon="redo"
+                />
+              }
+              size="mini"
+              trigger={
+                <ShrinkableButton
+                  color={pendingRestart ? 'yellow' : undefined}
+                  disabled={!contents}
+                  icon="redo"
+                  mediaQuery="(max-width: 686px)"
+                  negative={!pendingRestart}
+                >
+                  Restart
+                </ShrinkableButton>
+              }
+            />
+          </>
+        )}
       </div>
       <Divider />
       <Switch loading={!contents && <LoaderSegment />}>

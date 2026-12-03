@@ -173,6 +173,21 @@ namespace slskd
         [JsonConverter(typeof(IPEndPointConverter))]
         public IPEndPoint IPEndPoint { get; init; }
         public SoulseekClientStates State { get; init; }
+
+        /// <summary>
+        ///     Gets why the server last refused this client, when it is something only the user can change:
+        ///     <c>login</c> (the username is taken, or the password is wrong) or <c>kicked</c> (the same account signed
+        ///     in from another client). Null once logged in again, and for every other disconnection.
+        /// </summary>
+        public string Refusal { get; init; }
+
+        /// <summary>
+        ///     Gets Soulseek's own reason for refusing the login, when <see cref="Refusal"/> is <c>login</c>: such as
+        ///     <c>INVALIDPASS</c> (the name exists and the password is wrong) or <c>INVALIDUSERNAME</c> (the name is not
+        ///     allowed). See <see cref="LoginRefusal"/>.
+        /// </summary>
+        public string RefusalReason { get; init; }
+
         public bool IsConnected => State.HasFlag(SoulseekClientStates.Connected);
         public bool IsConnecting => State.HasFlag(SoulseekClientStates.Connecting);
         public bool IsLoggedIn => State.HasFlag(SoulseekClientStates.LoggedIn);

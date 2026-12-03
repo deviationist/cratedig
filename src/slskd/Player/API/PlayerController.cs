@@ -137,7 +137,7 @@ public class PlayerController : ControllerBase
     /// <param name="codec"><c>opus</c> (the default) or <c>aac</c>, which WebKit needs for its meter to read anything.</param>
     /// <param name="original">
     ///     True when the browser has said it plays the file's own format: the file is then sent as it is, where it is
-    ///     one of <see cref="Codecs.Originals"/>, and transcoded with <paramref name="codec"/> otherwise.
+    ///     one of the formats <c>player.originals</c> offers, and transcoded with <paramref name="codec"/> otherwise.
     /// </param>
     /// <param name="cancellationToken">The request's cancellation token.</param>
     /// <returns>The audio.</returns>
@@ -167,7 +167,7 @@ public class PlayerController : ControllerBase
 
         // the file as it is, when the browser has said it plays it. it is the browser's word, not ours, so the player
         // falls back to `codec` if it will not play after all
-        if (original && Codecs.Originals.TryGetValue(file.Extension, out var originalType))
+        if (original && Codecs.OriginalType(file.Extension, OptionsMonitor.CurrentValue.Player.Originals) is string originalType)
         {
             Response.Headers.CacheControl = "private, max-age=300";
 

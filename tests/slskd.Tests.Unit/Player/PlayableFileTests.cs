@@ -14,7 +14,9 @@ namespace slskd.Tests.Unit.Player
     {
         public PlayableFileTests()
         {
-            Temp = Path.Combine(Path.GetTempPath(), $"slskd.test.{Guid.NewGuid()}");
+            // the player follows every link on a path, and the temporary folder can sit behind one (on macOS /var is a
+            // link to /private/var), so the tests start from the path as the player will see it
+            Temp = Path.Combine(Resolved(Path.GetTempPath()), $"slskd.test.{Guid.NewGuid()}");
             Downloads = Path.Combine(Temp, "downloads");
             Outside = Path.Combine(Temp, "outside");
             Directory.CreateDirectory(Path.Combine(Downloads, "User", "Album"));
@@ -30,6 +32,19 @@ namespace slskd.Tests.Unit.Player
         private string Downloads { get; }
         private string Outside { get; }
         private FileService Files { get; }
+
+        private static string Resolved(string path)
+        {
+            var resolved = Path.GetPathRoot(path);
+
+            foreach (var part in path[resolved.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var next = Path.Combine(resolved, part);
+                resolved = new DirectoryInfo(next).ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? next;
+            }
+
+            return resolved;
+        }
 
         public void Dispose() => Directory.Delete(Temp, recursive: true);
 

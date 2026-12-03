@@ -236,6 +236,15 @@ namespace slskd
         public static string ConfigurationFile { get; private set; } = null;
 
         /// <summary>
+        ///     Gets the profile the application runs under; see <see cref="Profiles"/>. Read here, before any
+        ///     configuration, because it decides what the configuration is made of; so it comes from the command line
+        ///     or the environment, never from the configuration file.
+        /// </summary>
+        [Argument(default, "profile", "the profile to run under: server (the default) or desktop")]
+        [EnvironmentVariable("PROFILE")]
+        public static string Profile { get; private set; } = Profiles.Server;
+
+        /// <summary>
         ///     Gets the current configuration overlay, if one has been applied.
         /// </summary>
         public static OptionsOverlay ConfigurationOverlay => VolatileOverlayConfigurationSource?.CurrentValue;
@@ -352,6 +361,14 @@ namespace slskd
                 Log.Error($"Invalid command line input: {ex.Message.Replace(".  See inner exception for details.", string.Empty)}");
                 return;
             }
+
+            if (!Profiles.IsKnown(Profile))
+            {
+                Log.Error($"Invalid command line input: unknown profile '{Profile}'; expected one of {string.Join(", ", Profiles.Names)}");
+                return;
+            }
+
+            Profile = Profiles.Normalize(Profile);
 
             // if a user has used one of the arguments above, perform the requested task, then quit
             if (ShowVersion)
@@ -560,6 +577,11 @@ namespace slskd
             if (!string.IsNullOrEmpty(OptionsAtStartup.Logger.Loki))
             {
                 Log.Information("Forwarding logs to Grafana Loki");
+            }
+
+            if (Profile != Profiles.Server)
+            {
+                Log.Information("Running under the {Profile} profile", Profile);
             }
 
             // bootstrap the ASP.NET application
@@ -1062,6 +1084,7 @@ namespace slskd
             {
                 options.ModelBinderProviders.Insert(0, new UrlEncodingModelBinderProvider());
             })
+                .ConfigureApplicationPartManager(manager => manager.FeatureProviders.Add(new Profiles.ControllerFilter(Profile)))
                 .ConfigureApiBehaviorOptions(options =>
                 {
                     options.SuppressInferBindingSourcesForParameters = true; // explicit [FromRoute], etc
@@ -1540,15 +1563,21 @@ namespace slskd
                 dotnet_sockets
                 dotnet_threadpool
             */
-            DotNetRuntimeStats = DotNetRuntimeStatsBuilder
-                .Customize()
-                .WithGcStats()
-                .WithThreadPoolStats()
-                .WithContentionStats()
-                .WithJitStats()
-                .WithExceptionStats()
-                .WithSocketStats()
-                .StartCollecting();
+
+            // listening for these events costs CPU whether or not anything scrapes them; metrics.runtime_stats (on unless
+            // a profile or the user says otherwise) lets a machine that has no Prometheus leave them alone
+            if (OptionsAtStartup.Metrics.RuntimeStats)
+            {
+                DotNetRuntimeStats = DotNetRuntimeStatsBuilder
+                    .Customize()
+                    .WithGcStats()
+                    .WithThreadPoolStats()
+                    .WithContentionStats()
+                    .WithJitStats()
+                    .WithExceptionStats()
+                    .WithSocketStats()
+                    .StartCollecting();
+            }
 
             /*
                 https://github.com/Daniel15/prometheus-net.SystemMetrics
@@ -1592,6 +1621,7 @@ namespace slskd
             return builder
                 .AddDefaultValues(
                     targetType: typeof(Options))
+                .AddProfilePreset(Profile, AppName) // beneath every source the user controls
                 .AddEnvironmentVariables(
                     targetType: typeof(Options),
                     prefix: environmentVariablePrefix)
@@ -1605,7 +1635,8 @@ namespace slskd
                     targetType: typeof(Options),
                     multiValuedArguments,
                     commandLine: Environment.CommandLine)
-                .Add(VolatileOverlayConfigurationSource); // this must come last in order to supersede all other sources
+                .Add(VolatileOverlayConfigurationSource) // this must come after the user's sources in order to supersede them
+                .AddProfileLocks(Profile, AppName); // and this after it: what the profile keeps off stays off
         }
 
         private static IServiceCollection AddDbContext<T>(this IServiceCollection services, string connectionString)
