@@ -1,3 +1,4 @@
+import { errorMessage } from '../../../lib/errors';
 import { clearCompleted } from '../../../lib/transfers';
 import React, { useState } from 'react';
 import { toast } from 'react-toastify';
@@ -10,7 +11,7 @@ const clear = async ({ direction, setState }) => {
     await clearCompleted({ direction });
     toast.success(`Completed ${direction}s cleared!`);
   } catch (error) {
-    toast.error(error?.response?.data ?? error?.message ?? error);
+    toast.error(errorMessage(error));
   } finally {
     setState(false);
   }

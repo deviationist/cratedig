@@ -1,3 +1,4 @@
+import { errorMessage } from '../../../lib/errors';
 import { browse } from '../../../lib/shares';
 import { CodeEditor, LoaderSegment, Switch } from '../../Shared';
 import React, { useEffect, useState } from 'react';
@@ -19,7 +20,7 @@ const ContentsModal = ({ onClose, share, theme }) => {
         result = await browse({ id });
       } catch (error) {
         console.error(error);
-        setContents(error?.response?.data ?? error?.message ?? String(error));
+        setContents(errorMessage(error));
         setLoading(false);
         return;
       }

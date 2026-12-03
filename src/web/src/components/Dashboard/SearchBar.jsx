@@ -1,5 +1,6 @@
 import '../Search/Search.css';
 import { urlBase } from '../../config';
+import { errorMessage } from '../../lib/errors';
 import * as library from '../../lib/searches';
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useHistory } from 'react-router-dom';
@@ -41,9 +42,7 @@ const SearchBar = ({ server } = {}) => {
       }
     } catch (createError) {
       console.error(createError);
-      toast.error(
-        createError?.response?.data ?? createError?.message ?? createError,
-      );
+      toast.error(errorMessage(createError));
       setCreating(false);
     }
   };

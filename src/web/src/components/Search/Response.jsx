@@ -1,3 +1,4 @@
+import { errorMessage } from '../../lib/errors';
 import * as transfers from '../../lib/transfers';
 import { getDirectoryContents } from '../../lib/users';
 import { formatBytes, getDirectoryName } from '../../lib/util';
@@ -121,7 +122,7 @@ class Response extends Component {
       }
     } catch (error) {
       console.error(error);
-      toast.error(error?.response?.data ?? error?.message ?? error);
+      toast.error(errorMessage(error));
     } finally {
       this.setState({ fetchingDirectoryContents: false });
     }

@@ -1,4 +1,5 @@
 import './Search.css';
+import { errorMessage } from '../../lib/errors';
 import { createSearchHubConnection } from '../../lib/hubFactory';
 import * as library from '../../lib/searches';
 import ErrorSegment from '../Shared/ErrorSegment';
@@ -126,9 +127,7 @@ const Searches = ({ server } = {}) => {
       }
     } catch (createError) {
       console.error(createError);
-      toast.error(
-        createError?.response?.data ?? createError?.message ?? createError,
-      );
+      toast.error(errorMessage(createError));
       setCreating(false);
     }
   };
@@ -147,9 +146,7 @@ const Searches = ({ server } = {}) => {
       setRemoving(false);
     } catch (removeError) {
       console.error(removeError);
-      toast.error(
-        removeError?.response?.data ?? removeError?.message ?? removeError,
-      );
+      toast.error(errorMessage(removeError));
       setRemoving(false);
     }
   };
@@ -162,11 +159,7 @@ const Searches = ({ server } = {}) => {
       setStopping(false);
     } catch (stoppingError) {
       console.error(stoppingError);
-      toast.error(
-        stoppingError?.response?.data ??
-          stoppingError?.message ??
-          stoppingError,
-      );
+      toast.error(errorMessage(stoppingError));
       setStopping(false);
     }
   };
