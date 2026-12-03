@@ -597,7 +597,8 @@ install.
 - **Not `rcodesign`:** it is not in Homebrew and its last release is from
   November 2024. Apple's own `codesign` with a trusted certificate needs nothing
   added.
-- **Still to try on a GitHub runner:** trusting without a prompt (`sudo security
+- **Still to try on a GitHub runner** (`.github/workflows/macos.yml` does it):
+  trusting without a prompt (`sudo security
   add-trusted-cert -d … -k /Library/Keychains/System.keychain`; if the runner
   refuses for want of a user, `sudo security authorizationdb write
   com.apple.trust-settings.admin allow` first).
@@ -626,17 +627,58 @@ install.
     from it never asks for Open Anyway. That step is seen only with a download,
     from the first GitHub Release.
 
+- **`bin/release-macos <version>`** (three numbers, the app's own version):
+  - checks the keys first: a trusted identity for `macos/signing-certificate.pem`,
+    and an update key whose public half is `macos/sparkle-public-key.txt`
+    (worked out from `SPARKLE_PRIVATE_KEY` with CryptoKit,
+    `macos/Tools/SparklePublicKey.swift`, or read from the login keychain);
+  - builds with `bin/build-macos --app-version <version>` (the full build, tests
+    included), signed by the certificate's fingerprint, and refuses an app whose
+    designated requirement does not name that certificate, whose version is not
+    the release's, or that has no updater;
+  - packs the `.dmg`, then mounts it and checks the app in it strictly, as a
+    friend's Mac will;
+  - signs the `.dmg` for Sparkle (`sign_update`, the key on standard input in CI)
+    and writes `appcast.xml`: one item, the version, the minimum macOS, and the
+    download link on the release `desktop-v<version>`;
+  - with `--publish` (`--draft`), makes the GitHub Release with `gh`, with short
+    install notes for a friend; only from a clean checkout whose tag is on the
+    commit built.
+  Tried locally as 0.1.0, without publishing: the keys checked, all tests, the
+  certificate's requirement, the strict check in the `.dmg`, and Sparkle's own
+  `sign_update --verify` of the signature in the feed.
+- **Versions:** the app's is the release's (`CFBundleShortVersionString` and
+  `CFBundleVersion`, which Sparkle compares); the server's stays upstream's
+  release it is built on plus the commit. `git describe` now matches upstream's
+  number tags only (`--match '[0-9]*'`), so `desktop-v...` tags do not become the
+  server's version.
+- **The feed** is the latest release's `appcast.xml`, and GitHub's latest release
+  is the newest that is neither a draft nor a pre-release: the app's releases
+  must stay the repo's only full releases.
+- **`.github/workflows/macos.yml`:** on a `desktop-v*` tag, on `macos-15`: the
+  certificate into a keychain of its own (on the search list, trusted for code
+  signing as root, with the `authorizationdb` fallback), then
+  `bin/release-macos --publish`. A tag with anything after the version
+  (`desktop-v1.2.0-test`) makes a draft release: the pipeline tried without
+  publishing. Actions: `checkout@v7`, `setup-dotnet@v6`, `setup-node@v7` (Node
+  22, as the Docker image), `setup-python@v7` (3.13, for dmgbuild).
+- **Found in the first release:** dmgbuild's `hide_extensions` hides ".app" by
+  writing Finder information onto the bundle itself. That is outside the
+  signature, so the app in the `.dmg` failed a strict check ("Finder
+  information, or similar detritus not allowed"), which macOS can take for a
+  damaged app. Dropped (Finder hides an app's extension anyway), and the release
+  now checks the app in the `.dmg`.
+
 ### Still to build
 
-1. **`bin/release-macos`:** build, sign, package, and write `appcast.xml` signed
-   with the Sparkle key, the download links pointing at the release.
-2. **`.github/workflows/macos.yml`:** on a tag (`desktop-v*`), on a macOS runner
-   (free for a public repo): the tests, the build, signing from the secrets, and
-   a GitHub Release with the `.dmg` and `appcast.xml`.
+1. **A draft release in CI** (`desktop-v0.1.0-test`, then removed): whether the
+   runner trusts the certificate without a prompt, and the whole workflow.
+2. **The first release**, the version chosen by the owner.
 3. **Docs:** the README ("no binaries are published" stops being true), a FORK.md
    section, the About window's licence and source link (there), and a page on
    installing it for a friend.
-4. **Check:** that an update installed by Sparkle does not need Open Anyway again.
+4. **Checks:** that the downloaded `.dmg` asks for Open Anyway once, and that an
+   update installed by Sparkle does not ask again (needs two releases).
 
 ## Later: not in a phase yet
 
