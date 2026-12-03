@@ -283,6 +283,24 @@ goes is found and mostly fixed (see *Phase 0* → *Where the idle CPU goes*).
     header. A link to that page, not the previous one, so it goes to the same
     place however the search was reached. First tried as a button in the title
     bar, then in the header's row, where it pushed the search phrase aside.
+  - **Go**, in the menu bar: the page's own sections, the first nine on ⌘1 to
+    ⌘9. The page lists them for the app (`sections()` in `desktopApp.js`, kept
+    in step with the menu in `App.jsx`; `MacAppBridge.jsx` sends them, again when
+    Shared comes or goes), and opens the one asked for without loading the page
+    again; with the window closed, the page loads straight into it. Only titles
+    and paths of the page's own are taken (`PageSection.swift`, checked).
+  - **One Settings.** The menu's System is Settings in the app and opens the
+    app's own window, which gains Appearance, Log Out and Advanced; the System
+    page is reached from there, as Advanced (and is Advanced in Go).
+  - **Appearance** (Same as Mac, Light, Dark), applied as chosen to the whole
+    app (`NSApp.appearance`); the page follows it as the system's, ignoring a
+    theme saved before, and has no Theme toggle in the app.
+  - **Log Out** in place of Shut Down and Restart on the Advanced page's Info, and
+    in Settings' Account: confirmed, then the account forgotten, the server
+    restarted without one (signed out of Soulseek), and the first screen. In the
+    app, Shut Down stopped a server the app then restarted, and the server's own
+    Restart starts a server the app does not know of beside it: a Restart for an
+    option that needs one is offered only then, and done by the app.
 
 ### Checked
 
