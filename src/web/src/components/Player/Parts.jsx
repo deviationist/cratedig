@@ -4,6 +4,7 @@ import { isPlayable, trackOf } from '../../lib/player/rows';
 import { useAnalysis } from './analysis';
 import { CloseIcon, NoteIcon, PauseIcon, PlayIcon, SpinnerIcon } from './Icons';
 import { usePlayer } from './PlayerContext';
+import { usePlayList } from './PlayList';
 import { changeSetting, useSetting } from './settings';
 import React, { useEffect, useState } from 'react';
 import { Checkbox, Modal } from 'semantic-ui-react';
@@ -261,6 +262,7 @@ const SettingRow = ({ setting }) => {
  */
 export const RowPlay = ({ file }) => {
   const player = usePlayer();
+  const list = usePlayList();
 
   if (!player?.available || !isPlayable(file)) {
     return null;
@@ -276,7 +278,7 @@ export const RowPlay = ({ file }) => {
       data-mbp="player"
       onClick={(event) => {
         event.stopPropagation();
-        player.toggle(trackOf(file));
+        player.toggle(trackOf(file), { list });
       }}
       title={label}
       type="button"

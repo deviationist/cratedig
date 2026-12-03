@@ -71,6 +71,33 @@ export const PauseIcon = ({ size = 14 }) => (
   </Filled>
 );
 
+// the previous and the next track in the list: a bar and a triangle
+export const PreviousIcon = ({ size = 16 }) => (
+  <Filled size={size}>
+    <rect
+      height="13"
+      rx="1"
+      width="2.4"
+      x="5"
+      y="5.5"
+    />
+    <path d="M19 5.5v13L9 12z" />
+  </Filled>
+);
+
+export const NextIcon = ({ size = 16 }) => (
+  <Filled size={size}>
+    <path d="M5 5.5v13L15 12z" />
+    <rect
+      height="13"
+      rx="1"
+      width="2.4"
+      x="16.6"
+      y="5.5"
+    />
+  </Filled>
+);
+
 export const ReplayIcon = ({ size = 16 }) => (
   <Stroked size={size}>
     <path d="M3 12a9 9 0 1 0 2.64-6.36L3 8.28" />

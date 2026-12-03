@@ -27,6 +27,7 @@ import {
 import CompareButton from '../Compare/CompareButton';
 import { OneTaggerRowButton } from '../OneTagger/OneTagger';
 import { RowBadge, RowPlay } from '../Player/Parts';
+import { PlayList } from '../Player/PlayList';
 import {
   ColumnPicker,
   EmptyTableRow,
@@ -779,362 +780,366 @@ const FlatTransferList = ({
     ? transfersLibrary.planRowRemoval({ deleteFileOnRemoval, file: confirming })
     : null;
 
+  // the rows as the table shows them, sorted and filtered, for previous and
+  // next in the player: all of them, not only the ones drawn
   return (
-    <Segment
-      className="flatlist-segment"
-      raised
-    >
-      <div className="flatlist-summary">
-        <span>
-          {describeSelection({
-            noun: 'transfer',
-            selection,
-            total: rows.length,
-          })}
-        </span>
-        <SortHint />
-        {selection.count > 0 && (
-          <Button
-            basic
-            compact
-            onClick={() => setSelected(new Set())}
-            size="tiny"
-          >
-            Clear selection
-          </Button>
-        )}
-        <Popup
-          content={
-            <ColumnPicker
-              all={transfersLibrary.TRANSFER_COLUMNS}
-              columns={columns}
-              onChange={applyColumns}
-            />
-          }
-          on="click"
-          position="bottom right"
-          trigger={
+    <PlayList rows={rows}>
+      <Segment
+        className="flatlist-segment"
+        raised
+      >
+        <div className="flatlist-summary">
+          <span>
+            {describeSelection({
+              noun: 'transfer',
+              selection,
+              total: rows.length,
+            })}
+          </span>
+          <SortHint />
+          {selection.count > 0 && (
             <Button
               basic
-              className="flatlist-columns"
               compact
-              content="Columns"
-              icon="columns"
+              onClick={() => setSelected(new Set())}
               size="tiny"
-            />
-          }
-        />
-      </div>
-      {/*
-       * Into the footer's slot, as the search page's download is. The list is
-       * every transfer now, so the end of it is a long way from the row just
-       * ticked -- and this component sits inside Semantic's Sidebar.Pushable,
-       * which carries a transform, so anything pinned in place here travels
-       * with the scrolled content whether it is `fixed` or `sticky`.
-       */}
-      {selectedRows.length > 0 &&
-        footerSlot &&
-        createPortal(
-          <SelectionActions
-            onCancelAll={onCancelAll}
-            onCompareRequested={onCompareRequested}
-            onRemoveAll={onRemoveAll}
-            onRetryAll={onRetryAll}
-            onShareRequested={onShareRequested}
-            retrievalEnabled={retrievalEnabled}
-            rows={selectedRows}
-          />,
-          footerSlot,
-        )}
-      {/*
+            >
+              Clear selection
+            </Button>
+          )}
+          <Popup
+            content={
+              <ColumnPicker
+                all={transfersLibrary.TRANSFER_COLUMNS}
+                columns={columns}
+                onChange={applyColumns}
+              />
+            }
+            on="click"
+            position="bottom right"
+            trigger={
+              <Button
+                basic
+                className="flatlist-columns"
+                compact
+                content="Columns"
+                icon="columns"
+                size="tiny"
+              />
+            }
+          />
+        </div>
+        {/*
+         * Into the footer's slot, as the search page's download is. The list is
+         * every transfer now, so the end of it is a long way from the row just
+         * ticked -- and this component sits inside Semantic's Sidebar.Pushable,
+         * which carries a transform, so anything pinned in place here travels
+         * with the scrolled content whether it is `fixed` or `sticky`.
+         */}
+        {selectedRows.length > 0 &&
+          footerSlot &&
+          createPortal(
+            <SelectionActions
+              onCancelAll={onCancelAll}
+              onCompareRequested={onCompareRequested}
+              onRemoveAll={onRemoveAll}
+              onRetryAll={onRetryAll}
+              onShareRequested={onShareRequested}
+              retrievalEnabled={retrievalEnabled}
+              rows={selectedRows}
+            />,
+            footerSlot,
+          )}
+        {/*
         The table scrolls sideways on a phone rather than being cut off. See
         `.flatlist-scroll`: the overflow is on this element, which is the one
         `scrollParentOf` starts *above*, so it cannot be mistaken for the
         element that scrolls the page.
       */}
-      <div
-        className="flatlist-scroll"
-        ref={listRef}
-      >
-        <Table
-          className="flatlist"
-          compact
-          selectable
-          size="small"
-          // without this Semantic renders no sort arrow at all: its styles for
-          // a sorted column live under `.ui.sortable.table`, so the `sorted`
-          // prop below was setting a class nothing was listening to
-          sortable
-          /*
-           * Semantic stacks a table into blocks below 768px -- every cell
-           * `display: block; width: 100%` -- which is a reasonable default for
-           * a table of prose and ruinous for this one: the rows are positioned
-           * by arithmetic on a fixed height, so a row that becomes seven
-           * stacked blocks puts every row below it in the wrong place.
-           * Measured at 600px, each header cell was 538px wide inside a 540px
-           * table while File and Path were 19px.
-           */
-          unstackable
+        <div
+          className="flatlist-scroll"
+          ref={listRef}
         >
-          <Table.Header>
-            <Table.Row>
-              <Table.HeaderCell className="flatlist-selector">
-                <Checkbox
-                  checked={selection.all}
-                  disabled={rows.length === 0}
-                  fitted
-                  indeterminate={selection.some}
-                  onChange={(_event, data) =>
-                    setSelected(
-                      data.checked
-                        ? new Set(rows.map((r) => r.key))
-                        : new Set(),
-                    )
-                  }
-                />
-              </Table.HeaderCell>
-              {shown.map((col) => (
-                <Table.HeaderCell
-                  className={`${col.className} flatlist-sortable`}
-                  key={col.key}
-                  onClick={(event) => sortBy(col.key, event.shiftKey)}
-                  sorted={sortStateOf({ column: col.key, sort }).sorted}
-                  title={SORT_HINT}
-                >
-                  {col.label}
-                  <SortRank
-                    rank={sortStateOf({ column: col.key, sort }).rank}
+          <Table
+            className="flatlist"
+            compact
+            selectable
+            size="small"
+            // without this Semantic renders no sort arrow at all: its styles for
+            // a sorted column live under `.ui.sortable.table`, so the `sorted`
+            // prop below was setting a class nothing was listening to
+            sortable
+            /*
+             * Semantic stacks a table into blocks below 768px -- every cell
+             * `display: block; width: 100%` -- which is a reasonable default for
+             * a table of prose and ruinous for this one: the rows are positioned
+             * by arithmetic on a fixed height, so a row that becomes seven
+             * stacked blocks puts every row below it in the wrong place.
+             * Measured at 600px, each header cell was 538px wide inside a 540px
+             * table while File and Path were 19px.
+             */
+            unstackable
+          >
+            <Table.Header>
+              <Table.Row>
+                <Table.HeaderCell className="flatlist-selector">
+                  <Checkbox
+                    checked={selection.all}
+                    disabled={rows.length === 0}
+                    fitted
+                    indeterminate={selection.some}
+                    onChange={(_event, data) =>
+                      setSelected(
+                        data.checked
+                          ? new Set(rows.map((r) => r.key))
+                          : new Set(),
+                      )
+                    }
                   />
                 </Table.HeaderCell>
-              ))}
-              <Table.HeaderCell className="flatlist-actions" />
-            </Table.Row>
-          </Table.Header>
-          <Table.Body>
-            {rows.length === 0 && (
-              <EmptyTableRow columns={shown.length + 2}>
-                {describeEmpty({
-                  noun: `${direction}s`,
-                  query: filterQuery,
-                  total,
-                })}
-              </EmptyTableRow>
-            )}
-            {paddingTop > 0 && (
-              <Table.Row>
-                <Table.Cell
-                  colSpan={shown.length + 2}
-                  style={{ height: paddingTop, padding: 0 }}
-                />
-              </Table.Row>
-            )}
-            {virtualRows.map((virtual) => {
-              const row = rows[virtual.index];
-              const plan = transfersLibrary.planRowRemoval({
-                deleteFileOnRemoval,
-                file: row,
-              });
-              const searchGroup = transfersLibrary.searchGroupOf(row);
-              const fromSameSearch =
-                searchGroup === null ? [] : searchGroups.get(searchGroup);
-
-              return (
-                <Table.Row
-                  as={MeasuredRow}
-                  /*
-                   * The row's identity, for scripts injected into this
-                   * page. They used to read the peer and the folder
-                   * out of the cells, which stopped being safe the moment a
-                   * column could be hidden -- hide User and the play button
-                   * attaches to a file it cannot name.
-                   */
-                  data-filename={row.filename}
-                  // and its id, which is what slskd's own player is asked for
-                  // by (window.slskd.player)
-                  data-id={row.id}
-                  data-index={virtual.index}
-                  /*
-                   * The state too, for the same reason: an injected script can
-                   * decide from it what a row offers,
-                   * and reading it from the Progress cell would make that
-                   * depend on a column the operator can switch off.
-                   */
-                  data-state={row.state}
-                  data-username={row.username}
-                  key={row.key}
-                  measureRef={virtualizer.measureElement}
-                >
-                  <Table.Cell className="flatlist-selector">
-                    <Checkbox
-                      checked={selected.has(row.key)}
-                      fitted
-                      onChange={(event, data) =>
-                        toggle(row.key, data.checked, event)
-                      }
+                {shown.map((col) => (
+                  <Table.HeaderCell
+                    className={`${col.className} flatlist-sortable`}
+                    key={col.key}
+                    onClick={(event) => sortBy(col.key, event.shiftKey)}
+                    sorted={sortStateOf({ column: col.key, sort }).sorted}
+                    title={SORT_HINT}
+                  >
+                    {col.label}
+                    <SortRank
+                      rank={sortStateOf({ column: col.key, sort }).rank}
                     />
-                  </Table.Cell>
-                  {shown.map((col) => cell(row, col.key))}
-                  <Table.Cell className="flatlist-actions">
-                    <div className="flatlist-actions-row">
-                      {/*
-                       * Only where there is more than this row to select: a
-                       * search that produced one download has nothing to
-                       * gather, and the box beside the row already ticks it.
-                       */}
-                      {fromSameSearch.length > 1 && (
-                        <Popup
-                          content={transfersLibrary.describeSelectSearch({
-                            count: fromSameSearch.length,
-                            text: row.searchText,
-                          })}
-                          position="left center"
-                          trigger={
-                            <Icon
-                              className="flatlist-select-search"
-                              color="grey"
-                              link
-                              name="object group outline"
-                              onClick={() => selectSearch(fromSameSearch)}
-                              size="small"
-                            />
-                          }
-                        />
-                      )}
-                      {oneTaggerEnabled && <OneTaggerRowButton file={row} />}
-                      {onShareRequested && shareLinks.isShareable(row) && (
-                        <Popup
-                          content="Share: a link anyone can download this from, for a while"
-                          position="left center"
-                          trigger={
-                            <Icon
-                              color="grey"
-                              link
-                              name="share alternate"
-                              onClick={() => onShareRequested([row])}
-                              size="small"
-                            />
-                          }
-                        />
-                      )}
-                      {retrievalEnabled && (
-                        <>
-                          {transfersLibrary.isFinishedDownload(row) &&
-                            (!transfersLibrary.isRetrievable(row) ||
-                            transfersLibrary.isFileGone({
-                              file: row,
-                              refused: unavailable,
-                            }) ? (
-                              <Popup
-                                content={transfersLibrary.describeUnretrievable(
-                                  {
-                                    file: row,
-                                    gone: transfersLibrary.isFileGone({
-                                      file: row,
-                                      refused: unavailable,
-                                    }),
-                                  },
-                                )}
-                                position="left center"
-                                trigger={
-                                  <span className="transferlist-retrieve-struck">
-                                    <Icon
-                                      disabled
-                                      name="download"
-                                      size="small"
-                                    />
-                                    <Icon
-                                      className="transferlist-retrieve-strike"
-                                      color="grey"
-                                      name="ban"
-                                      size="small"
-                                    />
-                                  </span>
-                                }
-                              />
-                            ) : (
-                              <Popup
-                                content={transfersLibrary.describeRetrieval()}
-                                position="left center"
-                                trigger={
-                                  <Icon
-                                    color="grey"
-                                    disabled={retrieving === row.id}
-                                    link
-                                    loading={retrieving === row.id}
-                                    name={
-                                      retrieving === row.id
-                                        ? 'spinner'
-                                        : 'download'
-                                    }
-                                    onClick={() => retrieve(row)}
-                                    size="small"
-                                  />
-                                }
-                              />
-                            ))}
-                        </>
-                      )}
-                      {plan.offered && (
-                        <Popup
-                          content={plan.tooltip}
-                          position="left center"
-                          trigger={
-                            <Icon
-                              color="grey"
-                              disabled={removing === row.id}
-                              link
-                              loading={removing === row.id}
-                              name={
-                                removing === row.id
-                                  ? 'spinner'
-                                  : 'trash alternate'
-                              }
-                              onClick={() => askThenRemove(row)}
-                              size="small"
-                            />
-                          }
-                        />
-                      )}
-                      <Popup
-                        className="transfer-details-popup"
-                        content={<TransferDetails file={row} />}
-                        on="click"
-                        position="left center"
-                        trigger={
-                          <Icon
-                            color="grey"
-                            link
-                            name="info circle"
-                            size="small"
-                          />
-                        }
-                        wide="very"
-                      />
-                    </div>
-                  </Table.Cell>
-                </Table.Row>
-              );
-            })}
-            {paddingBottom > 0 && (
-              <Table.Row>
-                <Table.Cell
-                  colSpan={shown.length + 2}
-                  style={{ height: paddingBottom, padding: 0 }}
-                />
+                  </Table.HeaderCell>
+                ))}
+                <Table.HeaderCell className="flatlist-actions" />
               </Table.Row>
-            )}
-          </Table.Body>
-        </Table>
-      </div>
-      {confirming && (
-        <ConfirmRemovalModal
-          busy={removing === confirming.id}
-          onCancel={() => setConfirming(null)}
-          onConfirm={() => remove(confirming)}
-          plan={removalPlan}
-        />
-      )}
-    </Segment>
+            </Table.Header>
+            <Table.Body>
+              {rows.length === 0 && (
+                <EmptyTableRow columns={shown.length + 2}>
+                  {describeEmpty({
+                    noun: `${direction}s`,
+                    query: filterQuery,
+                    total,
+                  })}
+                </EmptyTableRow>
+              )}
+              {paddingTop > 0 && (
+                <Table.Row>
+                  <Table.Cell
+                    colSpan={shown.length + 2}
+                    style={{ height: paddingTop, padding: 0 }}
+                  />
+                </Table.Row>
+              )}
+              {virtualRows.map((virtual) => {
+                const row = rows[virtual.index];
+                const plan = transfersLibrary.planRowRemoval({
+                  deleteFileOnRemoval,
+                  file: row,
+                });
+                const searchGroup = transfersLibrary.searchGroupOf(row);
+                const fromSameSearch =
+                  searchGroup === null ? [] : searchGroups.get(searchGroup);
+
+                return (
+                  <Table.Row
+                    as={MeasuredRow}
+                    /*
+                     * The row's identity, for scripts injected into this
+                     * page. They used to read the peer and the folder
+                     * out of the cells, which stopped being safe the moment a
+                     * column could be hidden -- hide User and the play button
+                     * attaches to a file it cannot name.
+                     */
+                    data-filename={row.filename}
+                    // and its id, which is what slskd's own player is asked for
+                    // by (window.slskd.player)
+                    data-id={row.id}
+                    data-index={virtual.index}
+                    /*
+                     * The state too, for the same reason: an injected script can
+                     * decide from it what a row offers,
+                     * and reading it from the Progress cell would make that
+                     * depend on a column the operator can switch off.
+                     */
+                    data-state={row.state}
+                    data-username={row.username}
+                    key={row.key}
+                    measureRef={virtualizer.measureElement}
+                  >
+                    <Table.Cell className="flatlist-selector">
+                      <Checkbox
+                        checked={selected.has(row.key)}
+                        fitted
+                        onChange={(event, data) =>
+                          toggle(row.key, data.checked, event)
+                        }
+                      />
+                    </Table.Cell>
+                    {shown.map((col) => cell(row, col.key))}
+                    <Table.Cell className="flatlist-actions">
+                      <div className="flatlist-actions-row">
+                        {/*
+                         * Only where there is more than this row to select: a
+                         * search that produced one download has nothing to
+                         * gather, and the box beside the row already ticks it.
+                         */}
+                        {fromSameSearch.length > 1 && (
+                          <Popup
+                            content={transfersLibrary.describeSelectSearch({
+                              count: fromSameSearch.length,
+                              text: row.searchText,
+                            })}
+                            position="left center"
+                            trigger={
+                              <Icon
+                                className="flatlist-select-search"
+                                color="grey"
+                                link
+                                name="object group outline"
+                                onClick={() => selectSearch(fromSameSearch)}
+                                size="small"
+                              />
+                            }
+                          />
+                        )}
+                        {oneTaggerEnabled && <OneTaggerRowButton file={row} />}
+                        {onShareRequested && shareLinks.isShareable(row) && (
+                          <Popup
+                            content="Share: a link anyone can download this from, for a while"
+                            position="left center"
+                            trigger={
+                              <Icon
+                                color="grey"
+                                link
+                                name="share alternate"
+                                onClick={() => onShareRequested([row])}
+                                size="small"
+                              />
+                            }
+                          />
+                        )}
+                        {retrievalEnabled && (
+                          <>
+                            {transfersLibrary.isFinishedDownload(row) &&
+                              (!transfersLibrary.isRetrievable(row) ||
+                              transfersLibrary.isFileGone({
+                                file: row,
+                                refused: unavailable,
+                              }) ? (
+                                <Popup
+                                  content={transfersLibrary.describeUnretrievable(
+                                    {
+                                      file: row,
+                                      gone: transfersLibrary.isFileGone({
+                                        file: row,
+                                        refused: unavailable,
+                                      }),
+                                    },
+                                  )}
+                                  position="left center"
+                                  trigger={
+                                    <span className="transferlist-retrieve-struck">
+                                      <Icon
+                                        disabled
+                                        name="download"
+                                        size="small"
+                                      />
+                                      <Icon
+                                        className="transferlist-retrieve-strike"
+                                        color="grey"
+                                        name="ban"
+                                        size="small"
+                                      />
+                                    </span>
+                                  }
+                                />
+                              ) : (
+                                <Popup
+                                  content={transfersLibrary.describeRetrieval()}
+                                  position="left center"
+                                  trigger={
+                                    <Icon
+                                      color="grey"
+                                      disabled={retrieving === row.id}
+                                      link
+                                      loading={retrieving === row.id}
+                                      name={
+                                        retrieving === row.id
+                                          ? 'spinner'
+                                          : 'download'
+                                      }
+                                      onClick={() => retrieve(row)}
+                                      size="small"
+                                    />
+                                  }
+                                />
+                              ))}
+                          </>
+                        )}
+                        {plan.offered && (
+                          <Popup
+                            content={plan.tooltip}
+                            position="left center"
+                            trigger={
+                              <Icon
+                                color="grey"
+                                disabled={removing === row.id}
+                                link
+                                loading={removing === row.id}
+                                name={
+                                  removing === row.id
+                                    ? 'spinner'
+                                    : 'trash alternate'
+                                }
+                                onClick={() => askThenRemove(row)}
+                                size="small"
+                              />
+                            }
+                          />
+                        )}
+                        <Popup
+                          className="transfer-details-popup"
+                          content={<TransferDetails file={row} />}
+                          on="click"
+                          position="left center"
+                          trigger={
+                            <Icon
+                              color="grey"
+                              link
+                              name="info circle"
+                              size="small"
+                            />
+                          }
+                          wide="very"
+                        />
+                      </div>
+                    </Table.Cell>
+                  </Table.Row>
+                );
+              })}
+              {paddingBottom > 0 && (
+                <Table.Row>
+                  <Table.Cell
+                    colSpan={shown.length + 2}
+                    style={{ height: paddingBottom, padding: 0 }}
+                  />
+                </Table.Row>
+              )}
+            </Table.Body>
+          </Table>
+        </div>
+        {confirming && (
+          <ConfirmRemovalModal
+            busy={removing === confirming.id}
+            onCancel={() => setConfirming(null)}
+            onConfirm={() => remove(confirming)}
+            plan={removalPlan}
+          />
+        )}
+      </Segment>
+    </PlayList>
   );
 };
 
