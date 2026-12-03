@@ -1,4 +1,5 @@
 import './Search.css';
+import { errorMessage } from '../../lib/errors';
 import { createSearchHubConnection } from '../../lib/hubFactory';
 import { usePullRefresh } from '../../lib/pullToRefresh';
 import { createEnterToSearch } from '../../lib/searchEnter';
@@ -181,9 +182,7 @@ const Searches = ({ server } = {}) => {
       return id;
     } catch (createError) {
       console.error(createError);
-      toast.error(
-        createError?.response?.data ?? createError?.message ?? createError,
-      );
+      toast.error(errorMessage(createError));
       setCreating(false);
       return undefined;
     }
@@ -270,9 +269,7 @@ const Searches = ({ server } = {}) => {
       setRemoving(false);
     } catch (removeError) {
       console.error(removeError);
-      toast.error(
-        removeError?.response?.data ?? removeError?.message ?? removeError,
-      );
+      toast.error(errorMessage(removeError));
       setRemoving(false);
     }
   };
@@ -356,11 +353,7 @@ const Searches = ({ server } = {}) => {
       setStopping(false);
     } catch (stoppingError) {
       console.error(stoppingError);
-      toast.error(
-        stoppingError?.response?.data ??
-          stoppingError?.message ??
-          stoppingError,
-      );
+      toast.error(errorMessage(stoppingError));
       setStopping(false);
     }
   };

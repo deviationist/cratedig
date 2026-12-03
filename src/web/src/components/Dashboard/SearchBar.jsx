@@ -1,5 +1,6 @@
 import '../Search/Search.css';
 import { urlBase } from '../../config';
+import { errorMessage } from '../../lib/errors';
 import { createEnterToSearch } from '../../lib/searchEnter';
 import * as library from '../../lib/searches';
 import * as watchLibrary from '../../lib/watches';
@@ -55,9 +56,7 @@ const SearchBar = ({ server } = {}) => {
       return id;
     } catch (createError) {
       console.error(createError);
-      toast.error(
-        createError?.response?.data ?? createError?.message ?? createError,
-      );
+      toast.error(errorMessage(createError));
       setCreating(false);
       return undefined;
     }

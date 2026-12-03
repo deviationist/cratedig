@@ -1,5 +1,6 @@
 import './Transfers.css';
 import * as compareLibrary from '../../lib/compare';
+import { errorMessage } from '../../lib/errors';
 import * as oneTaggerLibrary from '../../lib/oneTagger';
 import { cardRows } from '../../lib/player/queue';
 import { usePullRefresh } from '../../lib/pullToRefresh';
@@ -313,7 +314,7 @@ const Transfers = ({ direction, server }) => {
       if (!suppressStateChange) setRetrying(false);
     } catch (error) {
       console.error(error);
-      toast.error(error?.response?.data ?? error?.message ?? error);
+      toast.error(errorMessage(error));
       if (!suppressStateChange) setRetrying(false);
     }
   };
@@ -337,7 +338,7 @@ const Transfers = ({ direction, server }) => {
       if (!suppressStateChange) setCancelling(false);
     } catch (error) {
       console.error(error);
-      toast.error(error?.response?.data ?? error?.message ?? error);
+      toast.error(errorMessage(error));
       if (!suppressStateChange) setCancelling(false);
     }
   };
@@ -376,7 +377,7 @@ const Transfers = ({ direction, server }) => {
       return { data: response?.data, ok: true };
     } catch (error) {
       console.error(error);
-      toast.error(error?.response?.data ?? error?.message ?? error);
+      toast.error(errorMessage(error));
       if (!suppressStateChange) setRemoving(false);
       return { error, ok: false };
     }
