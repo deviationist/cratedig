@@ -1,17 +1,23 @@
 #!/usr/bin/env bash
 # Builds the ffmpeg and ffprobe the Mac app ships, from source.
 #
-# LGPL only (no --enable-gpl, no external libraries), audio only, and only what the server asks of it: decoding to
-# PCM for waveforms, analysis and comparison (Player/MediaTool.cs, Player/Builtin/BuiltinAnalyser.cs,
-# Transfers/Compare/Builtin/BuiltinCompare.cs), probing, hashing a stream copy, and AAC for the few formats the Mac's
-# web view does not play as they are (WMA, APE, WavPack). The demuxers are the ones MediaTool's -format_whitelist
-# allows; anything else is refused there anyway.
+# LGPL only (no --enable-gpl), and only what the server asks of it: decoding to PCM for waveforms, analysis and
+# comparison (Player/MediaTool.cs, Player/Builtin/BuiltinAnalyser.cs, Transfers/Compare/Builtin/BuiltinCompare.cs),
+# probing, hashing a stream copy, AAC for the few formats the Mac's web view does not play as they are (WMA, APE,
+# WavPack), and writing the formats audio conversion makes (Transfers/Conversion, docs/audio-conversion.md): AIFF,
+# WAV, FLAC, ALAC and AAC in M4A, and MP3, with the cover made again as a JPEG. The demuxers are the ones MediaTool's
+# -format_whitelist allows; anything else is refused there anyway.
 #
-# Nothing is linked but the system's own libraries, so the binaries run on any Mac at or above MIN_MACOS.
+# One library from outside ffmpeg: LAME, for MP3, which ffmpeg has no encoder of its own for. LGPL as well, built from
+# its source here and linked in statically. Nothing else is linked but the system's own libraries, so the binaries
+# run on any Mac at or above MIN_MACOS.
 set -euo pipefail
 
 FFMPEG_VERSION=9.1
 FFMPEG_SHA256=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
+# from the LAME project's own downloads (lame.sourceforge.io); the checksum is also Homebrew's for the same release
+LAME_VERSION=4.0
+LAME_SHA256=3df5124d5ad3a98312ffd7ba6a9b36230e4f8a3e66d3ce0f425e336c32d216eb
 MIN_MACOS=${MIN_MACOS:-13.0}
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -56,6 +62,34 @@ fi
 
 echo "$FFMPEG_SHA256  $tarball" | shasum -a 256 -c -
 
+lame_tarball=$work/download/lame-$LAME_VERSION.tar.gz
+lame_src=$work/lame-$LAME_VERSION
+
+if [ ! -f "$lame_tarball" ]; then
+  printf '\n%s\n' "downloading LAME $LAME_VERSION"
+  curl -fsSL "https://downloads.sourceforge.net/project/lame/lame/$LAME_VERSION/lame-$LAME_VERSION.tar.gz" \
+    -o "$lame_tarball.part"
+  mv "$lame_tarball.part" "$lame_tarball"
+fi
+
+echo "$LAME_SHA256  $lame_tarball" | shasum -a 256 -c -
+
+# LAME first, as a static library in the prefix ffmpeg is pointed at. The library alone: no lame command (the
+# frontend) and no mpg123 decoder, which only the command uses. It still calls legacy ID3 functions it does not
+# declare, which C23 refuses, so it is compiled as the C before that (as Homebrew does)
+rm -rf "$lame_src" "$work/prefix"
+tar -xzf "$lame_tarball" -C "$work"
+printf '\n%s\n' "LAME"
+(
+  cd "$lame_src"
+  ac_cv_prog_cc_c23=no CC=clang \
+    CFLAGS="-O2 -arch arm64 -mmacosx-version-min=$MIN_MACOS -Wno-implicit-function-declaration" \
+    ./configure --prefix="$work/prefix" --enable-static --disable-shared \
+      --disable-frontend --disable-decoder --disable-gtktest --disable-dependency-tracking \
+    > "$work/lame-configure.log" 2>&1 || { tail -40 "$work/lame-configure.log"; exit 1; }
+  make -j"$(sysctl -n hw.ncpu)" install > "$work/lame-make.log" 2>&1 || { tail -40 "$work/lame-make.log"; exit 1; }
+)
+
 rm -rf "$src"
 tar -xf "$tarball" -C "$work"
 cd "$src"
@@ -80,20 +114,20 @@ printf '\n%s\n' "configure"
   --prefix="$work/prefix" \
   --cc=clang \
   --arch=arm64 \
-  --extra-cflags="-mmacosx-version-min=$MIN_MACOS" \
-  --extra-ldflags="-mmacosx-version-min=$MIN_MACOS" \
+  --extra-cflags="-mmacosx-version-min=$MIN_MACOS -I$work/prefix/include" \
+  --extra-ldflags="-mmacosx-version-min=$MIN_MACOS -L$work/prefix/lib" \
   --enable-static --disable-shared \
-  --disable-autodetect --enable-zlib \
+  --disable-autodetect --enable-zlib --enable-libmp3lame \
   --disable-everything --disable-doc --disable-debug --disable-network \
-  --disable-avdevice --disable-swscale --disable-ffplay \
+  --disable-avdevice --enable-swscale --disable-ffplay \
   --enable-ffmpeg --enable-ffprobe \
   --enable-protocol=file,pipe \
   --enable-demuxer=mp3,flac,aiff,wav,w64,mov,aac,ogg,ape,asf,wv,matroska \
   --enable-decoder="$(join "${decoders[@]}")" \
   --enable-parser=mpegaudio,flac,aac,aac_latm,vorbis,opus,ac3,dca,mlp,mjpeg,png \
-  --enable-encoder=aac,pcm_s16le,pcm_s32le,pcm_f32le \
-  --enable-muxer=mp4,pcm_s16le,pcm_s32le,pcm_f32le,hash \
-  --enable-filter=aresample,aformat,anull,atrim,asetnsamples \
+  --enable-encoder=aac,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_s16be,pcm_s24be,pcm_s32be,flac,alac,mjpeg,libmp3lame \
+  --enable-muxer=mp4,ipod,aiff,wav,flac,mp3,pcm_s16le,pcm_s32le,pcm_f32le,hash \
+  --enable-filter=aresample,aformat,anull,atrim,asetnsamples,scale \
   --enable-bsf=aac_adtstoasc \
   | tee "$work/configure.log" | sed -n '/^License:/p'
 
@@ -103,16 +137,24 @@ make -j"$(sysctl -n hw.ncpu)" > "$work/make.log" 2>&1 || { tail -40 "$work/make.
 cp ffmpeg ffprobe "$out/"
 strip -x "$out/ffmpeg" "$out/ffprobe"
 
-# the LGPL asks that the licence, and where the source is, travel with the binaries
+# the LGPL asks that the licence, and where the source is, travel with the binaries: ffmpeg's and LAME's
 cp LICENSE.md COPYING.LGPLv2.1 "$out/"
+cp "$lame_src/COPYING" "$out/COPYING.LAME"
 cat > "$out/SOURCE.txt" <<EOF
 ffmpeg $FFMPEG_VERSION, built from https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz
 (sha256 $FFMPEG_SHA256) by bin/build-ffmpeg-macos in https://github.com/deviationist/cratedig,
 which holds the exact configuration. Licensed under the LGPL v2.1 or later; see COPYING.LGPLv2.1.
+
+It includes LAME $LAME_VERSION, built from
+https://downloads.sourceforge.net/project/lame/lame/$LAME_VERSION/lame-$LAME_VERSION.tar.gz
+(sha256 $LAME_SHA256) by the same script and linked in statically. Licensed under the LGPL; see COPYING.LAME.
 EOF
 
 printf '\n%s\n' "$out"
 ls -la "$out"
 otool -L "$out/ffmpeg" | tail -n +2
+
+# what this ffmpeg was built by, so bin/publish-macos builds it again when the script changes
+shasum -a 256 "$root/bin/build-ffmpeg-macos" | cut -d' ' -f1 > "$out.built-by"
 
 printf '\n%s\n' "ffmpeg built"
