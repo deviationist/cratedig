@@ -1,6 +1,7 @@
 import { labelSide, markOpacity, runs } from '../../lib/player/lanes';
 import { SETTINGS } from '../../lib/player/remember';
 import { isPlayable, trackOf } from '../../lib/player/rows';
+import * as transfers from '../../lib/transfers';
 import { useAnalysis } from './analysis';
 import { CloseIcon, NoteIcon, PauseIcon, PlayIcon, SpinnerIcon } from './Icons';
 import { usePlayer } from './PlayerContext';
@@ -268,6 +269,24 @@ export const RowPlay = ({ file }) => {
     return null;
   }
 
+  // a file the server says has gone cannot be played; saying so here beats a
+  // play that ends in "not on disk any more" in the bar
+  if (transfers.isFileMissing(file)) {
+    return (
+      <button
+        aria-label={`Cannot play ${trackOf(file).title}: its file is missing`}
+        className="player-row-play"
+        data-mbp="player"
+        disabled
+        onClick={(event) => event.stopPropagation()}
+        title={transfers.describeMissing}
+        type="button"
+      >
+        <PlayIcon size={12} />
+      </button>
+    );
+  }
+
   const mine = player.current?.id === file.id;
   const label = mine && player.playing ? 'Pause' : 'Play';
 
@@ -307,8 +326,14 @@ export const RowPlay = ({ file }) => {
 export const RowBadge = ({ file }) => {
   const player = usePlayer();
   const [open, setOpen] = useState(false);
-  const enabled = Boolean(player?.analysisOn) && isPlayable(file);
   const listed = file?.analysis ?? null;
+
+  // a verdict saved before the file went is still true and still shown; asking
+  // for one that was never made, of a file that is not there, can only fail
+  const enabled =
+    Boolean(player?.analysisOn) &&
+    isPlayable(file) &&
+    (Boolean(listed) || !transfers.isFileMissing(file));
   const answer = useAnalysis(file?.id, {
     enabled: enabled && (!listed || open),
     wait: Boolean(listed),

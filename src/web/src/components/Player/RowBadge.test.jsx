@@ -1,5 +1,5 @@
 import * as api from '../../lib/player/api';
-import { RowBadge } from './Parts';
+import { RowBadge, RowPlay } from './Parts';
 import React from 'react';
 import ReactDOM from 'react-dom';
 import { act } from 'react-dom/test-utils';
@@ -9,8 +9,10 @@ jest.mock('../../lib/player/api', () => ({
   getAnalysis: jest.fn(),
 }));
 
+jest.mock('./PlayList', () => ({ usePlayList: () => undefined }));
+
 jest.mock('./PlayerContext', () => ({
-  usePlayer: () => ({ analysisOn: true, play: jest.fn() }),
+  usePlayer: () => ({ analysisOn: true, available: true, play: jest.fn() }),
 }));
 
 const file = (extra) => ({
@@ -77,5 +79,56 @@ describe('RowBadge', () => {
 
     expect(api.getAnalysis).toHaveBeenCalledWith(row.id, { wait: false });
     expect(container.querySelector('.player-badge-pending')).not.toBeNull();
+  });
+
+  it('does not ask about a never-analysed row whose file has gone', async () => {
+    expect.hasAssertions();
+
+    await mount(file({ localFileExists: false }));
+
+    expect(api.getAnalysis).not.toHaveBeenCalled();
+  });
+
+  it('keeps a verdict made before the file went', async () => {
+    expect.hasAssertions();
+
+    await mount(
+      file({
+        analysis: { headline: 'Clipped', level: 'warn' },
+        localFileExists: false,
+      }),
+    );
+
+    expect(container.querySelector('.player-badge-warn')).not.toBeNull();
+  });
+
+  it('draws the play button of a missing file disabled, saying why', async () => {
+    expect.hasAssertions();
+
+    await act(async () => {
+      ReactDOM.render(
+        <RowPlay file={file({ localFileExists: false })} />,
+        container,
+      );
+    });
+
+    const button = container.querySelector('button.player-row-play');
+    expect(button.disabled).toBe(true);
+    expect(button.title).toMatch(/no longer on disk/u);
+  });
+
+  it('draws the play button of a file that is there as usual', async () => {
+    expect.hasAssertions();
+
+    await act(async () => {
+      ReactDOM.render(
+        <RowPlay file={file({ localFileExists: true })} />,
+        container,
+      );
+    });
+
+    expect(container.querySelector('button.player-row-play').disabled).toBe(
+      false,
+    );
   });
 });

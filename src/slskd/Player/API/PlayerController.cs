@@ -359,6 +359,15 @@ public class PlayerController : ControllerBase
     public IActionResult DeleteSavedAnalyses()
         => Ok(new SavedAnalysesResponse { Configured = Analysis.Configured, Downloads = AnalysisStore.Clear() });
 
+    /// <summary>
+    ///     What to say of a finished download whose file is not there: where it was, so that whoever moved it can
+    ///     tell. A blank 404 reads the same as a download that does not exist.
+    /// </summary>
+    private static string GoneMessage(Transfer download)
+        => string.IsNullOrWhiteSpace(download?.LocalFilename)
+            ? "No file was recorded for this download"
+            : $"The file is no longer at {download.LocalFilename}";
+
     private (Guid Id, FileInfo File, IActionResult Refusal) Resolve(string id, string ticket = null, bool requireTicket = false)
     {
         if (Program.IsRelayAgent || !OptionsMonitor.CurrentValue.Player.Enabled)
@@ -390,6 +399,7 @@ public class PlayerController : ControllerBase
         {
             Unplayable.NotYet => Conflict("The download has not finished yet"),
             Unplayable.Refused => StatusCode(403, "Not a file the player will open"),
+            Unplayable.Gone => NotFound(GoneMessage(download)),
             _ => NotFound(),
         };
 

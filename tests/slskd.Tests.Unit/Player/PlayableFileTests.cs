@@ -88,6 +88,16 @@ namespace slskd.Tests.Unit.Player
         }
 
         [Fact]
+        public void A_file_whose_whole_folder_has_left_is_gone_too()
+        {
+            // an album folder moved into a library takes every file with it, and the folder is what is missing
+            var download = Finished(Path.Combine(Downloads, "User", "Moved Album", "01 Track.flac"));
+
+            Assert.Null(PlayableFile.Resolve(download, Downloads, Files, out var reason));
+            Assert.Equal(Unplayable.Gone, reason);
+        }
+
+        [Fact]
         public void A_recorded_file_outside_the_downloads_directory_is_refused()
         {
             var download = Finished(Write(Path.Combine(Outside, "x.flac")));
