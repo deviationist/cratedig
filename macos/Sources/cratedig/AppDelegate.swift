@@ -546,6 +546,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(.separator())
+        // the search field, from anywhere: what ⌘F is in a Mac app
+        edit.addItem(withTitle: "Find\u{2026}", action: #selector(find(_:)), keyEquivalent: "f")
         main.addItem(submenu: edit, title: "Edit")
 
         let view = NSMenu(title: "View")
@@ -570,6 +573,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func reload(_ sender: Any?) { window.reload() }
+
+    /// Edit > Find: the window, on the list of searches, with the caret in the search field.
+    @objc private func find(_ sender: Any?) {
+        // first: with the window closed there is no page, and the one it opens goes straight to the searches
+        window.find()
+        showMainWindow(sender)
+    }
 
     // MARK: - Go
 

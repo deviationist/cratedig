@@ -998,6 +998,7 @@ const FlatTransferList = ({
                     {shown.map((col) => cell(row, col.key))}
                     <Table.Cell className="flatlist-actions">
                       <div className="flatlist-actions-row">
+                        <ShowInFinderButton file={row} />
                         {/*
                          * Only where there is more than this row to select: a
                          * search that produced one download has nothing to
@@ -1022,7 +1023,6 @@ const FlatTransferList = ({
                           />
                         )}
                         {oneTaggerEnabled && <OneTaggerRowButton file={row} />}
-                        <ShowInFinderButton file={row} />
                         {onConvertRequested && (
                           <ConvertRowButton
                             file={row}

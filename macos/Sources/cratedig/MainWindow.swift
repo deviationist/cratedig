@@ -415,6 +415,17 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         }
     }
 
+    /// Edit > Find: the list of searches with the caret in its field (src/web/src/lib/desktopApp.js); once the page
+    /// loads, where there is none yet, which opens with the caret there.
+    func find() {
+        if let webView {
+            webView.evaluateJavaScript(
+                "window.cratedigFind ? window.cratedigFind() : window.cratedigGo && window.cratedigGo('/searches');")
+        } else {
+            pendingSection = "/searches"
+        }
+    }
+
     /// Shows `banner` above the page, or takes it away when nil. Kept across page loads until changed.
     func setBanner(_ banner: Banner?, action: (() -> Void)? = nil, other: (() -> Void)? = nil) {
         guard banner != self.banner || (banner != nil && bannerHost == nil) else { return }

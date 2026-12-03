@@ -227,3 +227,37 @@ export const listenForWindowHeader = (header) => {
     observer?.disconnect();
   };
 };
+
+/**
+ * Takes the app's Find (Edit > Find…, ⌘F): `window.cratedigFind()`, passed
+ * to `find`.
+ * @param {Function} find - Opens the search and puts the caret in its field.
+ * @returns {Function} What takes it away again.
+ */
+export const listenForFind = (find) => {
+  window.cratedigFind = () => find();
+
+  return () => {
+    delete window.cratedigFind;
+  };
+};
+
+/**
+ * Focuses the field `selector` finds and selects what is in it, once it is
+ * there: at once on a page that already has it, or as the page that has it
+ * opens.
+ * @param {string} selector - The field.
+ * @param {number} frames - How many frames to wait for it at most.
+ */
+export const focusWhenThere = (selector, frames = 30) => {
+  const field = document.querySelector(selector);
+  if (field) {
+    field.focus();
+    field.select?.();
+    return;
+  }
+
+  if (frames > 0) {
+    requestAnimationFrame(() => focusWhenThere(selector, frames - 1));
+  }
+};

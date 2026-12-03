@@ -31,6 +31,22 @@ const MacAppBridge = ({ options }) => {
     );
   }, [history]);
 
+  // Find (⌘F): the search field, on the list of searches, ready to type in
+  useEffect(() => {
+    if (!desktopApp.inMacApp()) {
+      return undefined;
+    }
+
+    return desktopApp.listenForFind(() => {
+      const searches = `${urlBase}/searches`;
+      if (history.location.pathname !== searches) {
+        history.push(searches);
+      }
+
+      desktopApp.focusWhenThere('.search-input input');
+    });
+  }, [history]);
+
   // the menu as the window's title bar: its height, and presses on its empty
   // space (lib/desktopApp); rendered beside the menu, so the menu is there
   useEffect(() => {

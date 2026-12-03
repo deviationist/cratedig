@@ -1,7 +1,9 @@
 import {
   canShowInFinder,
+  focusWhenThere,
   hasFileToShow,
   isHeaderSpace,
+  listenForFind,
   listenForSections,
   listenForWindowHeader,
   logOut,
@@ -230,5 +232,46 @@ describe("the menu as the Mac app's title bar", () => {
     press(space);
 
     expect(windowMessages()).toEqual([]);
+  });
+});
+
+describe('Find, from the Mac app', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+    delete window.cratedigFind;
+  });
+
+  it("takes the app's Find, and lets it go", () => {
+    const find = jest.fn();
+    const stop = listenForFind(find);
+    window.cratedigFind();
+
+    expect(find).toHaveBeenCalledTimes(1);
+
+    stop();
+
+    expect(window.cratedigFind).toBeUndefined();
+  });
+
+  it('puts the caret in a field that is there, with its text selected', () => {
+    document.body.innerHTML =
+      '<div class="search-input"><input value="older search" /></div>';
+    const field = document.querySelector('input');
+    focusWhenThere('.search-input input');
+
+    expect(document.activeElement).toBe(field);
+    expect(field.selectionStart).toBe(0);
+    expect(field.selectionEnd).toBe('older search'.length);
+  });
+
+  it('waits for a field that is not there yet', () => {
+    jest.useFakeTimers();
+    focusWhenThere('.search-input input');
+    document.body.innerHTML = '<div class="search-input"><input /></div>';
+    jest.advanceTimersByTime(100);
+
+    expect(document.activeElement).toBe(document.querySelector('input'));
+
+    jest.useRealTimers();
   });
 });
