@@ -41,7 +41,7 @@ const VIEWPORT_MARGIN = 8;
    Sliding costs the arrow its alignment with the icon -- Semantic draws it as
    a :before at a fixed spot rather than through Popper's arrow modifier --
    which is the lesser of the two problems. */
-const detailsPopperModifiers = [
+export const detailsPopperModifiers = [
   {
     name: 'flip',
     options: {

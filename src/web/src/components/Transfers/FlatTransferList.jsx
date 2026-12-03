@@ -40,6 +40,7 @@ import MissingFileMark from './MissingFileMark';
 import TransferDetails from './TransferDetails';
 import {
   ConfirmRemovalModal,
+  detailsPopperModifiers,
   getColor,
   isQueuedState,
   isRetryableState,
@@ -1105,6 +1106,7 @@ const FlatTransferList = ({
                           className="transfer-details-popup"
                           content={<TransferDetails file={row} />}
                           on="click"
+                          popperModifiers={detailsPopperModifiers}
                           position="left center"
                           trigger={
                             <Icon

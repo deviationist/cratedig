@@ -191,6 +191,7 @@
 
 .transfer-details {
   max-height: calc(100vh - 6rem);
+  max-height: calc(100dvh - 6rem);
   overflow-y: auto;
 }
 
