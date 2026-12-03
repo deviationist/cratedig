@@ -4,6 +4,7 @@ import { usePullRefresh } from '../../lib/pullToRefresh';
 import { createEnterToSearch } from '../../lib/searchEnter';
 import * as library from '../../lib/searches';
 import * as watchLibrary from '../../lib/watches';
+import AppContext from '../AppContext';
 import ErrorSegment from '../Shared/ErrorSegment';
 import LoaderSegment from '../Shared/LoaderSegment';
 import PlaceholderSegment from '../Shared/PlaceholderSegment';
@@ -11,7 +12,7 @@ import SearchDetail from './Detail/SearchDetail';
 import ClearSearchesModal from './List/ClearSearchesModal';
 import SearchList from './List/SearchList';
 import WatchModal from './WatchModal';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useHistory, useParams, useRouteMatch } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { Button, Icon, Input, Popup, Segment } from 'semantic-ui-react';
@@ -160,11 +161,15 @@ const Searches = ({ server } = {}) => {
       setCreating(true);
       await library.create({ id, searchText });
 
-      try {
-        ref.value = '';
-        ref.focus();
-      } catch {
-        // we are probably repeating an existing search; the input isn't mounted.  no-op.
+      // emptied only when the text came from it: a search repeated from a row
+      // or a search's page leaves whatever is being typed there alone
+      if (!search) {
+        try {
+          ref.value = '';
+          ref.focus();
+        } catch {
+          // the input isn't mounted: no-op
+        }
       }
 
       setCreating(false);
@@ -333,6 +338,16 @@ const Searches = ({ server } = {}) => {
     }
   };
 
+  // Search Again from a row of the list, as the search's own Search Again does
+  // it (searches.search_again): a new search beside the old one, so the two
+  // can be compared, or the same one run again in place. Either way the list
+  // stays on screen
+  const { options } = useContext(AppContext) ?? {};
+  const searchAgainInPlace = options?.searches?.searchAgain === 'rerun';
+
+  const searchAgain = (search) =>
+    searchAgainInPlace ? rerun(search) : create({ search: search.searchText });
+
   // stop an in-progress search
   const stop = async (search) => {
     try {
@@ -487,7 +502,9 @@ const Searches = ({ server } = {}) => {
           error={error}
           onClear={() => setConfirmingClear(true)}
           onRemove={remove}
+          onSearchAgain={searchAgain}
           onStop={stop}
+          searchAgainInPlace={searchAgainInPlace}
           searches={searches}
           watches={watches}
         />

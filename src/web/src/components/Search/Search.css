@@ -420,3 +420,14 @@
     display: none !important;
   }
 }
+
+/* Search Again beside the delete icon in a row of the list (List/SearchListRow):
+   the two on one line, the refresh in the muted grey of the row's other icons */
+.search-list-action-cell {
+  white-space: nowrap;
+}
+
+.search-list-action-cell .icon.search-list-again {
+  color: grey;
+  margin-right: 0.6em;
+}

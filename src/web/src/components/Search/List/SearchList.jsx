@@ -11,7 +11,9 @@ const SearchList = ({
   error = undefined,
   onClear = () => {},
   onRemove = () => {},
+  onSearchAgain = undefined,
   onStop = () => {},
+  searchAgainInPlace = false,
   searches = {},
   watches = {},
 }) => {
@@ -100,8 +102,10 @@ const SearchList = ({
                     <SearchListRow
                       key={search.id}
                       onRemove={onRemove}
+                      onSearchAgain={onSearchAgain}
                       onStop={onStop}
                       search={search}
+                      searchAgainInPlace={searchAgainInPlace}
                       watch={watches[search.id]}
                     />
                   ))}
