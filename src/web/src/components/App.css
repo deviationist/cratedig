@@ -1121,11 +1121,12 @@ time {
    single-icon columns cost five lots of cell padding and read as five
    unrelated things.
 
-   Sized to the five icons and the gaps between them, with the gap narrowed to
-   suit: whatever this column does not take, the filename does. Not every row
-   has all five, but the column is one width for the whole table. */
+   Sized to the five icons, at the row text's size, and the gaps between them,
+   with the gap narrowed to suit: whatever this column does not take, the
+   filename does. Not every row has all five, but the column is one width for
+   the whole table. */
 .flatlist-actions {
-    width: 124px;
+    width: 137px;
 }
 
 .flatlist-actions-row {
