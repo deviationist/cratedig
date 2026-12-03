@@ -1,4 +1,5 @@
 import './ShareLinks.css';
+import { errorMessage } from '../../lib/errors';
 import { usePullRefresh } from '../../lib/pullToRefresh';
 import * as shareLinks from '../../lib/shareLinks';
 import { formatBytes, formatDate, formatDayMonth } from '../../lib/util';
@@ -26,9 +27,6 @@ import {
 } from 'semantic-ui-react';
 
 const REFRESH_MILLISECONDS = 30_000;
-
-const errorOf = (error) =>
-  error?.response?.data ?? error?.message ?? String(error);
 
 /**
  * Asks for more addresses to mail a share to. Each gets a link of its own, or
@@ -63,7 +61,7 @@ const MailModal = ({ link, onClose }) => {
 
       onClose(true);
     } catch (error) {
-      toast.error(errorOf(error));
+      toast.error(errorMessage(error));
       setBusy(false);
     }
   };
@@ -261,7 +259,7 @@ const LinkItem = ({ link, mailEnabled, maxDays, onChanged }) => {
       if (success) toast.success(success);
       onChanged();
     } catch (error) {
-      toast.error(errorOf(error));
+      toast.error(errorMessage(error));
     } finally {
       setBusy(false);
     }
@@ -413,7 +411,7 @@ const ShareLinks = () => {
       setLinks(await shareLinks.list());
       setError(null);
     } catch (loadError) {
-      setError(errorOf(loadError));
+      setError(errorMessage(loadError));
     }
   }, []);
 
