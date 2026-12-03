@@ -171,6 +171,8 @@ let own = URL(string: "http://127.0.0.1:5030/")!
 let isOwn: (URL) -> Bool = { $0.scheme == own.scheme && $0.host == own.host && $0.port == own.port }
 check(NowPlaying.State(["title": "T", "art": "http://127.0.0.1:5030/api/v0/player/1/art?ticket=x"], isOwn: isOwn)?.art != nil, "a cover at the app's own server is taken")
 check(NowPlaying.State(["title": "T", "art": "https://example.com/cover.jpg"], isOwn: isOwn)?.art == nil, "a cover anywhere else is not fetched")
+check(NowPlaying.State(["title": "T", "hasNext": true])?.hasNext == true, "a next track is offered when the page says there is one")
+check(NowPlaying.State(["title": "T"]).map { !$0.hasNext && !$0.hasPrevious } == true, "and not when it says nothing")
 
 // the level meter: the peaks of what the tap hands over, per channel
 func measured(_ channels: [[Float]], interleaved: Bool) -> LevelMeter {

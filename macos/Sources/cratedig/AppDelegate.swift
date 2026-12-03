@@ -598,6 +598,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let words = body.split(separator: " ").map(String.init)
             let status = nowPlaying.command(words.first ?? "", words.count > 1 ? Double(words[1]) : nil)
             respond(200, ["status": status == .success ? "success" : "no page"])
+        case ("POST", "/snapshot"):
+            window.snapshot(of: body) { png in
+                if let png {
+                    respond(200, ["png": png.base64EncodedString()])
+                } else {
+                    respond(200, ["error": "nothing on the page matches, or it has no size"])
+                }
+            }
         case ("GET", "/nowplaying"):
             respond(200, nowPlaying.published.merging(["audio": window.audioState]) { current, _ in current })
         default:

@@ -13,6 +13,7 @@ import {
 } from '../../lib/player/audioGraph';
 import { playsOriginal } from '../../lib/player/formats';
 import { nativeAudio } from '../../lib/player/nativeAudio';
+import { neighbours } from '../../lib/player/queue';
 import {
   readLast,
   readVolume,
@@ -20,6 +21,7 @@ import {
   writeVolume,
 } from '../../lib/player/remember';
 import { isPlayable, trackOf } from '../../lib/player/rows';
+import { shownList } from './PlayList';
 import { useSetting } from './settings';
 import React, {
   createContext,
@@ -289,10 +291,18 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
     }
   }, []);
 
+  // the list the track was played from, for previous and next (PlayList.jsx):
+  // null for one played from no list, which steps through the list shown last
+  const queue = useRef(null);
+
   const toggle = useCallback(
-    (track = currentRef.current) => {
+    (track = currentRef.current, { list } = {}) => {
       if (!track) {
         return;
+      }
+
+      if (list || currentRef.current?.id !== track.id) {
+        queue.current = list ?? null;
       }
 
       const element = audio.current;
@@ -358,6 +368,34 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
     },
     [begin, seek, started],
   );
+
+  // --- previous and next ---------------------------------------------------
+
+  // the tracks either side of this one in its list, as the list is now
+  const around = useCallback(
+    () =>
+      neighbours(
+        (queue.current ?? shownList())?.() ?? [],
+        currentRef.current?.id,
+      ),
+    [],
+  );
+
+  const next = useCallback(() => {
+    const { next: track } = around();
+
+    if (track) {
+      begin(track);
+    }
+  }, [around, begin]);
+
+  const previous = useCallback(() => {
+    const { previous: track } = around();
+
+    if (track) {
+      begin(track);
+    }
+  }, [around, begin]);
 
   // --- what the bar says about the track -----------------------------------
 
@@ -549,6 +587,7 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
   const api = useMemo(
     () => ({
       analysisOn,
+      around,
       art: current && hasTicket ? artUrl(current.id, ticket.current) : null,
       at,
       audio,
@@ -558,8 +597,10 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
       failed,
       loading,
       muted,
+      next,
       play,
       playing,
+      previous,
       seek,
       setMuted,
       setVolume: changeVolume,
@@ -569,6 +610,7 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
     }),
     [
       analysisOn,
+      around,
       at,
       available,
       changeVolume,
@@ -578,8 +620,10 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
       hasTicket,
       loading,
       muted,
+      next,
       play,
       playing,
+      previous,
       seek,
       stop,
       toggle,

@@ -1,4 +1,5 @@
 import * as desktopApp from '../../lib/desktopApp';
+import { byFileName } from '../../lib/player/queue';
 import * as shareLinks from '../../lib/shareLinks';
 import * as transfers from '../../lib/transfers';
 import { formatBytes, formatBytesAsUnit, getFileName } from '../../lib/util';
@@ -393,190 +394,180 @@ class TransferList extends Component {
                   </Table.Row>
                 </Table.Header>
                 <Table.Body>
-                  {files
-                    .sort((a, b) =>
-                      getFileName(a.filename).localeCompare(
-                        getFileName(b.filename),
-                      ),
-                    )
-                    .map((f) => (
-                      <Table.Row key={f.filename}>
-                        <Table.Cell className="transferlist-selector">
-                          <Checkbox
-                            checked={f.selected}
-                            fitted
-                            onChange={(event, data) =>
-                              onSelectionChange(directoryName, f, data.checked)
-                            }
+                  {files.sort(byFileName).map((f) => (
+                    <Table.Row key={f.filename}>
+                      <Table.Cell className="transferlist-selector">
+                        <Checkbox
+                          checked={f.selected}
+                          fitted
+                          onChange={(event, data) =>
+                            onSelectionChange(directoryName, f, data.checked)
+                          }
+                        />
+                      </Table.Cell>
+                      <Table.Cell className="transferlist-filename">
+                        <RowPlay file={f} />
+                        {getFileName(f.filename)}
+                        <RowBadge file={f} />
+                      </Table.Cell>
+                      <Table.Cell className="transferlist-progress">
+                        {f.state === 'InProgress' ? (
+                          <Progress
+                            color={getColor(f.state).color}
+                            percent={Math.round(f.percentComplete)}
+                            progress
+                            style={{ margin: 0 }}
                           />
+                        ) : (
+                          <Button
+                            fluid
+                            size="mini"
+                            style={{
+                              cursor: f.direction === 'Upload' ? 'unset' : '',
+                              margin: 0,
+                              padding: 7,
+                            }}
+                            {...getColor(f.state)}
+                            {...(!getColor(f.state).color && f.attempts > 1
+                              ? { color: 'yellow' }
+                              : {})}
+                            active={f.direction === 'Upload'}
+                            onClick={() => this.handleClick(f)}
+                          >
+                            {f.direction === 'Download' &&
+                              isQueuedState(f.state) && <Icon name="refresh" />}
+                            {f.direction === 'Download' &&
+                              isRetryableState(f.state) && <Icon name="redo" />}
+                            {f.state}
+                            {f.placeInQueue ? ` (#${f.placeInQueue})` : ''}
+                            {f.attempts > 1 ? ` (Retry #${f.attempts})` : ''}
+                          </Button>
+                        )}
+                      </Table.Cell>
+                      <Table.Cell className="transferlist-size">
+                        <div
+                          style={{
+                            alignItems: 'center',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                          }}
+                        >
+                          <span>
+                            {formatBytesTransferred({
+                              size: f.size,
+                              transferred: f.bytesTransferred,
+                            })}
+                          </span>
+                        </div>
+                      </Table.Cell>
+                      {showInFinderEnabled && (
+                        <Table.Cell className="transferlist-finder">
+                          <ShowInFinderButton file={f} />
                         </Table.Cell>
-                        <Table.Cell className="transferlist-filename">
-                          <RowPlay file={f} />
-                          {getFileName(f.filename)}
-                          <RowBadge file={f} />
-                        </Table.Cell>
-                        <Table.Cell className="transferlist-progress">
-                          {f.state === 'InProgress' ? (
-                            <Progress
-                              color={getColor(f.state).color}
-                              percent={Math.round(f.percentComplete)}
-                              progress
-                              style={{ margin: 0 }}
+                      )}
+                      {onShareRequested && (
+                        <Table.Cell className="transferlist-share">
+                          {shareLinks.isShareable(f) && (
+                            <Popup
+                              content="Share: a link anyone can download this from, for a while"
+                              position="left center"
+                              trigger={
+                                <Icon
+                                  color="grey"
+                                  link
+                                  name="share alternate"
+                                  onClick={() => onShareRequested([f])}
+                                  size="small"
+                                />
+                              }
                             />
-                          ) : (
-                            <Button
-                              fluid
-                              size="mini"
-                              style={{
-                                cursor: f.direction === 'Upload' ? 'unset' : '',
-                                margin: 0,
-                                padding: 7,
-                              }}
-                              {...getColor(f.state)}
-                              {...(!getColor(f.state).color && f.attempts > 1
-                                ? { color: 'yellow' }
-                                : {})}
-                              active={f.direction === 'Upload'}
-                              onClick={() => this.handleClick(f)}
-                            >
-                              {f.direction === 'Download' &&
-                                isQueuedState(f.state) && (
-                                  <Icon name="refresh" />
-                                )}
-                              {f.direction === 'Download' &&
-                                isRetryableState(f.state) && (
-                                  <Icon name="redo" />
-                                )}
-                              {f.state}
-                              {f.placeInQueue ? ` (#${f.placeInQueue})` : ''}
-                              {f.attempts > 1 ? ` (Retry #${f.attempts})` : ''}
-                            </Button>
                           )}
                         </Table.Cell>
-                        <Table.Cell className="transferlist-size">
-                          <div
-                            style={{
-                              alignItems: 'center',
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                            }}
-                          >
-                            <span>
-                              {formatBytesTransferred({
-                                size: f.size,
-                                transferred: f.bytesTransferred,
-                              })}
-                            </span>
-                          </div>
+                      )}
+                      {oneTaggerEnabled && (
+                        <Table.Cell className="transferlist-onetagger">
+                          <OneTaggerRowButton file={f} />
                         </Table.Cell>
-                        {showInFinderEnabled && (
-                          <Table.Cell className="transferlist-finder">
-                            <ShowInFinderButton file={f} />
-                          </Table.Cell>
-                        )}
-                        {onShareRequested && (
-                          <Table.Cell className="transferlist-share">
-                            {shareLinks.isShareable(f) && (
+                      )}
+                      {retrievalEnabled && (
+                        <Table.Cell className="transferlist-retrieve">
+                          {transfers.isFinishedDownload(f) &&
+                            (!transfers.isRetrievable(f) ||
+                            transfers.isFileGone({
+                              file: f,
+                              refused: unavailable,
+                            }) ? (
                               <Popup
-                                content="Share: a link anyone can download this from, for a while"
+                                content={transfers.describeUnretrievable({
+                                  file: f,
+                                  gone: transfers.isFileGone({
+                                    file: f,
+                                    refused: unavailable,
+                                  }),
+                                })}
+                                position="left center"
+                                trigger={
+                                  <span className="transferlist-retrieve-struck">
+                                    <Icon
+                                      disabled
+                                      name="download"
+                                      size="small"
+                                    />
+                                    <Icon
+                                      className="transferlist-retrieve-strike"
+                                      color="grey"
+                                      name="ban"
+                                      size="small"
+                                    />
+                                  </span>
+                                }
+                              />
+                            ) : (
+                              <Popup
+                                content={transfers.describeRetrieval()}
                                 position="left center"
                                 trigger={
                                   <Icon
                                     color="grey"
+                                    disabled={retrieving === f.id}
                                     link
-                                    name="share alternate"
-                                    onClick={() => onShareRequested([f])}
+                                    loading={retrieving === f.id}
+                                    name={
+                                      retrieving === f.id
+                                        ? 'spinner'
+                                        : 'download'
+                                    }
+                                    onClick={() => this.handleRetrieve(f)}
                                     size="small"
                                   />
                                 }
                               />
-                            )}
-                          </Table.Cell>
-                        )}
-                        {oneTaggerEnabled && (
-                          <Table.Cell className="transferlist-onetagger">
-                            <OneTaggerRowButton file={f} />
-                          </Table.Cell>
-                        )}
-                        {retrievalEnabled && (
-                          <Table.Cell className="transferlist-retrieve">
-                            {transfers.isFinishedDownload(f) &&
-                              (!transfers.isRetrievable(f) ||
-                              transfers.isFileGone({
-                                file: f,
-                                refused: unavailable,
-                              }) ? (
-                                <Popup
-                                  content={transfers.describeUnretrievable({
-                                    file: f,
-                                    gone: transfers.isFileGone({
-                                      file: f,
-                                      refused: unavailable,
-                                    }),
-                                  })}
-                                  position="left center"
-                                  trigger={
-                                    <span className="transferlist-retrieve-struck">
-                                      <Icon
-                                        disabled
-                                        name="download"
-                                        size="small"
-                                      />
-                                      <Icon
-                                        className="transferlist-retrieve-strike"
-                                        color="grey"
-                                        name="ban"
-                                        size="small"
-                                      />
-                                    </span>
-                                  }
-                                />
-                              ) : (
-                                <Popup
-                                  content={transfers.describeRetrieval()}
-                                  position="left center"
-                                  trigger={
-                                    <Icon
-                                      color="grey"
-                                      disabled={retrieving === f.id}
-                                      link
-                                      loading={retrieving === f.id}
-                                      name={
-                                        retrieving === f.id
-                                          ? 'spinner'
-                                          : 'download'
-                                      }
-                                      onClick={() => this.handleRetrieve(f)}
-                                      size="small"
-                                    />
-                                  }
-                                />
-                              ))}
-                          </Table.Cell>
-                        )}
-                        <Table.Cell className="transferlist-remove">
-                          {this.renderRemove(f)}
+                            ))}
                         </Table.Cell>
-                        <Table.Cell className="transferlist-detail">
-                          <Popup
-                            className="transfer-details-popup"
-                            content={<TransferDetails file={f} />}
-                            on="click"
-                            popperModifiers={detailsPopperModifiers}
-                            position="left center"
-                            trigger={
-                              <Icon
-                                color="grey"
-                                link
-                                name="info circle"
-                                size="small"
-                              />
-                            }
-                            wide="very"
-                          />
-                        </Table.Cell>
-                      </Table.Row>
-                    ))}
+                      )}
+                      <Table.Cell className="transferlist-remove">
+                        {this.renderRemove(f)}
+                      </Table.Cell>
+                      <Table.Cell className="transferlist-detail">
+                        <Popup
+                          className="transfer-details-popup"
+                          content={<TransferDetails file={f} />}
+                          on="click"
+                          popperModifiers={detailsPopperModifiers}
+                          position="left center"
+                          trigger={
+                            <Icon
+                              color="grey"
+                              link
+                              name="info circle"
+                              size="small"
+                            />
+                          }
+                          wide="very"
+                        />
+                      </Table.Cell>
+                    </Table.Row>
+                  ))}
                 </Table.Body>
               </Table>
             </List.Item>

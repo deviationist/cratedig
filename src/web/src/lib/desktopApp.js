@@ -116,7 +116,7 @@ export const restartServer = () => {
  * Center) to nobody, so the app takes them and passes them here, and reports
  * the track to macOS itself.
  */
-const MEDIA_COMMANDS = ['play', 'pause', 'toggle', 'seek'];
+const MEDIA_COMMANDS = ['play', 'pause', 'toggle', 'seek', 'next', 'previous'];
 
 /**
  * Tells the app what is playing, for macOS's Now Playing: null when nothing.

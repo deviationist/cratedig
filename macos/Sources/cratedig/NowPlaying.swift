@@ -57,6 +57,9 @@ final class NowPlaying {
         var duration: Double
         var position: Double
         var playing: Bool
+        /// Whether there is a track either side in the list it was played from.
+        var hasNext = false
+        var hasPrevious = false
         /// The cover, at the app's own server (`isOwn` says which addresses are).
         var art: URL?
 
@@ -70,6 +73,8 @@ final class NowPlaying {
             duration = NowPlaying.seconds(report["duration"])
             position = NowPlaying.seconds(report["position"])
             playing = report["playing"] as? Bool ?? false
+            hasNext = report["hasNext"] as? Bool ?? false
+            hasPrevious = report["hasPrevious"] as? Bool ?? false
             art = (report["art"] as? String).flatMap(URL.init(string:)).flatMap { isOwn($0) ? $0 : nil }
         }
     }
@@ -89,7 +94,9 @@ final class NowPlaying {
             return self?.command("seek", event.positionTime) ?? .commandFailed
         }
 
-        // one track at a time, for now: nothing to go to
+        // the next and previous track in the list the track was played from: offered while there is one
+        center.nextTrackCommand.addTarget { [weak self] _ in self?.command("next") ?? .commandFailed }
+        center.previousTrackCommand.addTarget { [weak self] _ in self?.command("previous") ?? .commandFailed }
         center.nextTrackCommand.isEnabled = false
         center.previousTrackCommand.isEnabled = false
     }
@@ -111,6 +118,8 @@ final class NowPlaying {
             "playbackState": states[center.playbackState] ?? "unknown",
             "hasTrackInfo": center.nowPlayingInfo != nil,
             "hasArtwork": center.nowPlayingInfo?[MPMediaItemPropertyArtwork] != nil,
+            "next": MPRemoteCommandCenter.shared().nextTrackCommand.isEnabled,
+            "previous": MPRemoteCommandCenter.shared().previousTrackCommand.isEnabled,
         ]
     }
 
@@ -125,6 +134,10 @@ final class NowPlaying {
         let center = MPNowPlayingInfoCenter.default()
         NowPlaying.log.notice("page reports: \(state.map { $0.playing ? "playing" : "paused" } ?? "nothing", privacy: .public)\(state.map { String(format: " at %.1fs of %.1fs", $0.position, $0.duration) } ?? "", privacy: .public)")
         last = state
+
+        let commands = MPRemoteCommandCenter.shared()
+        commands.nextTrackCommand.isEnabled = state?.hasNext ?? false
+        commands.previousTrackCommand.isEnabled = state?.hasPrevious ?? false
 
         guard let state else {
             center.nowPlayingInfo = nil

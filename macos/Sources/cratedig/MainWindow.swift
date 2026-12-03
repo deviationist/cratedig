@@ -308,6 +308,40 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         }
     }
 
+    /// A picture of one element of the page (the first `selector` finds) as WebKit draws it, as PNG, for the debug
+    /// bridge: no screen recording needed. One element rather than the page, which shows the account and the peers'
+    /// names.
+    func snapshot(of selector: String, completion: @escaping (Data?) -> Void) {
+        guard let webView else {
+            completion(nil)
+            return
+        }
+
+        let measure = "const box = document.querySelector(selector)?.getBoundingClientRect(); "
+            + "return box && box.width > 0 && box.height > 0 ? [box.x, box.y, box.width, box.height] : null;"
+        webView.callAsyncJavaScript(measure, arguments: ["selector": selector], in: nil, in: .page) { result in
+            guard case let .success(value) = result, let box = value as? [Double], box.count == 4 else {
+                completion(nil)
+                return
+            }
+            let configuration = WKSnapshotConfiguration()
+            configuration.rect = CGRect(x: box[0], y: box[1], width: box[2], height: box[3])
+            self.picture(webView, configuration, completion)
+        }
+    }
+
+    private func picture(_ webView: WKWebView, _ configuration: WKSnapshotConfiguration,
+                         _ completion: @escaping (Data?) -> Void) {
+        webView.takeSnapshot(with: configuration) { image, _ in
+            guard let image, let tiff = image.tiffRepresentation,
+                  let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else {
+                completion(nil)
+                return
+            }
+            completion(png)
+        }
+    }
+
     /// In debug starts only: the page's console and uncaught errors, passed to the app for the system log.
     private static let consoleForwarding = """
         (() => {

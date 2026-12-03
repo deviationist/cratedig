@@ -711,10 +711,9 @@ install.
   and seek, with `playbackState` kept current: on a Mac, that is what makes an
   app the one the play/pause key goes to. The cover is fetched only from the
   app's own server.
-- **It takes the commands** (play, pause, toggle, position) from
-  `MPRemoteCommandCenter` and passes them to the page (`window.cratedigMedia`),
-  which runs the player's own handlers. Previous and next are off until the
-  player has them.
+- **It takes the commands** (play, pause, toggle, position, previous, next)
+  from `MPRemoteCommandCenter` and passes them to the page
+  (`window.cratedigMedia`), which runs the player's own handlers.
 - **In the app the page sets no Media Session**: its handlers are never called
   from an app's web view.
 - **The app plays the tracks** (`NativeAudio.swift`, AVPlayer), not the web view,
@@ -731,8 +730,10 @@ install.
 - **A debug bridge** (`DebugBridge.swift`), only when the app is started with
   `CRATEDIG_DEBUG_PORT`: a local port with a token file (0600 in the app's
   folder) that runs JavaScript in the page (`POST /eval`), sends media commands
-  as macOS would (`POST /media`), and reads what the app published
-  (`GET /nowplaying`). The web view is inspectable, and the page's console goes
+  as macOS would (`POST /media`), reads what the app published and what its
+  player does (`GET /nowplaying`), and takes a picture of one element as WebKit
+  draws it (`POST /snapshot` with a CSS selector, PNG in base64): one element,
+  as the whole page shows the account and the peers' names. The web view is inspectable, and the page's console goes
   to the app's log, only then. A way to test the app without a screen recording:
 
   ```sh
@@ -761,11 +762,14 @@ install.
   than a report: the meter holds the last peaks between chunks, or it flickers
   to silence.
 
-### Next
-
-1. **Previous and next**: the previous or next playable track in the list the
-   track was started from, as shown, from the keys, Now Playing, and new buttons
-   on the player bar.
+- **Previous and next**: the playable track either side in the list the track
+  was played from, in the order it shows them (its sort, its filter), round
+  the ends (after the last, the first), from the keys, Now Playing, and buttons
+  either side of play. The lists and the buttons
+  are the web UI's (`components/Player/PlayList.jsx`, `lib/player/queue.js`), in
+  a browser too; the app offers Now Playing's previous and next while the page
+  says there is a track that way. A track played from no list (restored after a
+  reload, from a compare dialog) steps through the list shown last.
 
 ## Later: not in a phase yet
 

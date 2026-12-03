@@ -2,10 +2,12 @@ import './Transfers.css';
 import * as compareLibrary from '../../lib/compare';
 import { tableView } from '../../lib/layout';
 import * as oneTaggerLibrary from '../../lib/oneTagger';
+import { cardRows } from '../../lib/player/queue';
 import { usePullRefresh } from '../../lib/pullToRefresh';
 import * as transfersLibrary from '../../lib/transfers';
 import AppContext from '../AppContext';
 import CompareDialog from '../Compare/CompareDialog';
+import { PlayList } from '../Player/PlayList';
 import { LoaderSegment, PlaceholderSegment } from '../Shared';
 import ShareDialog from '../ShareLinks/ShareDialog';
 import FlatTransferList from './FlatTransferList';
@@ -267,6 +269,9 @@ const Transfers = ({ direction, server }) => {
     [matching, sort],
   );
 
+  // the cards' rows as they show them, for previous and next in the player
+  const cardsInOrder = useMemo(() => cardRows(sorted), [sorted]);
+
   useEffect(() => {
     if (flat || shownCards >= sorted.length) return undefined;
 
@@ -502,26 +507,28 @@ const Transfers = ({ direction, server }) => {
           users={sorted}
         />
       ) : (
-        sorted.slice(0, shownCards).map((user) => (
-          <TransferGroup
-            cancel={cancel}
-            cancelAll={cancelAll}
-            compareTicked={onCompareRequested ? ticked : undefined}
-            deleteFileOnRemoval={deleteFileOnRemoval}
-            direction={direction}
-            key={user.username}
-            onCompareRequested={onCompareRequested}
-            onSelectionReport={onSelectionReport}
-            onShareRequested={onShareRequested}
-            oneTaggerEnabled={oneTaggerEnabled}
-            remove={remove}
-            removeAll={removeAll}
-            retrievalEnabled={retrievalEnabled}
-            retry={retry}
-            retryAll={retryAll}
-            user={user}
-          />
-        ))
+        <PlayList rows={cardsInOrder}>
+          {sorted.slice(0, shownCards).map((user) => (
+            <TransferGroup
+              cancel={cancel}
+              cancelAll={cancelAll}
+              compareTicked={onCompareRequested ? ticked : undefined}
+              deleteFileOnRemoval={deleteFileOnRemoval}
+              direction={direction}
+              key={user.username}
+              onCompareRequested={onCompareRequested}
+              onSelectionReport={onSelectionReport}
+              onShareRequested={onShareRequested}
+              oneTaggerEnabled={oneTaggerEnabled}
+              remove={remove}
+              removeAll={removeAll}
+              retrievalEnabled={retrievalEnabled}
+              retry={retry}
+              retryAll={retryAll}
+              user={user}
+            />
+          ))}
+        </PlayList>
       )}
       {comparing && (
         <CompareDialog
