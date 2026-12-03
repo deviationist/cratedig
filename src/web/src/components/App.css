@@ -361,6 +361,15 @@ body {
     top: 0 !important;
 }
 
+/* In the Mac app the menu is the window's title bar
+   (macos/Sources/cratedig/WindowHeader.swift): the window's own buttons sit
+   at its left, so its items start right of them. The app sets the class and
+   the room on <html> while it draws no title bar of its own over the page;
+   the menu's empty space is then where the window is held to move it. */
+html.cratedig-header .ui.sidebar.navigation {
+    padding-left: var(--cratedig-header-inset, 88px);
+}
+
 /* On a desktop only the page below the menu scrolls.
 
    Semantic scrolls the whole of `.pushable`, menu and all, so its scrollbar ran

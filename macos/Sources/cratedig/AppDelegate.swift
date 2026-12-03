@@ -581,6 +581,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// - `POST /eval`, script as the body: run in the page as an async function's body; `{ "result": … }` or `{ "error" }`.
     /// - `POST /media`, `play`, `pause`, `toggle` or `seek 42` as the body: passed to the player as macOS would.
     /// - `GET /nowplaying`: what the app last told macOS's Now Playing.
+    /// - `GET /window`: the window's title bar and its buttons, as `WindowHeader` placed them.
     private func debugRequest(_ request: DebugBridge.Request, _ respond: @escaping DebugBridge.Respond) {
         let body = String(decoding: request.body, as: UTF8.self)
 
@@ -608,6 +609,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         case ("GET", "/nowplaying"):
             respond(200, nowPlaying.published.merging(["audio": window.audioState]) { current, _ in current })
+        case ("GET", "/window"):
+            respond(200, window.headerState)
         default:
             respond(404, ["error": "unknown: \(request.method) \(request.path)"])
         }

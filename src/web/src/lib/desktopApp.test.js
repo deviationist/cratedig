@@ -1,7 +1,9 @@
 import {
   canShowInFinder,
   hasFileToShow,
+  isHeaderSpace,
   listenForSections,
+  listenForWindowHeader,
   logOut,
   offerSections,
   openSettings,
@@ -15,6 +17,16 @@ const finished = {
   localFilename: '/Users/me/Downloads/cratedig/Album/01 Track.flac',
   state: 'Completed, Succeeded',
 };
+
+const press = (target, detail = 1) =>
+  target.dispatchEvent(
+    new MouseEvent('mousedown', {
+      bubbles: true,
+      button: 0,
+      cancelable: true,
+      detail,
+    }),
+  );
 
 const paths = (options) => sections(options).map(({ path }) => path);
 
@@ -116,5 +128,107 @@ describe('desktopApp', () => {
 
   it('calls the System page Advanced in the Go menu', () => {
     expect(sections({}).at(-1)).toEqual({ path: '/system', title: 'Advanced' });
+  });
+});
+
+describe("the menu as the Mac app's title bar", () => {
+  let header;
+  let item;
+  let space;
+  let postMessage;
+  let stop;
+
+  beforeEach(() => {
+    document.body.innerHTML = `
+      <div class="ui sidebar navigation">
+        <a href="/searches"><div class="item"><i class="icon"></i>Search</div></a>
+        <div class="right menu"><span class="gap"></span></div>
+      </div>`;
+    header = document.querySelector('.navigation');
+    item = header.querySelector('.item .icon');
+    space = header.querySelector('.gap');
+    postMessage = jest.fn();
+    window.webkit = { messageHandlers: { cratedig: { postMessage } } };
+    document.documentElement.classList.add('cratedig-header');
+  });
+
+  afterEach(() => {
+    stop?.();
+    stop = undefined;
+    document.documentElement.classList.remove('cratedig-header');
+    document.body.innerHTML = '';
+    delete window.webkit;
+  });
+
+  const windowMessages = () =>
+    postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => message.op !== 'header');
+
+  it("tells empty space from the menu's own controls", () => {
+    expect(isHeaderSpace(space, header)).toBe(true);
+    expect(isHeaderSpace(header, header)).toBe(true);
+    expect(isHeaderSpace(item, header)).toBe(false);
+    expect(isHeaderSpace(document.body, header)).toBe(false);
+  });
+
+  it("reports the menu's height at once", () => {
+    stop = listenForWindowHeader(header);
+
+    expect(postMessage).toHaveBeenCalledWith({
+      action: 'window',
+      height: 0,
+      op: 'header',
+    });
+  });
+
+  it('hands a press on empty space to the window, and keeps it from the page', () => {
+    stop = listenForWindowHeader(header);
+    const event = new MouseEvent('mousedown', {
+      bubbles: true,
+      button: 0,
+      cancelable: true,
+      detail: 1,
+    });
+    space.dispatchEvent(event);
+
+    expect(windowMessages()).toEqual([{ action: 'window', op: 'drag' }]);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('leaves a press on an item to the page', () => {
+    stop = listenForWindowHeader(header);
+    press(item);
+
+    expect(windowMessages()).toEqual([]);
+  });
+
+  it('passes a double click on empty space, and no drag for its second press', () => {
+    stop = listenForWindowHeader(header);
+    press(space);
+    press(space, 2);
+    space.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+
+    expect(windowMessages()).toEqual([
+      { action: 'window', op: 'drag' },
+      { action: 'window', op: 'doubleClick' },
+    ]);
+  });
+
+  it('hands nothing on while the app has its own title bar', () => {
+    document.documentElement.classList.remove('cratedig-header');
+    stop = listenForWindowHeader(header);
+    press(space);
+    space.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+
+    expect(windowMessages()).toEqual([]);
+  });
+
+  it('stops when asked', () => {
+    stop = listenForWindowHeader(header);
+    stop();
+    press(space);
+
+    expect(windowMessages()).toEqual([]);
   });
 });

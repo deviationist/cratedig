@@ -211,5 +211,24 @@ once.reset()
 check(once.take() == [0, 0], "a reset is silence")
 check(measured([[2, 0], [0, 0]], interleaved: false).take()[0] == 1, "over full scale reads as full scale")
 
+// MARK: - The page's menu as the title bar
+
+check(WindowHeader.doubleClick(nil) == .zoom, "a double click on the header zooms when the Mac says nothing")
+check(WindowHeader.doubleClick("Maximize") == .zoom, "zooms when the Mac says zoom")
+check(WindowHeader.doubleClick("Fill") == .fill, "fills the screen when the Mac says fill")
+check(WindowHeader.doubleClick("Minimize") == .minimize, "minimises when the Mac says so")
+check(WindowHeader.doubleClick("None") == .nothing, "and does nothing when the Mac says nothing should happen")
+let placed = WindowHeader.origins(height: 72, button: CGSize(width: 14, height: 16), spacing: 6)
+check(placed.map(\.x) == [20, 40, 60], "the buttons start at the margin, as far apart as macOS puts them")
+check(placed.allSatisfy { $0.y == 28 }, "and sit centred in the menu's height")
+check(WindowHeader.origins(height: 71, button: CGSize(width: 14, height: 16), spacing: 6)[0].y == 28,
+      "on a whole point, not between two")
+check(WindowHeader.inset(button: CGSize(width: 14, height: 16), spacing: 6) == 88,
+      "the page leaves room for the three buttons and a gap after them")
+check(WindowHeader.height(71.5) == 71.5, "the menu's height is taken as the page reports it")
+check(WindowHeader.height(nil) == nil && WindowHeader.height("72") == nil && WindowHeader.height(Double.nan) == nil,
+      "a height that is not a number is not one")
+check(WindowHeader.height(4) == nil && WindowHeader.height(900) == nil, "nor is one no menu could be")
+
 print(failures == 0 ? "all checks passed" : "\(failures) check(s) failed")
 exit(failures == 0 ? 0 : 1)

@@ -99,6 +99,8 @@ private final class PageMessages: NSObject, WKScriptMessageHandler {
             window.onNowPlaying?(NowPlaying.State(body["state"], isOwn: window.isOwnPage))
         case "audio":
             window.audio.handle(body, isOwn: window.isOwnPage)
+        case "window":
+            window.header.handle(body)
         case "console" where window.debugging:
             let level = body["level"] as? String ?? "log"
             let text = body["text"] as? String ?? ""
@@ -150,6 +152,12 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
     /// What plays the page's tracks: the app, rather than the web view (see `NativeAudio`).
     fileprivate lazy var audio = NativeAudio(send: { [weak self] message in self?.sendAudio(message) })
+
+    /// The page's menu as the window's title bar, while the page is what the window shows.
+    fileprivate lazy var header = WindowHeader(window: window)
+
+    /// For the debug bridge: the title bar and its buttons.
+    var headerState: [String: Any] { header.state }
 
     /// For the debug bridge: what the app's player is doing.
     var audioState: [String: Any] { audio.state }
@@ -219,6 +227,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
         content.addSubview(spinner)
         content.addSubview(status)
+        header.use(false)
 
         NSLayoutConstraint.activate([
             spinner.centerXAnchor.constraint(equalTo: content.centerXAnchor),
@@ -233,6 +242,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     /// A view of the app's own in place of the page, such as the first-run setup.
     func showView(_ view: NSView) {
         tearDownWebView()
+        header.use(false)
         window.contentView = view
 
         // for testing, as for the page: a picture of what is on screen
@@ -254,6 +264,19 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         let inject = "sessionStorage.setItem('slskd-token', \(javaScriptString(token))); window.cratedigNativeAudio = true;"
         configuration.userContentController.addUserScript(
             WKUserScript(source: inject, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+
+        // the page's menu as the window's title bar (WindowHeader): marked on <html> before the page draws, so the
+        // menu never shows without its room for the window's buttons
+        let ownHeader = """
+            window.cratedigHeader = (on, inset) => {
+              const root = document.documentElement;
+              root.classList.toggle('cratedig-header', on);
+              root.style.setProperty('--cratedig-header-inset', `${inset}px`);
+            };
+            window.cratedigHeader(\(banner == nil), \(Int(header.inset)));
+            """
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: ownHeader, injectionTime: .atDocumentStart, forMainFrameOnly: true))
 
         // the player starts a track on a click, and that click is the user's: nothing to ask again
         configuration.mediaTypesRequiringUserActionForPlayback = []
@@ -433,6 +456,17 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         }
 
         webViewTop?.isActive = true
+
+        // the banner takes the top of the window, so with one the window keeps its ordinary title bar
+        header.use(banner == nil)
+        tellPageAboutHeader()
+    }
+
+    /// Whether the page's menu is the header now, and the room it leaves for the window's buttons: none in full
+    /// screen, where macOS shows its own title bar over the page.
+    private func tellPageAboutHeader() {
+        let on = header.isOn && !window.styleMask.contains(.fullScreen)
+        webView?.evaluateJavaScript("window.cratedigHeader && window.cratedigHeader(\(on), \(Int(header.inset)));")
     }
 
     private func tearDownWebView() {
@@ -472,6 +506,32 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
 
     // MARK: - Window
+
+    // macOS lays the title bar out again on each of these, and the window's buttons go back to where it puts them
+    func windowDidResize(_ notification: Notification) {
+        header.placeButtons()
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        header.placeButtons()
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        header.placeButtons()
+    }
+
+    func windowDidChangeBackingProperties(_ notification: Notification) {
+        header.placeButtons()
+    }
+
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        webView?.evaluateJavaScript("window.cratedigHeader && window.cratedigHeader(false, 0);")
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        header.placeButtons()
+        tellPageAboutHeader()
+    }
 
     /// Closing the window ends the page, not the app.
     func windowWillClose(_ notification: Notification) {

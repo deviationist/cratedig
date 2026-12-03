@@ -255,6 +255,14 @@ goes is found and mostly fixed (see *Phase 0* → *Where the idle CPU goes*).
   where the page keeps it before any of the page's script runs. No login page.
   Links to other sites open in the browser. Closing the window destroys the web
   view; reopening it (Dock, menu bar, Window menu, ⌘0) makes a new one.
+- **The page's menu is the window's title bar** (`WindowHeader.swift`): over
+  the page the window draws no title bar, and its red, yellow and green buttons
+  sit centred at the menu's left, which leaves them room. A press on the menu's
+  empty space moves the window and a double click does what the Mac's
+  title-bar setting says, passed on by the page (a web view takes every
+  click). The first-run screens, the starting message and a page under the
+  app's banner keep the ordinary title bar; in full screen macOS shows its
+  own. `GET /window` on the debug bridge says where the buttons are.
 - **Menus:** the app menu (About with the modified-version notice, the licence
   and the source link), Edit (without it, copy and paste do nothing in a web
   view), View (Reload, and Back, greyed out where there is nowhere to go back
