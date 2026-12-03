@@ -59,7 +59,7 @@ namespace slskd.Tests.Unit.Transfers.API.Controllers
     ///     writing is deleted, that the folders the deletion empties go with it, and that the answer says
     ///     which of the outcomes happened rather than leaving the caller to infer it from a 204.
     /// </remarks>
-    public class TransfersControllerTests
+    public class TransfersControllerTests : IDisposable
     {
         public TransfersControllerTests()
         {
@@ -150,6 +150,12 @@ namespace slskd.Tests.Unit.Transfers.API.Controllers
         ///     folder and a mock of that would only ever confirm what the mock was told to believe.
         /// </summary>
         private string Temp { get; } = Directory.CreateTempSubdirectory("slskd.test.").FullName;
+
+        /// <summary>
+        ///     Removes <see cref="Temp"/>. xUnit makes a new instance for each test, and so a new folder,
+        ///     which was left in the temp directory after every run.
+        /// </summary>
+        public void Dispose() => Directory.Delete(Temp, recursive: true);
 
         /// <summary>
         ///     Makes the file service's directory deletion behave like the real one: it removes the
