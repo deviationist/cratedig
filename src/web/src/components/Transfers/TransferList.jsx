@@ -5,6 +5,7 @@ import { formatBytes, formatBytesAsUnit, getFileName } from '../../lib/util';
 import { ConvertRowButton } from '../Conversion/Conversion';
 import { OneTaggerRowButton } from '../OneTagger/OneTagger';
 import { RowBadge, RowPlay } from '../Player/Parts';
+import MissingFileMark from './MissingFileMark';
 import TransferDetails from './TransferDetails';
 import React, { Component, useEffect } from 'react';
 import { toast } from 'react-toastify';
@@ -41,7 +42,7 @@ const VIEWPORT_MARGIN = 8;
    Sliding costs the arrow its alignment with the icon -- Semantic draws it as
    a :before at a fixed spot rather than through Popper's arrow modifier --
    which is the lesser of the two problems. */
-const detailsPopperModifiers = [
+export const detailsPopperModifiers = [
   {
     name: 'flip',
     options: {
@@ -408,6 +409,7 @@ class TransferList extends Component {
                         <RowPlay file={f} />
                         {getFileName(f.filename)}
                         <RowBadge file={f} />
+                        <MissingFileMark file={f} />
                       </Table.Cell>
                       <Table.Cell className="transferlist-progress">
                         {f.state === 'InProgress' ? (

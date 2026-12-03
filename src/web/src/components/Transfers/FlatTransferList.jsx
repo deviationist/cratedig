@@ -38,9 +38,11 @@ import {
   SortRank,
   Timestamp,
 } from '../Shared';
+import MissingFileMark from './MissingFileMark';
 import TransferDetails from './TransferDetails';
 import {
   ConfirmRemovalModal,
+  detailsPopperModifiers,
   getColor,
   isQueuedState,
   isRetryableState,
@@ -680,6 +682,7 @@ const FlatTransferList = ({
               <RowPlay file={row} />
               <span className="flatlist-name">{getFileName(row.filename)}</span>
               <RowBadge file={row} />
+              <MissingFileMark file={row} />
             </div>
           </Table.Cell>
         );
@@ -1123,6 +1126,7 @@ const FlatTransferList = ({
                           className="transfer-details-popup"
                           content={<TransferDetails file={row} />}
                           on="click"
+                          popperModifiers={detailsPopperModifiers}
                           position="left center"
                           trigger={
                             <Icon

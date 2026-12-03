@@ -1141,3 +1141,10 @@ button.player-cover {
   color: var(--player-dim);
   font-size: 0.9em;
 }
+
+/* a play button for a file that has gone: drawn, so the row keeps its shape,
+   but plainly not pressable */
+.player-row-play:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
