@@ -2,6 +2,7 @@
 // (SharedFolders) and the Nicotine+ settings reader. Compiled with those sources and run by bin/check-macos, since the
 // Command Line Tools have no XCTest. Prints each failure, and exits non-zero if there is one.
 
+import AVFoundation
 import Foundation
 
 var failures = 0
@@ -170,6 +171,43 @@ let own = URL(string: "http://127.0.0.1:5030/")!
 let isOwn: (URL) -> Bool = { $0.scheme == own.scheme && $0.host == own.host && $0.port == own.port }
 check(NowPlaying.State(["title": "T", "art": "http://127.0.0.1:5030/api/v0/player/1/art?ticket=x"], isOwn: isOwn)?.art != nil, "a cover at the app's own server is taken")
 check(NowPlaying.State(["title": "T", "art": "https://example.com/cover.jpg"], isOwn: isOwn)?.art == nil, "a cover anywhere else is not fetched")
+
+// the level meter: the peaks of what the tap hands over, per channel
+func measured(_ channels: [[Float]], interleaved: Bool) -> LevelMeter {
+    let meter = LevelMeter()
+    var format = AudioStreamBasicDescription()
+    format.mChannelsPerFrame = UInt32(channels.count)
+    format.mBitsPerChannel = 32
+    format.mFormatFlags = kAudioFormatFlagIsFloat | (interleaved ? 0 : kAudioFormatFlagIsNonInterleaved)
+    meter.prepare(format)
+
+    let frames = channels[0].count
+    let planes = interleaved ? [(0..<frames).flatMap { frame in channels.map { $0[frame] } }] : channels
+    let list = AudioBufferList.allocate(maximumBuffers: planes.count)
+    var storage: [UnsafeMutablePointer<Float>] = []
+    for (index, plane) in planes.enumerated() {
+        let data = UnsafeMutablePointer<Float>.allocate(capacity: plane.count)
+        data.initialize(from: plane, count: plane.count)
+        storage.append(data)
+        list[index] = AudioBuffer(mNumberChannels: interleaved ? UInt32(channels.count) : 1,
+                                  mDataByteSize: UInt32(plane.count * 4), mData: data)
+    }
+    meter.measure(list, frames: frames)
+    storage.forEach { $0.deallocate() }
+    list.unsafeMutablePointer.deallocate()
+    return meter
+}
+check(measured([[0.1, -0.5, 0.2], [0.05, 0.3, -0.25]], interleaved: true).take() == [Double(Float(0.5)), Double(Float(0.3))],
+      "interleaved stereo: the peak of each channel, by magnitude")
+check(measured([[0.1, -0.5, 0.2], [0.05, 0.3, -0.25]], interleaved: false).take() == [Double(Float(0.5)), Double(Float(0.3))],
+      "a buffer per channel: the same peaks")
+check(measured([[0.25, -0.75]], interleaved: true).take() == [0.75, 0.75], "mono shows on both sides")
+let once = measured([[0.5, 0.5], [0.25, 0.25]], interleaved: false)
+_ = once.take()
+check(once.take() == [0.5, 0.25], "with no new audio since, the last peaks stand: no flicker to silence")
+once.reset()
+check(once.take() == [0, 0], "a reset is silence")
+check(measured([[2, 0], [0, 0]], interleaved: false).take()[0] == 1, "over full scale reads as full scale")
 
 print(failures == 0 ? "all checks passed" : "\(failures) check(s) failed")
 exit(failures == 0 ? 0 : 1)

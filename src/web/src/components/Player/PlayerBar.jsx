@@ -5,7 +5,7 @@ import {
   reportNowPlaying,
 } from '../../lib/desktopApp';
 import { getPeaks } from '../../lib/player/api';
-import { meterTaps } from '../../lib/player/audioGraph';
+import { meterLevels } from '../../lib/player/audioGraph';
 import { laneOf, lanesFor } from '../../lib/player/lanes';
 import {
   clipState,
@@ -14,7 +14,6 @@ import {
   holdPeak,
   laneAt,
   METER_FLOOR,
-  readLevels,
 } from '../../lib/player/meter';
 import {
   clock,
@@ -133,11 +132,9 @@ const useMediaSession = (player) => {
   latest.current = player;
   const { art, current, playing } = player;
   // not in the Mac app, which lists the track in Now Playing itself and takes
-  // its commands (below; macos/Sources/cratedig/NowPlaying.swift). WebKit lists
-  // a playing <audio> there too, whatever the page does, and leaves it out only
-  // when muted, which silences it; but with no Media Session from the page its
-  // row shows no track, and its buttons fall back to playing and pausing the
-  // element itself, rather than calling handlers it cannot reach from an app
+  // its commands (below; macos/Sources/cratedig/NowPlaying.swift): WebKit calls
+  // no Media Session handlers from an app's web view. The app plays the track
+  // as well (lib/player/nativeAudio), so WebKit lists nothing there
   const session =
     typeof navigator !== 'undefined' && !inMacApp()
       ? navigator.mediaSession
@@ -559,8 +556,8 @@ const Bar = ({ player }) => {
     );
   }, [clipLane]);
 
-  // read from the graph every frame while it plays. the graph is not built
-  // here: it is started inside the press (audioGraph.js), and this only reads it
+  // read every frame while it plays: from the graph, which is not built here
+  // but inside the press (audioGraph.js), or from the Mac app's player
   useEffect(() => {
     if (!playing || !meterOn) {
       // fall to silence rather than freeze mid-bar, which reads as a crash
@@ -572,10 +569,10 @@ const Bar = ({ player }) => {
 
     let frame = 0;
     const tick = () => {
-      const taps = meterTaps();
+      const heard = meterLevels();
 
-      if (taps) {
-        const now = readLevels(taps).map(dbfs);
+      if (heard) {
+        const now = heard.map(dbfs);
         levels.current = now;
         holds.current = now.map((db, index) =>
           holdPeak(db, holds.current[index]),

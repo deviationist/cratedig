@@ -12,6 +12,7 @@ import {
   setOutputLevel,
 } from '../../lib/player/audioGraph';
 import { playsOriginal } from '../../lib/player/formats';
+import { nativeAudio } from '../../lib/player/nativeAudio';
 import {
   readLast,
   readVolume,
@@ -31,7 +32,8 @@ import React, {
 } from 'react';
 
 /*
- * One player for the whole app, and the one <audio> it plays through.
+ * One player for the whole app, and the one <audio> it plays through: in the
+ * Mac app, the app's own player in the shape of one (lib/player/nativeAudio).
  *
  * Keyed by transfer id rather than by a path.
  *
@@ -82,7 +84,9 @@ const emit = (type, current) =>
   );
 
 export const PlayerProvider = ({ children, enabled = true, originals }) => {
-  const audio = useRef(null);
+  // the app's player where the Mac app offers one; else the <audio> below
+  const native = nativeAudio();
+  const audio = useRef(native);
 
   // the formats the server sends as they are (player.originals); held in a ref
   // so a track already loading is not reloaded when the options arrive
@@ -433,6 +437,92 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
     }
   }, [load, renew]);
 
+  // what the element's events do. listened to rather than given as props, so
+  // the app's player, which is not an element, hears them the same; through a
+  // ref, so the listeners are added once and always call the latest
+  const handlers = useRef({});
+  handlers.current = {
+    ended: () => {
+      setEnded(true);
+      emit('ended', currentRef.current);
+    },
+    error: () => {
+      const element = audio.current;
+
+      if (!element?.getAttribute('src')) {
+        return;
+      }
+
+      // the browser said it plays this format and then would not: the same
+      // track again, transcoded, from where it was
+      if (original.current && currentRef.current) {
+        refused.current.add(currentRef.current.id);
+        load(currentRef.current, {
+          autoplay: pressed.current,
+          from: element.currentTime,
+        });
+        return;
+      }
+
+      recover();
+    },
+    loadedmetadata: (event) => {
+      // the one moment a seek sticks: setting currentTime before the
+      // metadata is discarded, silently
+      const want = resumeAt.current;
+      resumeAt.current = 0;
+      const element = event.currentTarget;
+
+      if (
+        want > 0 &&
+        Number.isFinite(element.duration) &&
+        want < element.duration - 1
+      ) {
+        element.currentTime = want;
+        setAt(want);
+      }
+    },
+    pause: () => {
+      setPlaying(false);
+      setLoading(false);
+      emit('pause', currentRef.current);
+    },
+    play: () => {
+      setPlaying(true);
+      setEnded(false);
+      setFailed('');
+      emit('play', currentRef.current);
+    },
+    // `playing`, not `play`: play fires when playback is asked for, which is
+    // when the wait begins rather than when it ends
+    playing: () => {
+      setLoading(false);
+      setFailed('');
+    },
+    timeupdate: (event) => setAt(event.currentTarget.currentTime),
+    waiting: () => setLoading(true),
+  };
+
+  useEffect(() => {
+    const element = audio.current;
+
+    if (!element) {
+      return undefined;
+    }
+
+    const listeners = Object.keys(handlers.current).map((type) => {
+      const listener = (event) => handlers.current[type](event);
+      element.addEventListener(type, listener);
+      return [type, listener];
+    });
+
+    return () => {
+      for (const [type, listener] of listeners) {
+        element.removeEventListener(type, listener);
+      }
+    };
+  }, []);
+
   // the volume. full scale unless the control is switched on, so "no control"
   // can never mean "stuck at 30% from last week"
   const [volume, setVolume] = useState(readVolume);
@@ -554,70 +644,13 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
       {children}
       {/* one element for the app, which outlives the bar. music, so there is
           nothing to caption */}
-      {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
-      <audio
-        onEnded={() => {
-          setEnded(true);
-          emit('ended', currentRef.current);
-        }}
-        onError={() => {
-          const element = audio.current;
-
-          if (!element?.getAttribute('src')) {
-            return;
-          }
-
-          // the browser said it plays this format and then would not: the same
-          // track again, transcoded, from where it was
-          if (original.current && currentRef.current) {
-            refused.current.add(currentRef.current.id);
-            load(currentRef.current, {
-              autoplay: pressed.current,
-              from: element.currentTime,
-            });
-            return;
-          }
-
-          recover();
-        }}
-        onLoadedMetadata={(event) => {
-          // the one moment a seek sticks: setting currentTime before the
-          // metadata is discarded, silently
-          const want = resumeAt.current;
-          resumeAt.current = 0;
-          const element = event.currentTarget;
-
-          if (
-            want > 0 &&
-            Number.isFinite(element.duration) &&
-            want < element.duration - 1
-          ) {
-            element.currentTime = want;
-            setAt(want);
-          }
-        }}
-        onPause={() => {
-          setPlaying(false);
-          setLoading(false);
-          emit('pause', currentRef.current);
-        }}
-        onPlay={() => {
-          setPlaying(true);
-          setEnded(false);
-          setFailed('');
-          emit('play', currentRef.current);
-        }}
-        // `playing`, not `play`: play fires when playback is asked for, which is
-        // when the wait begins rather than when it ends
-        onPlaying={() => {
-          setLoading(false);
-          setFailed('');
-        }}
-        onTimeUpdate={(event) => setAt(event.currentTarget.currentTime)}
-        onWaiting={() => setLoading(true)}
-        preload="none"
-        ref={audio}
-      />
+      {native ? null : (
+        // eslint-disable-next-line jsx-a11y/media-has-caption
+        <audio
+          preload="none"
+          ref={audio}
+        />
+      )}
     </PlayerContext.Provider>
   );
 };

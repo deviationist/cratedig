@@ -715,8 +715,19 @@ install.
   `MPRemoteCommandCenter` and passes them to the page (`window.cratedigMedia`),
   which runs the player's own handlers. Previous and next are off until the
   player has them.
-- **In the app the page sets no Media Session**: WebKit's row would show the
-  track twice, and its handlers are never called from an app's web view.
+- **In the app the page sets no Media Session**: its handlers are never called
+  from an app's web view.
+- **The app plays the tracks** (`NativeAudio.swift`, AVPlayer), not the web view,
+  so WebKit lists nothing and there is one row. The page's player is written
+  against an `<audio>`, and in the app it is given a stand-in that sends the app
+  what it is asked (`lib/player/nativeAudio.js`: load an address of the app's own
+  server, play, pause, seek, volume) and hears back the position, length, levels
+  and events, each tagged with its load. The app offers it by setting
+  `window.cratedigNativeAudio` before the page loads. Nothing is fetched until
+  the track is played or sought (`preload="none"`). The meter's levels come from a
+  tap on the track's audio (`LevelMeter`), 30 times a second; no Web Audio graph
+  is built in the app. A new page, a closed window or a crashed web view stops
+  the track.
 - **A debug bridge** (`DebugBridge.swift`), only when the app is started with
   `CRATEDIG_DEBUG_PORT`: a local port with a token file (0600 in the app's
   folder) that runs JavaScript in the page (`POST /eval`), sends media commands
@@ -743,14 +754,16 @@ install.
   the meter's Web Audio graph (tried, and the track went silent).
 - Pure Web Audio playback is never listed, but needs the whole file decoded in
   memory: not for an hour-long FLAC.
+- **AVPlayer seeks in a FLAC by estimate** unless the asset asks for precise
+  timing (`AVURLAssetPreferPreciseDurationAndTimingKey`): the position ran 18 s
+  from the sound at the end of a seven-minute FLAC, and the end came late.
+- **The tap is handed audio in chunks of 4096 frames** (about 93 ms), longer
+  than a report: the meter holds the last peaks between chunks, or it flickers
+  to silence.
 
 ### Next
 
-1. **Native playback in the app**, for one row: the app plays the track
-   (AVPlayer) and the page's player drives it (play, pause, seek, the file's
-   address) and hears back the position, length, state and end. The meter then
-   needs its levels from the app, or is off in the app at first.
-2. **Previous and next**: the previous or next playable track in the list the
+1. **Previous and next**: the previous or next playable track in the list the
    track was started from, as shown, from the keys, Now Playing, and new buttons
    on the player bar.
 

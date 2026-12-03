@@ -13,6 +13,7 @@ swiftc -O -o "$work/checks" \
   "$root/macos/Sources/cratedig/NicotineImport.swift" \
   "$root/macos/Sources/cratedig/ShowInFinder.swift" \
   "$root/macos/Sources/cratedig/PageSection.swift" \
-  "$root/macos/Sources/cratedig/NowPlaying.swift"
+  "$root/macos/Sources/cratedig/NowPlaying.swift" \
+  "$root/macos/Sources/cratedig/NativeAudio.swift"
 
 "$work/checks"

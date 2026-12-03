@@ -599,7 +599,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let status = nowPlaying.command(words.first ?? "", words.count > 1 ? Double(words[1]) : nil)
             respond(200, ["status": status == .success ? "success" : "no page"])
         case ("GET", "/nowplaying"):
-            respond(200, nowPlaying.published)
+            respond(200, nowPlaying.published.merging(["audio": window.audioState]) { current, _ in current })
         default:
             respond(404, ["error": "unknown: \(request.method) \(request.path)"])
         }

@@ -97,6 +97,8 @@ private final class PageMessages: NSObject, WKScriptMessageHandler {
             window.onSections?(PageSection.sections(from: body["items"]))
         case "nowPlaying":
             window.onNowPlaying?(NowPlaying.State(body["state"], isOwn: window.isOwnPage))
+        case "audio":
+            window.audio.handle(body, isOwn: window.isOwnPage)
         case "console" where window.debugging:
             let level = body["level"] as? String ?? "log"
             let text = body["text"] as? String ?? ""
@@ -145,6 +147,12 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
     /// What the page plays, each time it reports it (nil: nothing), for macOS's Now Playing.
     var onNowPlaying: ((NowPlaying.State?) -> Void)?
+
+    /// What plays the page's tracks: the app, rather than the web view (see `NativeAudio`).
+    fileprivate lazy var audio = NativeAudio(send: { [weak self] message in self?.sendAudio(message) })
+
+    /// For the debug bridge: what the app's player is doing.
+    var audioState: [String: Any] { audio.state }
 
     /// Started with the debug bridge (`CRATEDIG_DEBUG_PORT`): the page's console goes to the system log, and Safari's
     /// Develop menu can inspect the window.
@@ -241,8 +249,9 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         let configuration = WKWebViewConfiguration()
 
         // the page keeps its login under this key (src/web/src/config.js); session storage, as a login that is not
-        // remembered is, so it goes with the web view
-        let inject = "sessionStorage.setItem('slskd-token', \(javaScriptString(token)));"
+        // remembered is, so it goes with the web view. And the app plays the page's tracks
+        // (src/web/src/lib/player/nativeAudio.js)
+        let inject = "sessionStorage.setItem('slskd-token', \(javaScriptString(token))); window.cratedigNativeAudio = true;"
         configuration.userContentController.addUserScript(
             WKUserScript(source: inject, injectionTime: .atDocumentStart, forMainFrameOnly: true))
 
@@ -330,6 +339,13 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         return true
     }
 
+    /// What the app's player says happened, to the page's player (`window.cratedigAudio`).
+    private func sendAudio(_ message: [String: Any]) {
+        webView?.callAsyncJavaScript(
+            "window.cratedigAudio && window.cratedigAudio(message);", arguments: ["message": message], in: nil,
+            in: .page, completionHandler: nil)
+    }
+
     /// Opens a section of the page, such as "/downloads": in the page, without loading it again, where there is one;
     /// once it loads, where there is none yet.
     func open(section path: String) {
@@ -389,6 +405,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         guard let webView else { return }
 
         // the page and its player go with the web view: nothing plays any more
+        audio.stop()
         onNowPlaying?(nil)
 
         webView.stopLoading()
@@ -475,6 +492,12 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         return nil
     }
 
+    /// A new page (a reload, the server restarted): the last one's track stops with it, as it would in a browser.
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        audio.stop()
+        onNowPlaying?(nil)
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard let snapshotPath else { return }
 
@@ -494,6 +517,8 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
     /// The page's process ended (it ran out of memory, or crashed): load it again rather than show a blank window.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        audio.stop()
+        onNowPlaying?(nil)
         webView.reload()
     }
 
