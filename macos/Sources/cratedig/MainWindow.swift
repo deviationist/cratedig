@@ -131,6 +131,10 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         showStatus("Starting cratedig…")
     }
 
+    /// Whether the page has somewhere to go back to: for View, Back (the page's own back link is
+    /// src/web/src/components/Shared/BackLink.jsx).
+    var canGoBack: Bool { webView?.canGoBack ?? false }
+
     var isVisible: Bool { window.isVisible }
 
     func show() {
@@ -286,10 +290,6 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
     func goBack() {
         webView?.goBack()
-    }
-
-    func goForward() {
-        webView?.goForward()
     }
 
 

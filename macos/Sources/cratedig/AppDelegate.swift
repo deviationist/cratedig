@@ -447,7 +447,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let view = NSMenu(title: "View")
         view.addItem(withTitle: "Reload", action: #selector(reload(_:)), keyEquivalent: "r")
         view.addItem(withTitle: "Back", action: #selector(goBack(_:)), keyEquivalent: "[")
-        view.addItem(withTitle: "Forward", action: #selector(goForward(_:)), keyEquivalent: "]")
         main.addItem(submenu: view, title: "View")
 
         let windowMenu = NSMenu(title: "Window")
@@ -463,7 +462,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func reload(_ sender: Any?) { window.reload() }
     @objc private func goBack(_ sender: Any?) { window.goBack() }
-    @objc private func goForward(_ sender: Any?) { window.goForward() }
 
     /// The licence's terms, where the app says what it is: a modified version of slskd, and where its source is.
     @objc private func showAbout(_ sender: Any?) {
@@ -489,5 +487,12 @@ private extension NSMenu {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         item.submenu = submenu
         addItem(item)
+    }
+}
+
+extension AppDelegate: NSMenuItemValidation {
+    /// View, Back: greyed out where the page has nowhere to go back to, as the title bar's button is.
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        menuItem.action == #selector(goBack(_:)) ? window.canGoBack : true
     }
 }

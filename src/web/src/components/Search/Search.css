@@ -175,6 +175,12 @@
   margin-top: 8px !important;
 }
 
+/* the Mac app's way back to the list (Shared/BackLink) takes the space above
+   the header, which then needs less of its own */
+.back-link + .search-detail-header-segment {
+  margin-top: 6px !important;
+}
+
 .search-detail-header-buttons {
   display: inline;
   margin-left: auto;
