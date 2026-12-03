@@ -255,8 +255,10 @@ goes is found and mostly fixed (see *Phase 0* → *Where the idle CPU goes*).
   view; reopening it (Dock, menu bar, Window menu, ⌘0) makes a new one.
 - **Menus:** the app menu (About with the modified-version notice, the licence
   and the source link), Edit (without it, copy and paste do nothing in a web
-  view), View (Reload, Back, Forward), Window; and a menu bar item (Open, Quit).
-  Closing the window leaves the app in the menu bar.
+  view), View (Reload, and Back, greyed out where there is nowhere to go back
+  to), Window; and a menu bar item (Open, Quit). Closing the window leaves the
+  app in the menu bar. No Forward: where to go next is chosen from the page's
+  own menu.
 - **Failures:** a server that stops after it was running is started again, three
   times in five minutes at most; one that fails while starting shows its last
   lines, or, when macOS refused a folder, a button to the right page of System
@@ -265,6 +267,22 @@ goes is found and mostly fixed (see *Phase 0* → *Where the idle CPU goes*).
 - **Quitting** (menu, ⌘Q, or a `SIGTERM`) stops the server and waits for it.
 - **Desktop UI options**, both off by default and on in the preset:
   `web.always_wide` (full width, no Wide toggle) and `web.hide_log_out`.
+- **What the page can ask of the app:** a message channel
+  (`window.webkit.messageHandlers.cratedig`, `PageMessages` in
+  `MainWindow.swift`), listened to only from the window's own page: the main
+  frame, at the server's scheme, host and port. A browser has no such channel,
+  which is how the page knows it is in the app (`src/web/src/lib/desktopApp.js`):
+  what follows is offered there only, with no server setting.
+  - **Show in Finder** on each finished download whose file the server recorded
+    (`localFilename`), in both downloads views: the file selected in its folder,
+    or, should it have gone, the folder it was in (`ShowInFinder.swift`, checked
+    in `macos/Checks`). Only ever shown, never opened, so a path from the page
+    cannot start an app or a script.
+  - **A way back** from a sub-page to the page it belongs to
+    (`Shared/BackLink.jsx`): "‹ Searches" on a line of its own above a search's
+    header. A link to that page, not the previous one, so it goes to the same
+    place however the search was reached. First tried as a button in the title
+    bar, then in the header's row, where it pushed the search phrase aside.
 
 ### Checked
 
@@ -782,12 +800,10 @@ their own `fix/` or `pr/` branches when they're done.
    recommended) or quit?
 2. Oldest macOS version to support: this decides which Macs your friends can use.
 3. Is a Nicotine+ settings import worth it, or is a four-step setup enough?
-4. **The search's cap of 250 users** (the client library's default, as is its
-   25,000 files; the web UI sends neither, so every search gets them). It keeps
-   whoever answers first, not who has the best match. A client with an open port
-   is answered by 250 users within a second and stops there: one search ended
-   after 0.8 s with 250 users and 1,535 files, while the app with its port
-   closed went on for 27 s and kept 3,556 files from 183. The search's own end
-   is 15 s after the last answer, so without the cap it ends when answers stop.
-   Proposed, for both profiles: no cap on users, and the file ceiling kept as a
-   setting, against a very broad search filling the memory.
+4. ~~**The search's cap of 250 users.**~~ Decided and built, for both profiles
+   (in `main`, merged here): no cap on users unless `searches.response_limit` is
+   set, and `searches.file_limit` (25,000) as the safety net; see `docs/config.md`,
+   *Search Limits*. The cap kept whoever answered first: with an open port, one
+   search ended after 0.8 s with 250 users and 1,535 files; without the cap the
+   same search ran 40 s and kept 1,318 users and 15,353 files. The desktop
+   preset needs nothing of its own: the default is what it should have.
