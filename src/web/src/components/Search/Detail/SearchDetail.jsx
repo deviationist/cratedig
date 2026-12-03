@@ -609,6 +609,27 @@ const SearchDetail = ({
     results,
   ]);
 
+  // the files the table would list without the filter box's text, for the line
+  // above it: only while there is text. The hide switches still apply; they
+  // are how the results are looked at, and Hide Locked Results is on to begin
+  // with, so counting them as a filter would give two counts nearly always
+  const unfilteredFileCount = useMemo(() => {
+    if (!resultFilters?.trim()) {
+      return undefined;
+    }
+
+    return results
+      .filter((r) => !hiddenResults.includes(r.username))
+      .filter((r) => !(hideNoFreeSlots && !r.hasFreeUploadSlot))
+      .reduce(
+        (count, r) =>
+          count +
+          (r.files?.length ?? 0) +
+          (hideLocked ? 0 : r.lockedFiles?.length ?? 0),
+        0,
+      );
+  }, [hiddenResults, hideLocked, hideNoFreeSlots, resultFilters, results]);
+
   // when a user uses the action buttons, we will *probably* re-use this component,
   // but with a new search ID.  clear everything to prepare for the transition
   const reset = () => {
@@ -757,7 +778,7 @@ const SearchDetail = ({
             rows={flatRows}
             searchId={search.id}
             total={search.fileCount + search.lockedFileCount}
-            usersTotal={search.responseCount}
+            unfiltered={unfilteredFileCount}
           />
         )}
         {loaded &&
