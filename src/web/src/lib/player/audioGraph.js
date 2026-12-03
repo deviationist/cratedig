@@ -21,12 +21,44 @@ import { tapAudio } from './meter';
 let context = null;
 let taps = null;
 
+// how loud the player asks for (its volume, 0 when muted), kept for the moment
+// the element is tapped
+let level = 1;
+
 const tap = (element) => {
   if (!element || !context || context.state !== 'running' || taps) {
     return;
   }
 
   taps = tapAudio(element, context);
+
+  // from here the graph's gain sets how loud, and the element plays at full
+  // scale: WebKit ignores its volume now, and Chrome and Firefox, which do not,
+  // would otherwise turn it down twice
+  if (taps) {
+    taps.gain.gain.value = level;
+    element.volume = 1;
+    element.muted = false;
+  }
+};
+
+/*
+ * How loud the player plays, 0 to 1 (0 is muted). By the element's own volume
+ * until it is tapped, and by the graph's gain after: once an element feeds a
+ * Web Audio graph, WebKit (Safari, and the Mac app's web view) ignores its
+ * volume and mute, and the volume control did nothing there.
+ */
+export const setOutputLevel = (element, value) => {
+  level = value;
+
+  if (taps) {
+    taps.gain.gain.value = value;
+  }
+
+  if (element) {
+    element.volume = taps ? 1 : value;
+    element.muted = false;
+  }
 };
 
 // call synchronously from a click or tap handler that is about to play
@@ -102,4 +134,5 @@ export const previewCodec = () => {
 export const resetAudioGraph = () => {
   context = null;
   taps = null;
+  level = 1;
 };

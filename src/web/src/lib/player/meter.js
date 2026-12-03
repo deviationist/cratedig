@@ -77,6 +77,11 @@ export const holdPeak = (db, held) =>
  * element that already has a source (there can only be one), and a missing
  * meter is a blemish where audio routed into a graph that then threw is
  * silence.
+ *
+ * Then a gain, last, which sets how loud the track plays once it goes through
+ * here (audioGraph's setOutputLevel): WebKit ignores an element's own volume
+ * and mute once it feeds a graph. After the analysers, so the meter shows the
+ * track's level whatever the volume.
  */
 export const tapAudio = (element, context) => {
   try {
@@ -95,9 +100,11 @@ export const tapAudio = (element, context) => {
       tap.connect(merge, 0, index);
     }
 
-    merge.connect(context.destination);
+    const gain = context.createGain();
+    merge.connect(gain);
+    gain.connect(context.destination);
 
-    return { analysers, buffer: new Float32Array(1_024) };
+    return { analysers, buffer: new Float32Array(1_024), gain };
   } catch {
     return null;
   }

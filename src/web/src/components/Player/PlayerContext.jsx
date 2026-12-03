@@ -6,7 +6,11 @@ import {
   getTags,
   getTicket,
 } from '../../lib/player/api';
-import { previewCodec, primeAudio } from '../../lib/player/audioGraph';
+import {
+  previewCodec,
+  primeAudio,
+  setOutputLevel,
+} from '../../lib/player/audioGraph';
 import { playsOriginal } from '../../lib/player/formats';
 import {
   readLast,
@@ -439,13 +443,10 @@ export const PlayerProvider = ({ children, enabled = true }) => {
 
   const volumeOn = useSetting('slskd-player-volume-control');
 
+  // through the graph's gain once the meter has tapped the element, since
+  // WebKit ignores an element's own volume then (lib/player/audioGraph)
   useEffect(() => {
-    const element = audio.current;
-
-    if (element) {
-      element.volume = volumeOn ? volume : 1;
-      element.muted = volumeOn ? muted : false;
-    }
+    setOutputLevel(audio.current, volumeOn ? (muted ? 0 : volume) : 1);
   }, [id, muted, volume, volumeOn]);
 
   const api = useMemo(
