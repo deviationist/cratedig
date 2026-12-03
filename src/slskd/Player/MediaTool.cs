@@ -144,6 +144,12 @@ public class MediaTool : IMediaTool
         "-format_whitelist", "mp3,flac,aiff,wav,w64,mov,aac,ogg,ape,asf,wv,matroska",
     ];
 
+    // where nice is, on a system that has it. looked for at a fixed path rather than on the PATH: what runs is then
+    // the system's own, whatever the environment says
+    private static readonly Lazy<string> Nice = new(() => OperatingSystem.IsWindows()
+        ? null
+        : new[] { "/usr/bin/nice", "/bin/nice" }.FirstOrDefault(File.Exists));
+
     /// <summary>
     ///     Initializes a new instance of the <see cref="MediaTool"/> class.
     /// </summary>
@@ -263,9 +269,24 @@ public class MediaTool : IMediaTool
         return digest;
     }
 
-    private static async Task<(int ExitCode, byte[] Stdout)> RunAsync(string executable, IEnumerable<string> arguments, TimeSpan timeout, bool capture, CancellationToken cancellationToken, Stream sink = null)
+    /// <summary>
+    ///     Runs ffmpeg or ffprobe to the end and returns what it wrote, or throws with the last thing it said.
+    /// </summary>
+    /// <param name="executable">The executable.</param>
+    /// <param name="arguments">Its arguments.</param>
+    /// <param name="timeout">How long it gets.</param>
+    /// <param name="capture">True to return its output; false to send it to <paramref name="sink"/>.</param>
+    /// <param name="cancellationToken">A token to cancel the run.</param>
+    /// <param name="sink">Where its output goes when it is not captured; discarded when null.</param>
+    /// <param name="lowPriority">
+    ///     True to run it at the lowest CPU priority, for work nobody is waiting on: under <c>nice -n 19</c> where
+    ///     <c>nice</c> exists, so every thread ffmpeg starts inherits it, and otherwise lowered once started.
+    /// </param>
+    /// <returns>Its exit code and output.</returns>
+    internal static async Task<(int ExitCode, byte[] Stdout)> RunAsync(string executable, IEnumerable<string> arguments, TimeSpan timeout, bool capture, CancellationToken cancellationToken, Stream sink = null, bool lowPriority = false)
     {
-        var info = new ProcessStartInfo(executable)
+        var nice = lowPriority ? Nice.Value : null;
+        var info = new ProcessStartInfo(nice ?? executable)
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -273,6 +294,13 @@ public class MediaTool : IMediaTool
             UseShellExecute = false,
             CreateNoWindow = true,
         };
+
+        if (nice is not null)
+        {
+            info.ArgumentList.Add("-n");
+            info.ArgumentList.Add("19");
+            info.ArgumentList.Add(executable);
+        }
 
         // an argument list, never a command line: a filename is passed as one argument whatever it contains
         foreach (var argument in arguments)
@@ -289,6 +317,20 @@ public class MediaTool : IMediaTool
         catch (Exception ex)
         {
             throw new MediaToolException($"cannot start {executable}: {ex.Message}", ex);
+        }
+
+        if (lowPriority && nice is null)
+        {
+            try
+            {
+                // Windows, or a system without nice: the whole process on Windows; on Linux only the threads started
+                // after this, which is most of them
+                process.PriorityClass = ProcessPriorityClass.Idle;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or PlatformNotSupportedException)
+            {
+                // it may already have exited, and a conversion at normal priority is still a conversion
+            }
         }
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

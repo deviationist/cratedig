@@ -3,10 +3,11 @@ import { byFileName } from '../../lib/player/queue';
 import * as shareLinks from '../../lib/shareLinks';
 import * as transfers from '../../lib/transfers';
 import { formatBytes, formatBytesAsUnit, getFileName } from '../../lib/util';
+import { ConvertRowButton } from '../Conversion/Conversion';
 import { OneTaggerRowButton } from '../OneTagger/OneTagger';
 import { RowBadge, RowPlay } from '../Player/Parts';
 import MissingFileMark from './MissingFileMark';
-import ShowInFinderButton from './ShowInFinderButton';
+import { ShowInFinderCell } from './ShowInFinderButton';
 import TransferDetails from './TransferDetails';
 import React, { Component, useEffect } from 'react';
 import { toast } from 'react-toastify';
@@ -321,6 +322,7 @@ class TransferList extends Component {
       deleteFileOnRemoval,
       directoryName,
       files,
+      onConvertRequested,
       onSelectionChange,
       onShareRequested,
       oneTaggerEnabled,
@@ -381,6 +383,9 @@ class TransferList extends Component {
                     )}
                     {oneTaggerEnabled && (
                       <Table.HeaderCell className="transferlist-onetagger" />
+                    )}
+                    {onConvertRequested && (
+                      <Table.HeaderCell className="transferlist-convert" />
                     )}
                     {retrievalEnabled && (
                       <Table.HeaderCell className="transferlist-retrieve" />
@@ -462,11 +467,7 @@ class TransferList extends Component {
                           </span>
                         </div>
                       </Table.Cell>
-                      {showInFinderEnabled && (
-                        <Table.Cell className="transferlist-finder">
-                          <ShowInFinderButton file={f} />
-                        </Table.Cell>
-                      )}
+                      <ShowInFinderCell file={f} />
                       {onShareRequested && (
                         <Table.Cell className="transferlist-share">
                           {shareLinks.isShareable(f) && (
@@ -489,6 +490,14 @@ class TransferList extends Component {
                       {oneTaggerEnabled && (
                         <Table.Cell className="transferlist-onetagger">
                           <OneTaggerRowButton file={f} />
+                        </Table.Cell>
+                      )}
+                      {onConvertRequested && (
+                        <Table.Cell className="transferlist-convert">
+                          <ConvertRowButton
+                            file={f}
+                            onConvertRequested={onConvertRequested}
+                          />
                         </Table.Cell>
                       )}
                       {retrievalEnabled && (

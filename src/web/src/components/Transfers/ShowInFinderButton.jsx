@@ -1,6 +1,6 @@
 import * as desktopApp from '../../lib/desktopApp';
 import React from 'react';
-import { Icon, Popup } from 'semantic-ui-react';
+import { Icon, Popup, Table } from 'semantic-ui-react';
 
 /**
  * Shows a finished download in Finder, selected in its folder. Drawn only in
@@ -42,5 +42,20 @@ const ShowInFinderButton = ({ file }) => {
     />
   );
 };
+
+/**
+ * The cards' cell for it: there only in the Mac app, so a browser's table
+ * keeps its columns. Its own component, which also keeps the row's function
+ * below the complexity it is allowed.
+ * @param {object} params
+ * @param {object} params.file - The transfer.
+ * @returns {React.ReactElement|null} The cell, or nothing outside the app.
+ */
+export const ShowInFinderCell = ({ file }) =>
+  desktopApp.canShowInFinder() ? (
+    <Table.Cell className="transferlist-finder">
+      <ShowInFinderButton file={file} />
+    </Table.Cell>
+  ) : null;
 
 export default ShowInFinderButton;

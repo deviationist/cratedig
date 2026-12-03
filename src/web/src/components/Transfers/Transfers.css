@@ -84,6 +84,7 @@
 .transferlist-finder,
 .transferlist-share,
 .transferlist-onetagger,
+.transferlist-convert,
 .transferlist-retrieve {
   width: 5px;
   min-width: 5px;
@@ -313,10 +314,10 @@
     column-gap: 0.75em;
     display: grid !important;
     grid-template-areas:
-      'sel name name name name name name name'
-      'sel prog prog prog prog prog prog prog'
-      'sel size fnd shr ot retr rem det';
-    grid-template-columns: auto 1fr auto auto auto auto auto auto;
+      'sel name name name name name name name name'
+      'sel prog prog prog prog prog prog prog prog'
+      'sel size fnd shr ot conv retr rem det';
+    grid-template-columns: auto 1fr auto auto auto auto auto auto auto;
     padding: 0.6em 0.75em !important;
     row-gap: 0.4em;
   }
@@ -355,6 +356,10 @@
 
   .transfer-card .transferlist-onetagger {
     grid-area: ot;
+  }
+
+  .transfer-card .transferlist-convert {
+    grid-area: conv;
   }
 
   .transfer-card .transferlist-retrieve {

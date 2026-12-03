@@ -221,6 +221,16 @@ Off, the button is not drawn.
 | `fix/compare-provider-busy` | At most three comparisons in flight; a fourth new set is told it is busy rather than queued without bound. A provider that answers 429 is waited for, as `pending`, instead of shown as an error. | Ours. |
 | `fix/compare-error-handling`, `fix/player-input-hardening` | From a security pass over Compare: a body that does not bind is a 400, refusals are fixed words that reveal nothing, ffmpeg opens only the file it is asked to play, and symlinks are followed all the way before containment is judged. | Ours. |
 
+### Audio conversion
+
+A finished download converted with ffmpeg, to a chosen format or for a named device, on demand or as it finishes. Off by
+default (`transfers.conversion.enabled`). The design, the options and each device profile's maker source are in
+`docs/audio-conversion.md`.
+
+| Branch | What it does | Upstream |
+|---|---|---|
+| `feat/audio-conversion` | The options, three device profiles (Pioneer XDJ-RX2, CDJ-3000, Serato DJ Pro) from their makers' documents, a pure decision rule that never raises a rate, depth or bitrate and never turns lossy audio into a lossless format, and a one-at-a-time queue that runs ffmpeg under `nice` on one thread and checks each copy before it touches the original. `POST /api/v0/conversions` queues by download id, `POST /api/v0/conversions/preview` says what each would become, both for an optional per-request target (a profile, or a format with its rate, depth and bitrate, checked as the options are), and each row carries its `conversion`. A Convert control on finished rows and selections in both views opens a dialog that groups the files by extension, lets each group choose an exact format or a device, previews source and copy live, each labelled lossless or lossy, and remembers each extension's choice in the browser. | Ours. |
+
 ### Share links
 
 A finished download handed to someone without an account: a link to a page

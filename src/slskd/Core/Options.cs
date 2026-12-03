@@ -7,7 +7,7 @@
 //   │ Copyright (c) JP Dillingham.
 //   │ Copyright (c) 2026 Robert S.
 //   │ Modified: options for this fork's features (search watches, mail, notifications, player,
-//   │   compare, share links, OneTagger, locale, transfer sorting and removal)
+//   │   compare, share links, OneTagger, locale, transfer sorting and removal, audio conversion)
 //   │
 //   │ This program is free software: you can redistribute it and/or modify
 //   │ it under the terms of the GNU Affero General Public License as published
@@ -1205,6 +1205,164 @@ namespace slskd
             /// </summary>
             [Validate]
             public CompareOptions Compare { get; init; } = new CompareOptions();
+
+            /// <summary>
+            ///     Gets audio conversion options.
+            /// </summary>
+            [Validate]
+            public ConversionOptions Conversion { get; init; } = new ConversionOptions();
+
+            /// <summary>
+            ///     Audio conversion options: a finished download converted with ffmpeg, on demand or as it finishes,
+            ///     to a format of the operator's choosing or to what a named device plays. See docs/audio-conversion.md.
+            /// </summary>
+            public class ConversionOptions : IValidatableObject
+            {
+                /// <summary>
+                ///     Gets a value indicating whether finished downloads can be converted.
+                /// </summary>
+                /// <remarks>
+                ///     Off by default: a server converts nothing it did not convert before. Off, the API refuses and the
+                ///     page draws no Convert control.
+                /// </remarks>
+                [Argument(default, "conversion")]
+                [EnvironmentVariable("CONVERSION")]
+                [Description("allow finished downloads to be converted with ffmpeg")]
+                public bool Enabled { get; init; } = false;
+
+                /// <summary>
+                ///     Gets a value indicating whether each download is converted, by the same rule, as it finishes.
+                /// </summary>
+                [Argument(default, "conversion-on-completion")]
+                [EnvironmentVariable("CONVERSION_ON_COMPLETION")]
+                [Description("convert each download as it finishes")]
+                public bool OnCompletion { get; init; } = false;
+
+                /// <summary>
+                ///     Gets what a file is converted for: <c>custom</c>, for the format chosen under <see cref="Custom"/>,
+                ///     or the name of a device profile (see <see cref="slskd.Transfers.Conversion.DeviceProfiles"/>).
+                /// </summary>
+                [Argument(default, "conversion-target")]
+                [EnvironmentVariable("CONVERSION_TARGET")]
+                [Description("custom, or the device profile files are converted for")]
+                public string Target { get; init; } = "custom";
+
+                /// <summary>
+                ///     Gets the plain format choice, used when <see cref="Target"/> is <c>custom</c>.
+                /// </summary>
+                [Validate]
+                public ConversionCustomOptions Custom { get; init; } = new ConversionCustomOptions();
+
+                /// <summary>
+                ///     Gets the bitrate, in kbps, of an MP3 or AAC copy.
+                /// </summary>
+                [Range(96, 320)]
+                public int Bitrate { get; init; } = 320;
+
+                /// <summary>
+                ///     Gets a value indicating whether the source's tags are carried over to the copy.
+                /// </summary>
+                public bool Tags { get; init; } = true;
+
+                /// <summary>
+                ///     Gets a value indicating whether the source's cover is carried over to the copy, where its format can
+                ///     hold one.
+                /// </summary>
+                public bool Artwork { get; init; } = true;
+
+                /// <summary>
+                ///     Gets where a copy is written: <c>beside</c> the original, or under <see cref="Directory"/>
+                ///     (<c>folder</c>), in the same subfolders the original has under the downloads directory.
+                /// </summary>
+                public string Destination { get; init; } = "beside";
+
+                /// <summary>
+                ///     Gets the folder copies are written to when <see cref="Destination"/> is <c>folder</c>.
+                /// </summary>
+                public string Directory { get; init; } = null;
+
+                /// <summary>
+                ///     Gets what becomes of the original once its copy is checked: <c>keep</c> it; <c>replace</c> it,
+                ///     deleting it and recording the copy as the download's file; or <c>remove</c> it, deleting it and
+                ///     leaving the download's record as it was.
+                /// </summary>
+                public string Original { get; init; } = "keep";
+
+                /// <summary>
+                ///     Gets a value indicating whether the device profile named by <see cref="Target"/> is in use.
+                /// </summary>
+                public bool UsesProfile => !string.Equals(Target, "custom", StringComparison.OrdinalIgnoreCase);
+
+                /// <inheritdoc/>
+                public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+                {
+                    if (string.IsNullOrWhiteSpace(Target) || (UsesProfile && slskd.Transfers.Conversion.DeviceProfiles.Find(Target) is null))
+                    {
+                        var names = string.Join(", ", slskd.Transfers.Conversion.DeviceProfiles.All.Select(p => p.Name));
+                        yield return new ValidationResult($"The {nameof(Target)} field must be custom or one of the device profiles: {names}");
+                    }
+
+                    if (OnCompletion && !Enabled)
+                    {
+                        yield return new ValidationResult($"The {nameof(OnCompletion)} field needs {nameof(Enabled)}: conversion is off");
+                    }
+
+                    if (Destination is not ("beside" or "folder"))
+                    {
+                        yield return new ValidationResult($"The {nameof(Destination)} field must be beside or folder");
+                    }
+
+                    if (Destination == "folder" && (string.IsNullOrWhiteSpace(Directory) || !Path.IsPathFullyQualified(Directory)))
+                    {
+                        yield return new ValidationResult($"The {nameof(Directory)} field must be an absolute path when {nameof(Destination)} is folder");
+                    }
+
+                    if (Original is not ("keep" or "replace" or "remove"))
+                    {
+                        yield return new ValidationResult($"The {nameof(Original)} field must be keep, replace or remove");
+                    }
+
+                    // a replaced original's download names the copy from then on, and slskd serves, plays and deletes
+                    // only files inside its downloads directory; a folder of its own may be anywhere
+                    if (Original == "replace" && Destination != "beside")
+                    {
+                        yield return new ValidationResult($"The {nameof(Original)} field may be replace only when {nameof(Destination)} is beside");
+                    }
+                }
+            }
+
+            /// <summary>
+            ///     The plain format choice: which formats are converted, and to what.
+            /// </summary>
+            public class ConversionCustomOptions : IValidatableObject
+            {
+                /// <summary>
+                ///     Gets the format a copy is written in: aiff, wav, flac, alac, mp3 or aac.
+                /// </summary>
+                public string Format { get; init; } = "aiff";
+
+                /// <summary>
+                ///     Gets the formats of the files this applies to; any other file is left as it is.
+                /// </summary>
+                public string[] From { get; init; } = ["flac"];
+
+                /// <summary>
+                ///     Gets the highest sample rate of a copy, in Hz: a source above it comes down to it, and one at or
+                ///     below it keeps its own. Unset keeps the source's, where the format takes it.
+                /// </summary>
+                public int? SampleRate { get; init; } = null;
+
+                /// <summary>
+                ///     Gets the highest bit depth of an AIFF, WAV, FLAC or ALAC copy, a ceiling as the sample rate is.
+                ///     Unset keeps the source's, where the format takes it.
+                /// </summary>
+                public int? BitDepth { get; init; } = null;
+
+                /// <inheritdoc/>
+                public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+                    => slskd.Transfers.Conversion.ConversionTarget.Problems(Format, From, SampleRate, BitDepth)
+                        .Select(problem => new ValidationResult(problem));
+            }
 
             /// <summary>
             ///     Share link options: links that let someone without an account download copies of finished downloads

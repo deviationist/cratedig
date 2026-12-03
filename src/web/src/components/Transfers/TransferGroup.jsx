@@ -1,7 +1,9 @@
+import * as conversion from '../../lib/conversion';
 import * as shareLinks from '../../lib/shareLinks';
 import * as transfers from '../../lib/transfers';
 import { getFileName } from '../../lib/util';
 import CompareButton from '../Compare/CompareButton';
+import { ConvertButton } from '../Conversion/Conversion';
 import TransferList, { ConfirmRemovalModal } from './TransferList';
 import withDividers from './withDividers';
 import React, { Component } from 'react';
@@ -127,6 +129,8 @@ class TransferGroup extends Component {
       Boolean(nextProps.onShareRequested) !== Boolean(props.onShareRequested) ||
       Boolean(nextProps.onCompareRequested) !==
         Boolean(props.onCompareRequested) ||
+      Boolean(nextProps.onConvertRequested) !==
+        Boolean(props.onConvertRequested) ||
       idsOf(nextProps.compareTicked) !== idsOf(props.compareTicked)
     ) {
       return true;
@@ -420,6 +424,7 @@ class TransferGroup extends Component {
       compareTicked,
       direction,
       onCompareRequested,
+      onConvertRequested,
       onShareRequested,
       retrievalEnabled,
       user,
@@ -520,6 +525,14 @@ class TransferGroup extends Component {
                 ticked={compareTicked ?? selected}
               />
             ),
+            onConvertRequested && selected.some(conversion.isConvertible) && (
+              <ConvertButton
+                content={`Convert${all}`}
+                key="convert"
+                onConvertRequested={onConvertRequested}
+                rows={selected}
+              />
+            ),
           ])}
         </Button.Group>
       </Card.Content>
@@ -572,6 +585,7 @@ class TransferGroup extends Component {
                   selected: this.isSelected(directory.directory, f),
                 }))}
                 key={directory.directory}
+                onConvertRequested={this.props.onConvertRequested}
                 onPlaceInQueueRequested={this.handleFetchPlaceInQueue}
                 onRemoveRequested={this.handleRemove}
                 onRetryRequested={this.handleRetry}

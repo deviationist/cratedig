@@ -67,6 +67,7 @@ public class ProfilesTests
         "ApplicationController",
         "CompareController",
         "ConversationsController",
+        "ConversionsController",
         "DebugController",
         "EventsController",
         "FilesController",

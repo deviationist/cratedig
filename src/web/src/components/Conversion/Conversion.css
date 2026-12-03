@@ -1,0 +1,88 @@
+/* a format, its lossless or lossy label, and the rest, on one line */
+.conversion-audio {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.35em;
+  white-space: nowrap;
+}
+
+.conversion-format {
+  font-weight: 600;
+}
+
+.ui.label.conversion-quality {
+  margin: 0;
+  text-transform: lowercase;
+}
+
+.conversion-detail {
+  opacity: 0.8;
+}
+
+.conversion-pair {
+  align-items: center;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.35em;
+}
+
+.conversion-arrow.icon {
+  margin: 0;
+}
+
+.conversion-tip {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4em;
+}
+
+.conversion-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.conversion-verdict,
+.conversion-why {
+  opacity: 0.85;
+}
+
+.conversion-failed {
+  color: #db2828;
+}
+
+.conversion-row.icon {
+  cursor: pointer;
+}
+
+/* one extension's files in the dialog: a head, the choice, the previews */
+.ui.segment.conversion-group {
+  margin: 0 0 1em;
+}
+
+.conversion-group-head {
+  align-items: baseline;
+  display: flex;
+  gap: 0.6em;
+  margin-bottom: 0.6em;
+}
+
+.conversion-extension {
+  font-weight: 600;
+}
+
+.conversion-count {
+  opacity: 0.75;
+}
+
+/* the way of choosing, then its fields, wrapping on a narrow screen */
+.conversion-choice {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em;
+  margin-bottom: 0.5em;
+}
+
+.conversion-choice .ui.selection.dropdown {
+  min-width: 10em;
+}

@@ -1,5 +1,6 @@
 import './Transfers.css';
 import * as compareLibrary from '../../lib/compare';
+import * as conversionLibrary from '../../lib/conversion';
 import { errorMessage } from '../../lib/errors';
 import { tableView } from '../../lib/layout';
 import * as oneTaggerLibrary from '../../lib/oneTagger';
@@ -8,6 +9,7 @@ import { usePullRefresh } from '../../lib/pullToRefresh';
 import * as transfersLibrary from '../../lib/transfers';
 import AppContext from '../AppContext';
 import CompareDialog from '../Compare/CompareDialog';
+import { ConvertDialog } from '../Conversion/Conversion';
 import { PlayList } from '../Player/PlayList';
 import { LoaderSegment, PlaceholderSegment } from '../Shared';
 import ShareDialog from '../ShareLinks/ShareDialog';
@@ -232,6 +234,14 @@ const Transfers = ({ direction, server }) => {
   const onCompareRequested =
     direction === 'download' && compareLibrary.isEnabled(options)
       ? (picks, left) => setComparing({ left, picks })
+      : undefined;
+  // Convert, likewise: downloads only, and only where the server has
+  // conversion on. Absent rather than a no-op otherwise, so neither view draws
+  // a control that the server would refuse
+  const [converting, setConverting] = useState(null);
+  const onConvertRequested =
+    direction === 'download' && conversionLibrary.isEnabled(options)
+      ? (files) => setConverting(files)
       : undefined;
   const onSelectionReport = useCallback((username, files) => {
     setTickedByUser((previous) => {
@@ -492,6 +502,7 @@ const Transfers = ({ direction, server }) => {
           filterQuery={filter}
           onCancelAll={cancelAll}
           onCompareRequested={onCompareRequested}
+          onConvertRequested={onConvertRequested}
           onPlaceInQueueRequested={placeInQueue}
           onRemoveAll={askThenRemoveAll}
           // the table hands over the row itself; `remove` takes it wrapped, as
@@ -518,6 +529,7 @@ const Transfers = ({ direction, server }) => {
               direction={direction}
               key={user.username}
               onCompareRequested={onCompareRequested}
+              onConvertRequested={onConvertRequested}
               onSelectionReport={onSelectionReport}
               onShareRequested={onShareRequested}
               oneTaggerEnabled={oneTaggerEnabled}
@@ -536,6 +548,13 @@ const Transfers = ({ direction, server }) => {
           left={comparing.left}
           onClose={() => setComparing(null)}
           picks={comparing.picks}
+        />
+      )}
+      {converting && (
+        <ConvertDialog
+          files={converting}
+          onClose={() => setConverting(null)}
+          options={options}
         />
       )}
       {sharing && (
