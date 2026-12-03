@@ -10,8 +10,9 @@ import { Icon } from 'semantic-ui-react';
  *
  * A link to that page rather than to the previous one, so it goes to the same
  * place however the sub-page was reached (a search opened from Downloads still
- * goes back to Searches). Its name says where. A line of its own above the
- * sub-page's header, so nothing in the header moves for it.
+ * goes back to Searches). A chevron at the start of the sub-page's header,
+ * in front of its title, so it costs no line of its own: where it goes is in
+ * its tooltip and its label for a screen reader.
  */
 const BackLink = ({ label, to }) => {
   if (!inMacApp()) {
@@ -26,7 +27,6 @@ const BackLink = ({ label, to }) => {
       to={to}
     >
       <Icon name="chevron left" />
-      {label}
     </Link>
   );
 };

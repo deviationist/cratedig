@@ -289,10 +289,12 @@ goes is found and mostly fixed (see *Phase 0* → *Where the idle CPU goes*).
     in `macos/Checks`). Only ever shown, never opened, so a path from the page
     cannot start an app or a script.
   - **A way back** from a sub-page to the page it belongs to
-    (`Shared/BackLink.jsx`): "‹ Searches" on a line of its own above a search's
-    header. A link to that page, not the previous one, so it goes to the same
-    place however the search was reached. First tried as a button in the title
-    bar, then in the header's row, where it pushed the search phrase aside.
+    (`Shared/BackLink.jsx`): a chevron in front of a search's phrase, in its
+    header, named in its tooltip ("Back to Searches"). A link to that page, not
+    the previous one, so it goes to the same place however the search was
+    reached. First tried as a button in the title bar, then as "‹ Searches" in
+    the header's row, where its text pushed the phrase aside, then on a line of
+    its own above the header, which cost a line for one link.
   - **Go**, in the menu bar: the page's own sections, the first nine on ⌘1 to
     ⌘9. The page lists them for the app (`sections()` in `desktopApp.js`, kept
     in step with the menu in `App.jsx`; `MacAppBridge.jsx` sends them, again when
@@ -829,9 +831,9 @@ install.
   lossless always shown, the choice remembered per extension. The Mac app's
   ffmpeg now carries the encoders and LAME 4.0 for MP3. How it works and what is
   left: `docs/audio-conversion.md`.
-- **Bigger icons in the downloads table.** The row icons (play, share, Show in
-  Finder, OneTagger, Convert, retrieve, remove, details) are small to aim at;
-  make them a size larger, in the table and the phone layout's cards.
+- ~~**Bigger icons in the downloads table.**~~ Done, in `main` (pull requests
+  218 and 222): the row's action icons are the row text's size, as the play
+  button is, and Show in Finder's lines up with the others.
 
 - **A Windows app.** Not now: after the Mac app has reached a friend (Phases 6
   and 7). The server, the web UI and the `desktop` profile carry over as they

@@ -175,10 +175,14 @@
   margin-top: 8px !important;
 }
 
-/* the Mac app's way back to the list (Shared/BackLink) takes the space above
-   the header, which then needs less of its own */
-.back-link + .search-detail-header-segment {
-  margin-top: 6px !important;
+/* the Mac app's way back to the list (Shared/BackLink), in front of the
+   search phrase: the header's size and line height, and the same distance
+   from the top, so the chevron sits centred on the phrase's first line */
+.search-detail-header-segment > .back-link {
+  align-self: flex-start;
+  font-size: 1.28571429rem;
+  height: 1.28571429em;
+  margin: 8px 10px 0 0;
 }
 
 .search-detail-header-buttons {

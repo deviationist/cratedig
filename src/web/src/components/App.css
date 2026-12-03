@@ -1546,12 +1546,12 @@ time {
 }
 
 /* The Mac app's way back from a sub-page to the page it belongs to
-   (Shared/BackLink): a line of its own above the sub-page's header, quiet
-   until pointed at, like a breadcrumb. */
+   (Shared/BackLink): a chevron in front of the sub-page's title, quiet until
+   pointed at. Where it sits in the title's line is the page's to say. */
 .back-link {
     display: inline-flex;
     align-items: center;
-    margin-top: 12px;
+    justify-content: center;
     opacity: 0.7;
 }
 
@@ -1560,7 +1560,7 @@ time {
 }
 
 .back-link > .icon {
-    margin-right: 2px;
+    margin: 0;
 }
 
 
