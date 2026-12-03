@@ -1,6 +1,6 @@
 # Plan: cratedig as a Mac app
 
-Status, on `feature/desktop-app`: Phase 0 is measured. The bundled ffmpeg and the
+Status: Phase 0 is measured. The bundled ffmpeg and the
 Mac server folder are built (`bin/build-ffmpeg-macos`, `bin/publish-macos`).
 Phases 1 and 2 are built and tested. Phase 3's app runs: `bin/build-macos`
 makes `dist/macos/cratedig.app`, which starts its server, shows the UI logged in,
@@ -939,9 +939,9 @@ failing quietly. *To find:* collect exception events with stacks.
 | 6 | Distribution and updates | M | Mac |
 | 7 | Daily use, by a friend (the app is for friends; its builder runs cratedig on a server) | — | the decision to hand it out to more |
 
-Branches: everything goes on `feature/desktop-app` until Phase 7 says it holds.
-Pieces that stand on their own (the naming fixes, port mapping) are split into
-their own `fix/` or `pr/` branches when they're done.
+Branches: the work is on `main`, merged there before Phase 7 (2026-12-03).
+Each change goes on its own branch and pull request, as the rest of the
+project's changes do.
 
 ## Risks and unknowns
 
