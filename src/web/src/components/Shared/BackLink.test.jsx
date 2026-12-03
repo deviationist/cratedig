@@ -38,7 +38,7 @@ describe('BackLink', () => {
     expect(container.querySelector('a')).toBeNull();
   });
 
-  it('links to the page the sub-page belongs to, by name, in the Mac app', () => {
+  it('links to the page the sub-page belongs to, named in its label and tooltip, in the Mac app', () => {
     window.webkit = {
       messageHandlers: { cratedig: { postMessage: jest.fn() } },
     };
@@ -46,7 +46,17 @@ describe('BackLink', () => {
 
     const link = container.querySelector('a');
     expect(link.getAttribute('href')).toBe('/searches');
-    expect(link.textContent).toContain('Searches');
     expect(link.getAttribute('aria-label')).toBe('Back to Searches');
+    expect(link.getAttribute('title')).toBe('Back to Searches');
+  });
+
+  it('is a chevron alone, with no line of text', () => {
+    window.webkit = {
+      messageHandlers: { cratedig: { postMessage: jest.fn() } },
+    };
+    render();
+
+    expect(container.querySelector('a').textContent).toBe('');
+    expect(container.querySelector('a .chevron.left.icon')).not.toBeNull();
   });
 });

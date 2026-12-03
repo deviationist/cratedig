@@ -126,14 +126,14 @@ const SearchDetailHeader = ({
   // if the screen is less than 684 pixels, display the action buttons in a new segment, with full text.
   return (
     <>
-      <BackLink
-        label="Searches"
-        to={`${urlBase}/searches`}
-      />
       <Segment
         className="search-detail-header-segment"
         raised
       >
+        <BackLink
+          label="Searches"
+          to={`${urlBase}/searches`}
+        />
         <Header>
           <SearchStatusIcon state={state} />
           {searchText}
