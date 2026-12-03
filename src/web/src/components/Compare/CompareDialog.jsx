@@ -1,12 +1,10 @@
 import './Compare.css';
 import * as compareLibrary from '../../lib/compare';
+import { errorMessage } from '../../lib/errors';
 import { fileNameOf } from '../../lib/player/rows';
 import { RowPlay } from '../Player/Parts';
 import React, { useEffect, useState } from 'react';
 import { Button, Loader, Message, Modal } from 'semantic-ui-react';
-
-const errorOf = (error) =>
-  error?.response?.data ?? error?.message ?? String(error);
 
 // the folder a remote filename sits in, which is the part of the path that
 // tells two "01 Track.flac" apart
@@ -181,7 +179,7 @@ const useComparison = (picks) => {
 
         setAnswer(response);
       } catch (error) {
-        if (current) setAnswer({ reason: errorOf(error), state: 'error' });
+        if (current) setAnswer({ reason: errorMessage(error), state: 'error' });
       }
     };
 

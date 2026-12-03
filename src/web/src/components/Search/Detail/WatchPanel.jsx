@@ -1,3 +1,4 @@
+import { errorMessage } from '../../../lib/errors';
 import { formatBytes } from '../../../lib/util';
 import * as library from '../../../lib/watches';
 import { Timestamp } from '../../Shared';
@@ -78,7 +79,7 @@ const WatchPanel = ({ onWatchChanged, searchId, searchText, watch }) => {
       }
     } catch (error) {
       console.error(error);
-      toast.error(error?.response?.data ?? error?.message ?? error);
+      toast.error(errorMessage(error));
     } finally {
       setWorking(false);
     }

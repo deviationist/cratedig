@@ -102,9 +102,7 @@ const SearchBar = ({ server } = {}) => {
       );
     } catch (watchError) {
       console.error(watchError);
-      toast.error(
-        watchError?.response?.data ?? watchError?.message ?? watchError,
-      );
+      toast.error(errorMessage(watchError));
     }
   };
 

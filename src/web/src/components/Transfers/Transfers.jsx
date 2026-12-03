@@ -128,7 +128,7 @@ const Transfers = ({ direction, server }) => {
         } catch (error) {
           if (controller.signal.aborted) return;
           console.error(error);
-          toast.error(error?.response?.data ?? error?.message ?? error);
+          toast.error(errorMessage(error));
         }
 
         if (first) {

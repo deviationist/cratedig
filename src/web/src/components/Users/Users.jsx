@@ -1,5 +1,6 @@
 import './Users.css';
 import { urlBase } from '../../config';
+import { errorMessage } from '../../lib/errors';
 import { usePullRefresh } from '../../lib/pullToRefresh';
 import * as users from '../../lib/users';
 import PlaceholderSegment from '../Shared/PlaceholderSegment';
@@ -21,10 +22,7 @@ const settled = (result) =>
     ? { data: result.value.data, ok: true }
     : {
         ok: false,
-        reason:
-          result.reason?.response?.data ??
-          result.reason?.message ??
-          'see the log',
+        reason: errorMessage(result.reason, 'see the log'),
       };
 
 const Users = () => {

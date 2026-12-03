@@ -227,9 +227,7 @@ const Searches = ({ server } = {}) => {
       toast.success(`Watching '${searchText}'`);
     } catch (watchError) {
       console.error(watchError);
-      toast.error(
-        watchError?.response?.data ?? watchError?.message ?? watchError,
-      );
+      toast.error(errorMessage(watchError));
     }
   };
 
@@ -327,9 +325,7 @@ const Searches = ({ server } = {}) => {
       await library.rerun({ id: search.id });
     } catch (rerunError) {
       console.error(rerunError);
-      toast.error(
-        rerunError?.response?.data ?? rerunError?.message ?? rerunError,
-      );
+      toast.error(errorMessage(rerunError));
     } finally {
       setCreating(false);
     }
