@@ -386,8 +386,10 @@ folders needs Finder's picker and macOS's folder permissions.
   own server until its 30 seconds are up: only Soulseek not answering in that
   time is "unreachable".
 - **Share your music** (second screen): folders through Finder's picker, checked
-  before they are accepted (`SharedFolders.swift`, below); *Share what you
-  download* on by default; what leaves the Mac said in so many words; Skip for Now.
+  before they are accepted (`SharedFolders.swift`, below); *Share your downloads
+  with others on Soulseek* on by default (first worded "Share what you download
+  with cratedig", which read as sharing with the app); what leaves the Mac said
+  in so many words; Skip for Now.
 - **Settings** (⌘,, also in the menu bar): the account (signed in as, or sign in
   or create one here, the same choice as a toggle, keeping the old account if the
   new one is refused), the shared folders
@@ -700,6 +702,27 @@ install.
 
 ## Later: not in a phase yet
 
+- **Hearing a track before keeping it: the download is the preview.** Soulseek
+  has no preview, so any listen is a transfer from the other user, and the wait
+  before it starts (their accepting, connecting, perhaps queueing: often 5 to 30
+  seconds, sometimes never) is the same whatever is fetched. A partial preview
+  (the first part of the file, then cancelled) was designed and prototyped
+  (branch `wip/audio-preview-partial`, `docs/audio-preview.md` there), and set
+  aside: it starts no sooner than a download, leaves a cut-off upload on the
+  other user's side and, when it gave up while queued, an entry in their queue,
+  and cannot play an M4A whose index is at the end. What it saves is only the
+  rest of the file. The shape to build instead, for both profiles:
+  - play on a search result downloads the file into a holding folder, outside
+    the downloads and the shares;
+  - the player plays it while it downloads (MP3, FLAC, WAV and AIFF play from a
+    growing file; M4A once it is complete): the one new piece;
+  - Keep moves it to the downloads; Discard cancels it if still running, deletes
+    the file and removes it from the list;
+  - several at once download side by side in the normal slots, which is a
+    preview queue for free; uploads complete as any other, so the other user
+    sees nothing unusual.
+  Worth keeping from the prototype: the check for an MP4's index before playing,
+  and a real download taking precedence over a listen of the same file.
 - **Signed out from elsewhere: another account, not only this one again.** When
   another client signs in with the account (`refusal: kicked`), the banner
   offers only "Sign In Again", which signs this account back in, and so out of
