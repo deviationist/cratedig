@@ -34,12 +34,15 @@ const ShrinkableDropdownButton = ({
       >
         {children}
       </ShrinkableButton>
+      {/* the caret alone: given no trigger, Semantic draws the highlighted
+          option's text beside it once the menu opens, and the chosen one's
+          after, which widened the button. The choice shows in the label */}
       <Dropdown
         className="button icon"
         disabled={disabled}
         onChange={onChange}
         options={options}
-        trigger={null}
+        trigger={<span />}
       />
     </Button.Group>
   );
