@@ -219,10 +219,10 @@ public class CompareController : ControllerBase
             {
                 problems.Add(reason switch
                 {
-                    Unplayable.NotYet => $"{id} has not finished yet",
-                    Unplayable.Refused => $"{id} is not a file Compare will open",
+                    Unplayable.NotYet => $"{NameOf(download, id)} has not finished yet",
+                    Unplayable.Refused => $"{NameOf(download, id)} is not a file Compare will open",
                     Unplayable.NoSuchDownload => $"{id} is not a download",
-                    _ => $"{id} no longer has its file",
+                    _ => $"{NameOf(download, id)} no longer has its file",
                 });
             }
             else
@@ -238,4 +238,12 @@ public class CompareController : ControllerBase
 
         return Ok(CompareResponse.From(await Provider.GetAsync(files, wait, cancellationToken), ids));
     }
+
+    /// <summary>
+    ///     What to call a download in a message: its file's name, which is what the person ticked, rather than an id.
+    /// </summary>
+    private static string NameOf(Transfer download, Guid id)
+        => string.IsNullOrWhiteSpace(download?.Filename)
+            ? id.ToString()
+            : download.Filename.Replace('\\', '/').Split('/').Last();
 }

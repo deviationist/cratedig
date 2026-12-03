@@ -1309,7 +1309,10 @@ namespace slskd.Transfers.API
                         Error = null,
                         PrunedDirectories = await PruneEmptyDirectoriesAsync(filename),
                     },
-                    failure => Task.FromResult(new RemovalResult { Deleted = false, Filename = filename, Error = failure.Message }));
+                    failure => Task.FromResult(
+                        IsAlreadyGone(failure)
+                            ? new RemovalResult { Deleted = true, Filename = filename, Error = null }
+                            : new RemovalResult { Deleted = false, Filename = filename, Error = failure.Message }));
             }
             catch (Exception ex)
             {
@@ -1317,6 +1320,20 @@ namespace slskd.Transfers.API
                 return new RemovalResult { Deleted = false, Filename = filename, Error = ex.Message };
             }
         }
+
+        /// <summary>
+        ///     Whether a failed deletion failed only because there was nothing to delete.
+        /// </summary>
+        /// <remarks>
+        ///     `File.Delete` does not throw over a missing file, but it does over a missing folder: someone who moved
+        ///     the whole album folder out of the downloads directory gets a "could not find a part of the path"
+        ///     failure, and the removal reported that the file could not be deleted. The file is not there, which is
+        ///     what removing it was meant to achieve, so this is the same success a missing file is.
+        /// </remarks>
+        /// <param name="failure">What the deletion failed with.</param>
+        /// <returns>Whether the file, or the folder it was in, was already gone.</returns>
+        private static bool IsAlreadyGone(Exception failure)
+            => failure is NotFoundException or FileNotFoundException or DirectoryNotFoundException;
 
         /// <summary>
         ///     Removes the directories the deleted file leaves empty behind it, innermost first.

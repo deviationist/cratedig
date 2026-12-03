@@ -521,3 +521,23 @@
   height: 100%;
   width: 100%;
 }
+
+/* "file missing" beside a finished download's name. Grey and small, like the
+   struck download icon: a file moved on by something downstream is the
+   ordinary end of a download's life, not a fault. */
+.transferlist-file-missing {
+  margin-left: 10px;
+  padding: 0 6px;
+  border: 1px solid rgba(128, 140, 160, 0.45);
+  border-radius: 9px;
+  color: rgba(128, 140, 160, 0.95);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+.flatlist-cell > .transferlist-file-missing {
+  flex: 0 0 auto;
+  margin: 0;
+}

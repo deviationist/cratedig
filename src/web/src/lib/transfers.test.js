@@ -637,6 +637,37 @@ describe('isFinishedDownload / isRetrievable', () => {
   });
 });
 
+describe('isFileMissing', () => {
+  const finished = {
+    direction: 'Download',
+    localFileExists: false,
+    localFilename: '/downloads/a.flac',
+    state: 'Completed, Succeeded',
+  };
+
+  it('is true for a finished download the server says has no file', () => {
+    expect.hasAssertions();
+    expect(transfers.isFileMissing(finished)).toBe(true);
+  });
+
+  it('is not claimed where the server said the file is there or said nothing', () => {
+    expect.hasAssertions();
+    expect(
+      transfers.isFileMissing({ ...finished, localFileExists: true }),
+    ).toBe(false);
+    expect(
+      transfers.isFileMissing({ ...finished, localFileExists: undefined }),
+    ).toBe(false);
+  });
+
+  it('is not claimed for a download that never produced a file', () => {
+    expect.hasAssertions();
+    expect(
+      transfers.isFileMissing({ ...finished, state: 'Completed, Errored' }),
+    ).toBe(false);
+  });
+});
+
 describe('isFileGone', () => {
   const present = { id: 'a', localFileExists: true };
 
