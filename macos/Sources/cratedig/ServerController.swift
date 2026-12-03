@@ -248,8 +248,13 @@ final class ServerController {
     // MARK: - Settings
 
     /// Starts the server again with `settings`: the account and the shares are read when it starts.
+    ///
+    /// The state is `starting` from here on, not only once the old server has gone: until then it would still say
+    /// `running`, and whoever waits for the new server (`waitUntilRunning`) would take the old one, on its way out, for
+    /// it.
     func restart(with settings: DesktopSettings) {
         self.settings = settings
+        state = .starting
         stop { self.start() }
     }
 
@@ -279,15 +284,22 @@ final class ServerController {
     }
 
     /// Watches the server sign in to Soulseek with the account it was started with.
+    ///
+    /// Until `timeout`, a server that does not answer yet is asked again: only Soulseek not answering in that time is
+    /// `unreachable`.
     func waitForSignIn(timeout: TimeInterval = 30) async -> SignIn {
-        guard let token = try? await login() else { return .unreachable }
-
-        var request = URLRequest(url: baseURL.appendingPathComponent("api/v0/application"))
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-
         let deadline = Date().addingTimeInterval(timeout)
+        var request: URLRequest?
+
         while Date() < deadline {
-            if let (data, _) = try? await URLSession.shared.data(for: request),
+            if request == nil, let token = try? await login() {
+                var authorized = URLRequest(url: baseURL.appendingPathComponent("api/v0/application"))
+                authorized.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                request = authorized
+            }
+
+            if let request,
+               let (data, _) = try? await URLSession.shared.data(for: request),
                let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let server = body["server"] as? [String: Any] {
                 if server["isLoggedIn"] as? Bool == true { return .signedIn }
