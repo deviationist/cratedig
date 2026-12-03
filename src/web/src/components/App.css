@@ -1473,7 +1473,10 @@ time {
 .footer.ui.menu .footer-about {
     background: none;
     border: 0;
-    color: inherit;
+    /* the inverted menu's item colour, set rather than inherited: the footer
+       is dark in both themes, and what a button inherits is the page's text
+       colour, near-black in the light one */
+    color: rgba(255, 255, 255, 0.9);
     cursor: pointer;
     font: inherit;
     /* font: inherit brings the body's line height, taller than the 1 every
