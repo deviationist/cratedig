@@ -1,4 +1,9 @@
 import './Player.css';
+import {
+  inMacApp,
+  listenForMediaCommands,
+  reportNowPlaying,
+} from '../../lib/desktopApp';
 import { getPeaks } from '../../lib/player/api';
 import { meterTaps } from '../../lib/player/audioGraph';
 import { laneOf, lanesFor } from '../../lib/player/lanes';
@@ -127,8 +132,16 @@ const useMediaSession = (player) => {
   const latest = useRef(player);
   latest.current = player;
   const { art, current, playing } = player;
+  // not in the Mac app, which lists the track in Now Playing itself and takes
+  // its commands (below; macos/Sources/cratedig/NowPlaying.swift). WebKit lists
+  // a playing <audio> there too, whatever the page does, and leaves it out only
+  // when muted, which silences it; but with no Media Session from the page its
+  // row shows no track, and its buttons fall back to playing and pausing the
+  // element itself, rather than calling handlers it cannot reach from an app
   const session =
-    typeof navigator !== 'undefined' ? navigator.mediaSession : undefined;
+    typeof navigator !== 'undefined' && !inMacApp()
+      ? navigator.mediaSession
+      : undefined;
 
   useEffect(() => {
     if (!session) {
@@ -216,6 +229,87 @@ const useMediaSession = (player) => {
           : 'paused';
     }
   }, [current, playing, session]);
+
+  // in the Mac app, the same handlers again, for the commands macOS sends the
+  // app (lib/desktopApp: its web view passes them on to nobody)
+  useEffect(() => {
+    if (!inMacApp() || !active) {
+      return undefined;
+    }
+
+    return listenForMediaCommands((action, value) => {
+      const now = latest.current;
+
+      if (action === 'toggle') {
+        now.toggle();
+      } else if (action === 'play') {
+        if (!now.playing) now.toggle();
+      } else if (action === 'pause') {
+        if (now.playing) now.toggle();
+      } else if (action === 'seek' && value !== undefined) {
+        now.seek(value);
+      }
+    });
+  }, [active]);
+
+  // and what is playing, for macOS's Now Playing: as the element plays,
+  // pauses, seeks or learns its length; macOS moves the clock on between them
+  const audio = player.audio;
+
+  useEffect(() => {
+    if (!inMacApp()) {
+      return undefined;
+    }
+
+    const element = audio?.current;
+
+    if (!current || !element) {
+      reportNowPlaying(null);
+      return undefined;
+    }
+
+    const report = () =>
+      reportNowPlaying({
+        album: current.album ?? '',
+        art: art ? new URL(art, window.location.href).href : null,
+        artist: current.artist ?? current.username ?? '',
+        duration: Number.isFinite(element.duration) ? element.duration : 0,
+        playing: !element.paused && !element.ended,
+        position: element.currentTime ?? 0,
+        title: current.title ?? '',
+      });
+
+    const events = [
+      'play',
+      'pause',
+      'seeked',
+      'durationchange',
+      'loadedmetadata',
+      'ended',
+    ];
+
+    for (const event of events) {
+      element.addEventListener(event, report);
+    }
+
+    report();
+
+    return () => {
+      for (const event of events) {
+        element.removeEventListener(event, report);
+      }
+    };
+  }, [art, audio, current]);
+
+  // and nothing, once the bar goes
+  useEffect(
+    () => () => {
+      if (inMacApp()) {
+        reportNowPlaying(null);
+      }
+    },
+    [],
+  );
 };
 
 const PlayerBar = () => {

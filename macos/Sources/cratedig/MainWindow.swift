@@ -95,6 +95,12 @@ private final class PageMessages: NSObject, WKScriptMessageHandler {
             }
         case "sections":
             window.onSections?(PageSection.sections(from: body["items"]))
+        case "nowPlaying":
+            window.onNowPlaying?(NowPlaying.State(body["state"], isOwn: window.isOwnPage))
+        case "console" where window.debugging:
+            let level = body["level"] as? String ?? "log"
+            let text = body["text"] as? String ?? ""
+            DebugBridge.log.notice("page \(level, privacy: .public): \(text, privacy: .public)")
         case "openSettings":
             window.onRequest?(.openSettings)
         case "logOut":
@@ -136,6 +142,13 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     }
 
     var onRequest: ((PageRequest) -> Void)?
+
+    /// What the page plays, each time it reports it (nil: nothing), for macOS's Now Playing.
+    var onNowPlaying: ((NowPlaying.State?) -> Void)?
+
+    /// Started with the debug bridge (`CRATEDIG_DEBUG_PORT`): the page's console goes to the system log, and Safari's
+    /// Develop menu can inspect the window.
+    var debugging = false
 
     /// A section to open once the page loads, asked for while there was none (the window closed, or the server
     /// starting).
@@ -240,11 +253,17 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         // the page knows to offer these only here. Held weakly, as the web view would otherwise keep the window alive
         configuration.userContentController.add(PageMessages(self), name: PageMessages.name)
 
+        if debugging {
+            configuration.userContentController.addUserScript(
+                WKUserScript(source: Self.consoleForwarding, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
         webView.translatesAutoresizingMaskIntoConstraints = false
+        webView.isInspectable = debugging
 
         page.subviews.forEach { $0.removeFromSuperview() }
         page.addSubview(webView)
@@ -266,6 +285,49 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
             pendingSection = nil
         }
         webView.load(URLRequest(url: start?.url ?? base))
+    }
+
+    /// Runs `body` in the page as the body of an async function (so it may `await` and `return`), for the debug bridge.
+    func evaluate(_ body: String, completion: @escaping (Result<Any?, Error>) -> Void) {
+        guard let webView else {
+            completion(.failure(NSError(domain: "cratedig", code: 1, userInfo: [NSLocalizedDescriptionKey: "no page"])))
+            return
+        }
+
+        webView.callAsyncJavaScript(body, arguments: [:], in: nil, in: .page) { result in
+            completion(result.map { $0 as Any? })
+        }
+    }
+
+    /// In debug starts only: the page's console and uncaught errors, passed to the app for the system log.
+    private static let consoleForwarding = """
+        (() => {
+          const post = (level, args) => {
+            try {
+              const text = args.map((a) => {
+                if (typeof a === 'string') return a;
+                try { return JSON.stringify(a); } catch { return String(a); }
+              }).join(' ').slice(0, 2000);
+              window.webkit.messageHandlers.cratedig.postMessage({ action: 'console', level, text });
+            } catch {}
+          };
+          for (const level of ['log', 'info', 'warn', 'error']) {
+            const original = console[level].bind(console);
+            console[level] = (...args) => { post(level, args); original(...args); };
+          }
+          window.addEventListener('error', (e) => post('error', [e.message, `${e.filename}:${e.lineno}`]));
+          window.addEventListener('unhandledrejection', (e) => post('error', ['unhandled rejection', String(e.reason)]));
+        })();
+        """
+
+    /// Passes a media command from macOS (the play/pause key, Control Center) to the page's player: true when there is
+    /// a page to take it.
+    func mediaCommand(_ action: String, value: Double? = nil) -> Bool {
+        guard let webView else { return false }
+
+        let argument = value.flatMap { $0.isFinite ? ", \($0)" : nil } ?? ""
+        webView.evaluateJavaScript("window.cratedigMedia && window.cratedigMedia(\(javaScriptString(action))\(argument));")
+        return true
     }
 
     /// Opens a section of the page, such as "/downloads": in the page, without loading it again, where there is one;
@@ -326,6 +388,9 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     private func tearDownWebView() {
         guard let webView else { return }
 
+        // the page and its player go with the web view: nothing plays any more
+        onNowPlaying?(nil)
+
         webView.stopLoading()
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
@@ -336,6 +401,12 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
     func reload() {
         webView?.reload()
+    }
+
+    /// Whether `url` is at the server's own address: its scheme, host and port.
+    fileprivate func isOwnPage(_ url: URL) -> Bool {
+        guard let base else { return false }
+        return url.scheme == base.scheme && url.host == base.host && url.port == base.port
     }
 
     /// Whether `origin` is the server's page: its scheme, host and port.

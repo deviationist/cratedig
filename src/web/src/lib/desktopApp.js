@@ -109,3 +109,35 @@ export const logOut = () => {
 export const restartServer = () => {
   channel()?.postMessage({ action: 'restartServer' });
 };
+
+/*
+ * Now Playing, through the app. The Mac app's web view shows the track to
+ * macOS but hands the commands that come back (the play/pause key, Control
+ * Center) to nobody, so the app takes them and passes them here, and reports
+ * the track to macOS itself.
+ */
+const MEDIA_COMMANDS = ['play', 'pause', 'toggle', 'seek'];
+
+/**
+ * Tells the app what is playing, for macOS's Now Playing: null when nothing.
+ */
+export const reportNowPlaying = (state) => {
+  channel()?.postMessage({ action: 'nowPlaying', state });
+};
+
+/**
+ * Takes the app's media commands (`window.cratedigMedia('pause')`,
+ * `window.cratedigMedia('seek', 42)`), passing the known ones to `handle`.
+ * Returns what takes it away again.
+ */
+export const listenForMediaCommands = (handle) => {
+  window.cratedigMedia = (action, value) => {
+    if (MEDIA_COMMANDS.includes(action)) {
+      handle(action, Number.isFinite(value) ? value : undefined);
+    }
+  };
+
+  return () => {
+    delete window.cratedigMedia;
+  };
+};

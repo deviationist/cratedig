@@ -701,8 +701,70 @@ install.
 4. **Checks:** that the downloaded `.dmg` asks for Open Anyway once, and that an
    update installed by Sparkle does not ask again (needs two releases).
 
+## Now Playing and the media keys
+
+### Built
+
+- **The app lists the track in Now Playing itself** (`NowPlaying.swift`): title,
+  artist, album, length, position and the cover, from what the page reports
+  (`reportNowPlaying`, `lib/desktopApp.js`), published again on every play, pause
+  and seek, with `playbackState` kept current: on a Mac, that is what makes an
+  app the one the play/pause key goes to. The cover is fetched only from the
+  app's own server.
+- **It takes the commands** (play, pause, toggle, position) from
+  `MPRemoteCommandCenter` and passes them to the page (`window.cratedigMedia`),
+  which runs the player's own handlers. Previous and next are off until the
+  player has them.
+- **In the app the page sets no Media Session**: WebKit's row would show the
+  track twice, and its handlers are never called from an app's web view.
+- **A debug bridge** (`DebugBridge.swift`), only when the app is started with
+  `CRATEDIG_DEBUG_PORT`: a local port with a token file (0600 in the app's
+  folder) that runs JavaScript in the page (`POST /eval`), sends media commands
+  as macOS would (`POST /media`), and reads what the app published
+  (`GET /nowplaying`). The web view is inspectable, and the page's console goes
+  to the app's log, only then. A way to test the app without a screen recording:
+
+  ```sh
+  open --env CRATEDIG_DEBUG_PORT=5099 /Applications/cratedig.app
+  token=$(cat "$HOME/Library/Application Support/cratedig/debug-token")
+  curl -H "Authorization: Bearer $token" -X POST --data 'pause' http://127.0.0.1:5099/media
+  /usr/bin/log show --predicate 'subsystem == "io.github.deviationist.cratedig"' --last 5m --style compact
+  ```
+
+### Found
+
+- **WebKit lists any playing `<audio>` in Now Playing, and in an app's web view
+  its buttons do not work**: pause works, play does not, with or without a
+  Media Session. So the app's own row is the one that works, and WebKit's is a
+  second row beside it.
+- **WebKit leaves an element out only when it is muted, suspended, has no
+  source or is very short** (`MediaElementSession::canShowControlsManager`).
+  Muting does silence it: WebKit honours the mute even with the element feeding
+  the meter's Web Audio graph (tried, and the track went silent).
+- Pure Web Audio playback is never listed, but needs the whole file decoded in
+  memory: not for an hour-long FLAC.
+
+### Next
+
+1. **Native playback in the app**, for one row: the app plays the track
+   (AVPlayer) and the page's player drives it (play, pause, seek, the file's
+   address) and hears back the position, length, state and end. The meter then
+   needs its levels from the app, or is off in the app at first.
+2. **Previous and next**: the previous or next playable track in the list the
+   track was started from, as shown, from the keys, Now Playing, and new buttons
+   on the player bar.
+
 ## Later: not in a phase yet
 
+- **Audio analysis on in the Mac app.** It is off there today
+  (`player.analysis.source: off`, the server's default). The server's own
+  analyser (`source: builtin`, `Player/Builtin/BuiltinAnalyser.cs`) needs no
+  provider: it works from audio ffmpeg decodes, and the app's ffmpeg was built to
+  do that (`bin/build-ffmpeg-macos` names it). So likely one line in the desktop
+  preset. To check first: what it costs a laptop (CPU, battery, time per track;
+  `player.analysis.builtin.concurrency` is 1 by default), that every format the
+  app keeps original (AIFF, M4A) is analysed, and whether the built-in
+  comparison (`transfers.compare`) should come on with it.
 - ~~**Search Again from the list of searches.**~~ Done, in `main` (pull request
   205): a Search Again icon left of the delete icon on each finished search,
   following `searches.search_again`.

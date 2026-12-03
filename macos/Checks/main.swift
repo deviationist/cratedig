@@ -159,5 +159,17 @@ check(appearance(base + "}") == .system, "settings from before appearance existe
 check(appearance(base + #", "appearance": "dark"}"#) == .dark, "a chosen appearance is read")
 check(appearance(base + #", "appearance": "sepia"}"#) == .system, "an appearance this version does not know is the Mac's, and the settings still read")
 
+// MARK: - Now Playing, as the page reports it
+
+let report: [String: Any] = ["title": "Track", "artist": "Artist", "album": "", "duration": 312.5, "position": 40, "playing": true]
+check(NowPlaying.State(report)?.duration == 312.5 && NowPlaying.State(report)?.playing == true, "the page's report is read")
+check(NowPlaying.State(nil) == nil, "no report is nothing playing")
+check(NowPlaying.State(["artist": "no title"]) == nil, "a report without a title is not one")
+check(NowPlaying.State(["title": "T", "duration": Double.nan, "position": -3])?.duration == 0, "a length that is not a number reads as unknown")
+let own = URL(string: "http://127.0.0.1:5030/")!
+let isOwn: (URL) -> Bool = { $0.scheme == own.scheme && $0.host == own.host && $0.port == own.port }
+check(NowPlaying.State(["title": "T", "art": "http://127.0.0.1:5030/api/v0/player/1/art?ticket=x"], isOwn: isOwn)?.art != nil, "a cover at the app's own server is taken")
+check(NowPlaying.State(["title": "T", "art": "https://example.com/cover.jpg"], isOwn: isOwn)?.art == nil, "a cover anywhere else is not fetched")
+
 print(failures == 0 ? "all checks passed" : "\(failures) check(s) failed")
 exit(failures == 0 ? 0 : 1)

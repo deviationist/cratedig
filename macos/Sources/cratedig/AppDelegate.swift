@@ -73,12 +73,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = makeMainMenu()
         window.onSections = { [weak self] sections in self?.sectionsChanged(sections) }
         window.onRequest = { [weak self] request in self?.pageAsked(request) }
+        window.onNowPlaying = { [weak self] state in self?.nowPlaying.update(state) }
         makeStatusItem()
         handleTerminationSignal()
 
         window.show()
 
         paths = Paths.current()
+
+        // for automated testing only: see DebugBridge
+        if let port = ProcessInfo.processInfo.environment["CRATEDIG_DEBUG_PORT"].flatMap(UInt16.init) {
+            window.debugging = true
+            debugBridge = DebugBridge.start(port: port, tokenFile: paths.home.appendingPathComponent("debug-token")) {
+                [weak self] request, respond in self?.debugRequest(request, respond)
+            }
+        }
 
         // before the settings: a server left running by a session that ended without stopping it still holds the port,
         // and the settings would move the UI off a port it is about to give up
@@ -566,6 +575,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Go: the page's own sections, the first nine on ⌘1 to ⌘9, so the keyboard reaches each without the page's
     /// menu. The page says which there are (src/web/src/lib/desktopApp.js), so the app keeps no list of its own.
+    private var debugBridge: DebugBridge?
+
+    /// What the debug bridge offers:
+    /// - `POST /eval`, script as the body: run in the page as an async function's body; `{ "result": … }` or `{ "error" }`.
+    /// - `POST /media`, `play`, `pause`, `toggle` or `seek 42` as the body: passed to the player as macOS would.
+    /// - `GET /nowplaying`: what the app last told macOS's Now Playing.
+    private func debugRequest(_ request: DebugBridge.Request, _ respond: @escaping DebugBridge.Respond) {
+        let body = String(decoding: request.body, as: UTF8.self)
+
+        switch (request.method, request.path) {
+        case ("POST", "/eval"):
+            window.evaluate(body) { result in
+                switch result {
+                case let .success(value):
+                    respond(200, ["result": DebugBridge.jsonValue(value)])
+                case let .failure(error):
+                    respond(200, ["error": error.localizedDescription])
+                }
+            }
+        case ("POST", "/media"):
+            let words = body.split(separator: " ").map(String.init)
+            let status = nowPlaying.command(words.first ?? "", words.count > 1 ? Double(words[1]) : nil)
+            respond(200, ["status": status == .success ? "success" : "no page"])
+        case ("GET", "/nowplaying"):
+            respond(200, nowPlaying.published)
+        default:
+            respond(404, ["error": "unknown: \(request.method) \(request.path)"])
+        }
+    }
+
+    /// The track in macOS's Now Playing, and the media keys: passed to the page's player.
+    private lazy var nowPlaying = NowPlaying(send: { [weak self] action, value in
+        self?.window.mediaCommand(action, value: value) ?? false
+    })
+
     private let goMenu = NSMenu(title: "Go")
     private let goMenuItem = NSMenuItem(title: "Go", action: nil, keyEquivalent: "")
 
