@@ -702,13 +702,9 @@ install.
 
 ## Later: not in a phase yet
 
-- **Search Again from the list of searches.** A Search Again icon on each row of
-  the Searches table, just left of its delete icon (`SearchActionIcon` in
-  `src/web/src/components/Search/List/SearchListRow.jsx`), so a search can be
-  run again in one click to see whether more files have turned up since. It
-  does what the search's own Search Again does (`searches.search_again`): `new`
-  adds a row beside the old one, so the two counts can be compared; `rerun`
-  updates the row in place. Both profiles: a web UI change.
+- ~~**Search Again from the list of searches.**~~ Done, in `main` (pull request
+  205): a Search Again icon left of the delete icon on each finished search,
+  following `searches.search_again`.
 - **Hearing a track before keeping it: the download is the preview.** Soulseek
   has no preview, so any listen is a transfer from the other user, and the wait
   before it starts (their accepting, connecting, perhaps queueing: often 5 to 30
@@ -759,6 +755,17 @@ install.
   - how: ffmpeg, which the server already runs for the player and comparison,
     one conversion at a time and at low priority, so a laptop's fans and battery
     are spared; the result reported on the download's row.
+  - **for a device, not only a format:** the user says what the files must play
+    on ("a Pioneer XDJ-RX2", "Rekordbox on a USB stick", "Serato", "an iPhone")
+    rather than which codec they want, and the conversion follows a profile for
+    it: the formats it plays, the highest sample rate and bit depth it takes,
+    the tag version and artwork size it reads. Only what the device cannot play
+    is converted, and nothing is lost that it could use: a 24-bit/96 kHz FLAC
+    becomes a 24-bit/48 kHz AIFF for a player that tops out at 48 kHz, where an
+    MP3 it plays already is left alone. Each profile's limits come from the
+    maker's own specifications, checked when the profile is written, and say
+    which model or firmware they are for; "custom" is the plain format choice
+    above.
 
   The Mac app's own ffmpeg (`bin/build-ffmpeg-macos`) carries only what the
   player needs, so it would need encoders and muxers added: AIFF, WAV, FLAC and
