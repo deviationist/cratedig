@@ -102,7 +102,6 @@ const RowAction = ({ action, busy, disabled, onDownload, onRetrieve }) => (
         onClick={() =>
           action.kind === 'retrieve' ? onRetrieve() : onDownload()
         }
-        size="small"
       />
     }
   />

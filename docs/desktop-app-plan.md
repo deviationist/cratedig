@@ -339,9 +339,8 @@ Launched with a scratch home (`CRATEDIG_HOME`), the test account, and
 
 ### Still to do in this phase
 
-- **Soulseek login:** there is nowhere to enter it yet, so an app opened from
-  Finder starts disconnected. That is Phase 4's first screen; until then the
-  shell passes any `SLSKD_` variables it was started with, for testing.
+- ~~**Soulseek login.**~~ Done in Phase 4: the setup's first screen, and
+  Settings.
 - **Closing the window frees the page:** built, not yet checked by hand (that
   the web content process goes away).
 - **Launch from Finder:** checked from a terminal so far, where macOS attributes
@@ -356,8 +355,11 @@ Launched with a scratch home (`CRATEDIG_HOME`), the test account, and
   Developer ID.
 - **Keeping the Mac awake** only while transfers are running (App Nap off, sleep
   held off), released as soon as nothing moves.
-- **Show in Finder** for finished downloads, and dragging a file out to Finder.
-- **More shortcuts:** ⌘F to search, ⌘, for settings (Phase 4).
+- ~~**Show in Finder** for finished downloads.~~ Done: first among a row's
+  icons. Still to do: **dragging a file out to Finder.**
+- ~~**More shortcuts:** ⌘F to search, ⌘, for settings.~~ Done: ⌘, opens
+  Settings (Phase 4), and Edit > Find (⌘F) opens the list of searches with the
+  caret in its field, from any page and with the window closed.
 
 ## Phase 4: First run and settings
 
@@ -479,9 +481,9 @@ nothing else, not even the other folders' names.
   window is closed: the Dock bounce stands in for now.
 - **More of Settings** if friends ask: the user's description and picture as
   others see them, the listening port.
-- **Number fields in Settings sit by their stepper.** "People who can download
-  from you at once" and the other numbers stand left, right after their label,
-  with the stepper far to the right: align the number right, beside the stepper.
+- ~~**Number fields in Settings sit by their stepper.**~~ Done: "People who can
+  download from you at once" shows its number at the right, beside the
+  stepper, as System Settings does.
 
 ## Phase 5: Connectivity
 
@@ -833,7 +835,8 @@ install.
   left: `docs/audio-conversion.md`.
 - ~~**Bigger icons in the downloads table.**~~ Done, in `main` (pull requests
   218 and 222): the row's action icons are the row text's size, as the play
-  button is, and Show in Finder's lines up with the others.
+  button is, and Show in Finder's lines up with the others. The search
+  results table's download icon is the same size.
 
 - **A Windows app.** Not now: after the Mac app has reached a friend (Phases 6
   and 7). The server, the web UI and the `desktop` profile carry over as they

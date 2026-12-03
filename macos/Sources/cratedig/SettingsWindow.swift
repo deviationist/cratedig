@@ -327,8 +327,15 @@ struct SettingsView: View {
             }
 
             Section("Speed") {
-                Stepper(value: $model.uploadSlots, in: 1...30) {
-                    LabeledContent("People who can download from you at once", value: "\(model.uploadSlots)")
+                // the number beside its stepper, both at the right, as System Settings has them: inside the
+                // stepper's label it followed the label's text instead, far from the arrows that change it
+                LabeledContent("People who can download from you at once") {
+                    HStack(spacing: 6) {
+                        Text("\(model.uploadSlots)")
+                            .monospacedDigit()
+                        Stepper("People who can download from you at once", value: $model.uploadSlots, in: 1...30)
+                            .labelsHidden()
+                    }
                 }
 
                 Toggle("Limit upload speed", isOn: $model.limitUploads)
