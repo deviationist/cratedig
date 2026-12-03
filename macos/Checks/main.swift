@@ -122,5 +122,17 @@ check(picks.count > 1, "the port is chosen at random, so two Macs in one house d
 var kept = fresh
 check(!kept.chooseListenPort() && kept.listenPort == fresh.listenPort, "a port once chosen is kept")
 
+// MARK: - Show in Finder
+
+let finderFolder = FileManager.default.temporaryDirectory.appendingPathComponent("cratedig-checks-\(UUID().uuidString)")
+try? FileManager.default.createDirectory(at: finderFolder, withIntermediateDirectories: true)
+let finderFile = finderFolder.appendingPathComponent("track.flac")
+FileManager.default.createFile(atPath: finderFile.path, contents: Data())
+check(ShowInFinder.target(for: finderFile.path) == .file(finderFile.standardizedFileURL), "a download that is there is shown selected")
+check(ShowInFinder.target(for: finderFolder.appendingPathComponent("gone.flac").path) == .folder(finderFolder.standardizedFileURL), "a download that has gone shows the folder it was in")
+check(ShowInFinder.target(for: "Music/track.flac") == nil, "a path that is not absolute is not shown")
+check(ShowInFinder.target(for: finderFolder.appendingPathComponent("gone/too.flac").path) == nil, "nothing is shown when the folder has gone too")
+try? FileManager.default.removeItem(at: finderFolder)
+
 print(failures == 0 ? "all checks passed" : "\(failures) check(s) failed")
 exit(failures == 0 ? 0 : 1)

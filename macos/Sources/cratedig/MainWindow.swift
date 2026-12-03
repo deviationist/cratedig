@@ -65,6 +65,34 @@ private struct BannerView: View {
     }
 }
 
+/// What the page asks of the app, as `{ action, ... }` posted to `window.webkit.messageHandlers.cratedig`.
+///
+/// Only the window's own page is listened to: the main frame, from the server's address. A page it navigated
+/// elsewhere, or a frame inside it, is not.
+private final class PageMessages: NSObject, WKScriptMessageHandler {
+    static let name = "cratedig"
+
+    private weak var window: MainWindow?
+
+    init(_ window: MainWindow) {
+        self.window = window
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let window, message.frameInfo.isMainFrame, window.isOwnPage(message.frameInfo.securityOrigin),
+              let body = message.body as? [String: Any] else { return }
+
+        switch body["action"] as? String {
+        case "showInFinder":
+            if let path = body["path"] as? String, let target = ShowInFinder.target(for: path) {
+                ShowInFinder.show(target)
+            }
+        default:
+            break
+        }
+    }
+}
+
 /// The window: the server's own web UI, logged in, in Safari's engine.
 ///
 /// The web view exists only while the window is open. Closing the window destroys it, so nothing polls, draws or holds
@@ -170,6 +198,10 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         // the player starts a track on a click, and that click is the user's: nothing to ask again
         configuration.mediaTypesRequiringUserActionForPlayback = []
 
+        // what the page can ask of the app (src/web/src/lib/desktopApp.js); a browser has no such channel, which is how
+        // the page knows to offer these only here. Held weakly, as the web view would otherwise keep the window alive
+        configuration.userContentController.add(PageMessages(self), name: PageMessages.name)
+
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -237,12 +269,19 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         webView.stopLoading()
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: PageMessages.name)
         webView.removeFromSuperview()
         self.webView = nil
     }
 
     func reload() {
         webView?.reload()
+    }
+
+    /// Whether `origin` is the server's page: its scheme, host and port.
+    fileprivate func isOwnPage(_ origin: WKSecurityOrigin) -> Bool {
+        guard let base else { return false }
+        return origin.protocol == base.scheme && origin.host == base.host && origin.port == (base.port ?? 0)
     }
 
     func goBack() {
@@ -252,6 +291,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     func goForward() {
         webView?.goForward()
     }
+
 
     // MARK: - Window
 

@@ -10,6 +10,7 @@ swiftc -O -o "$work/checks" \
   "$root/macos/Checks/main.swift" \
   "$root/macos/Sources/cratedig/Settings.swift" \
   "$root/macos/Sources/cratedig/SharedFolders.swift" \
-  "$root/macos/Sources/cratedig/NicotineImport.swift"
+  "$root/macos/Sources/cratedig/NicotineImport.swift" \
+  "$root/macos/Sources/cratedig/ShowInFinder.swift"
 
 "$work/checks"

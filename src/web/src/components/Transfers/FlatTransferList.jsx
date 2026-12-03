@@ -35,6 +35,7 @@ import {
   SortRank,
   Timestamp,
 } from '../Shared';
+import ShowInFinderButton from './ShowInFinderButton';
 import TransferDetails from './TransferDetails';
 import {
   ConfirmRemovalModal,
@@ -1001,6 +1002,7 @@ const FlatTransferList = ({
                         />
                       )}
                       {oneTaggerEnabled && <OneTaggerRowButton file={row} />}
+                      <ShowInFinderButton file={row} />
                       {onShareRequested && shareLinks.isShareable(row) && (
                         <Popup
                           content="Share: a link anyone can download this from, for a while"
