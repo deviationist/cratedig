@@ -98,6 +98,32 @@ describe('describeSelection', () => {
     expect(tables.describeSelection({ total: 3 })).toBe('3 files');
     expect(tables.describeSelection({})).toBe('0 files');
   });
+
+  it('gives the total beside what a filter leaves, and only then', () => {
+    expect(tables.describeSelection({ of: 3_556, total: 120 })).toBe(
+      '120 of 3556 files',
+    );
+    expect(tables.describeSelection({ of: 120, total: 120 })).toBe('120 files');
+  });
+
+  it('counts the users the files come from, the same way', () => {
+    expect(
+      tables.describeSelection({
+        of: 3_556,
+        total: 120,
+        users: 40,
+        usersOf: 183,
+      }),
+    ).toBe('120 of 3556 files from 40 of 183 users');
+    expect(
+      tables.describeSelection({
+        selection: asSelection(2, false),
+        total: 1,
+        users: 1,
+        usersOf: 1,
+      }),
+    ).toBe('1 file from 1 user, 2 selected');
+  });
 });
 
 describe('sortRows', () => {
