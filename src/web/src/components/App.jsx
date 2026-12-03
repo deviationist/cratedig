@@ -2,6 +2,7 @@ import 'react-toastify/dist/ReactToastify.css';
 import './App.css';
 import { urlBase } from '../config';
 import { applyUpdate, watchForUpdate } from '../lib/clientUpdate';
+import { inMacApp, openSettings } from '../lib/desktopApp';
 import {
   createApplicationHubConnection,
   createMetricsHubConnection,
@@ -22,6 +23,7 @@ import UnreadBadge from './Chat/UnreadBadge';
 import Dashboard from './Dashboard/Dashboard';
 import { LogOutMenuItem, WideMenuItem } from './LayoutMenuItems';
 import LoginForm from './LoginForm';
+import MacAppBridge from './MacAppBridge';
 import MobileNav from './MobileNav';
 import NavFit from './NavFit';
 import { OneTaggerMenuItem } from './OneTagger/OneTagger';
@@ -71,6 +73,12 @@ const savedWide = () => {
 };
 
 const savedTheme = () => {
+  // in the Mac app the theme is the app's appearance (its Settings): the page
+  // follows it as the system's, whatever was saved here before
+  if (inMacApp()) {
+    return null;
+  }
+
   try {
     return localStorage.getItem('slskd-theme');
   } catch {
@@ -715,10 +723,12 @@ class App extends Component {
                 className="right"
                 inverted
               >
-                <Menu.Item onClick={() => this.toggleTheme()}>
-                  <Icon name="theme" />
-                  Theme
-                </Menu.Item>
+                {!inMacApp() && (
+                  <Menu.Item onClick={() => this.toggleTheme()}>
+                    <Icon name="theme" />
+                    Theme
+                  </Menu.Item>
+                )}
                 <WideMenuItem
                   onToggle={() => this.toggleWide()}
                   options={applicationOptions}
@@ -795,12 +805,21 @@ class App extends Component {
                   </Menu.Item>
                 )}
                 <OneTaggerMenuItem options={applicationOptions} />
-                <NavLink to={`${urlBase}/system`}>
-                  <Menu.Item>
+                {inMacApp() ? (
+                  // the app's own Settings, which leads on to this System page
+                  // as Advanced
+                  <Menu.Item onClick={openSettings}>
                     <Icon name="cogs" />
-                    System
+                    Settings
                   </Menu.Item>
-                </NavLink>
+                ) : (
+                  <NavLink to={`${urlBase}/system`}>
+                    <Menu.Item>
+                      <Icon name="cogs" />
+                      System
+                    </Menu.Item>
+                  </NavLink>
+                )}
                 <LogOutMenuItem
                   onLogOut={() => this.logout()}
                   options={applicationOptions}
@@ -810,6 +829,8 @@ class App extends Component {
             {/* the desktop menu, closer together or icons alone when its
                 items do not fit the window: see lib/navFit */}
             <NavFit />
+            {/* the Mac app's Go menu: the sections, and opening one */}
+            <MacAppBridge options={applicationOptions} />
             <Sidebar.Pusher className="app-content">
               <div className="app-content-body">
                 <AppContext.Provider

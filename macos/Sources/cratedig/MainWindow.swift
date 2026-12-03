@@ -87,6 +87,14 @@ private final class PageMessages: NSObject, WKScriptMessageHandler {
             if let path = body["path"] as? String, let target = ShowInFinder.target(for: path) {
                 ShowInFinder.show(target)
             }
+        case "sections":
+            window.onSections?(PageSection.sections(from: body["items"]))
+        case "openSettings":
+            window.onRequest?(.openSettings)
+        case "logOut":
+            window.onRequest?(.logOut)
+        case "restartServer":
+            window.onRequest?(.restartServer)
         default:
             break
         }
@@ -106,6 +114,25 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     private var bannerHost: NSView?
     private var webViewTop: NSLayoutConstraint?
     private var base: URL?
+
+    /// The page's own sections, each time the page lists them: for the Go menu.
+    var onSections: (([PageSection]) -> Void)?
+
+    /// What else the page asks of the app (src/web/src/lib/desktopApp.js).
+    enum PageRequest {
+        /// The menu's Settings, in the app: the app's own window.
+        case openSettings
+        /// Log Out, in place of the server's Shut Down: back to the first screen.
+        case logOut
+        /// A restart for an option that needs one, done by the app rather than by the server itself.
+        case restartServer
+    }
+
+    var onRequest: ((PageRequest) -> Void)?
+
+    /// A section to open once the page loads, asked for while there was none (the window closed, or the server
+    /// starting).
+    private var pendingSection: String?
     private let status = NSTextField(labelWithString: "")
     private let spinner = NSProgressIndicator()
 
@@ -225,7 +252,25 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         bannerHost = nil
         layOutBanner()
 
-        webView.load(URLRequest(url: base))
+        // straight into the section asked for while there was no page, if one was
+        var start = URLComponents(url: base, resolvingAgainstBaseURL: false)
+        if let section = pendingSection {
+            start?.path = section
+            pendingSection = nil
+        }
+        webView.load(URLRequest(url: start?.url ?? base))
+    }
+
+    /// Opens a section of the page, such as "/downloads": in the page, without loading it again, where there is one;
+    /// once it loads, where there is none yet.
+    func open(section path: String) {
+        guard PageSection.isSectionPath(path) else { return }
+
+        if let webView {
+            webView.evaluateJavaScript("window.cratedigGo && window.cratedigGo(\(javaScriptString(path)));")
+        } else {
+            pendingSection = path
+        }
     }
 
     /// Shows `banner` above the page, or takes it away when nil. Kept across page loads until changed.

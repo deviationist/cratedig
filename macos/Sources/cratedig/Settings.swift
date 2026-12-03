@@ -116,6 +116,15 @@ struct DesktopSettings: Codable {
     /// Whether the app asks the router to open `listenPort` (UPnP, NAT-PMP or PCP).
     var openPort = true
 
+    /// How the app looks, its windows and the page alike: as the Mac is set, or light or dark whatever it is set to.
+    var appearance: Appearance = .system
+
+    enum Appearance: String, Codable, CaseIterable {
+        case system
+        case light
+        case dark
+    }
+
     var hasAccount: Bool { !(soulseekUsername ?? "").isEmpty && !(soulseekPassword ?? "").isEmpty }
 
     init(port: Int, webUsername: String, webPassword: String, jwtKey: String) {
@@ -143,6 +152,8 @@ struct DesktopSettings: Codable {
         downloadSpeedLimit = try c.decodeIfPresent(Int.self, forKey: .downloadSpeedLimit)
         listenPort = try c.decodeIfPresent(Int.self, forKey: .listenPort)
         openPort = try c.decodeIfPresent(Bool.self, forKey: .openPort) ?? true
+        // a value this version does not know is the Mac's own, rather than settings that do not read
+        appearance = (try? c.decodeIfPresent(Appearance.self, forKey: .appearance)) ?? .system
     }
 
     static func loadOrCreate(at file: URL) throws -> DesktopSettings {

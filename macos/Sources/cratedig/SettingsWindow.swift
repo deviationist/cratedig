@@ -52,6 +52,19 @@ final class SettingsModel: ObservableObject {
     @Published var openPort: Bool
     @Published var portStatus: String
 
+    /// Applied as it is chosen, not with Apply: it changes how the app looks, and nothing the server does.
+    @Published var appearance: DesktopSettings.Appearance {
+        didSet {
+            guard appearance != oldValue else { return }
+            saved.appearance = appearance
+            appearanceChanged(appearance)
+        }
+    }
+
+    let openAdvanced: () -> Void
+    let logOut: () -> Void
+    private let appearanceChanged: (DesktopSettings.Appearance) -> Void
+
     let listenPort: Int
 
     let account: AccountSignIn
@@ -66,7 +79,10 @@ final class SettingsModel: ObservableObject {
         mapper: PortMapper,
         paths: Paths,
         apply: @escaping (DesktopSettings) -> Void,
-        accountChanged: @escaping (DesktopSettings) -> Void
+        accountChanged: @escaping (DesktopSettings) -> Void,
+        appearanceChanged: @escaping (DesktopSettings.Appearance) -> Void,
+        openAdvanced: @escaping () -> Void,
+        logOut: @escaping () -> Void
     ) {
         saved = settings
         self.paths = paths
@@ -79,6 +95,10 @@ final class SettingsModel: ObservableObject {
         limitDownloads = settings.downloadSpeedLimit != nil
         downloadLimit = settings.downloadSpeedLimit ?? 5000
         openPort = settings.openPort
+        appearance = settings.appearance
+        self.appearanceChanged = appearanceChanged
+        self.openAdvanced = openAdvanced
+        self.logOut = logOut
         listenPort = settings.listenPort ?? Port.listenRange.lowerBound
         portStatus = PortMapper.describe(mapper.status)
         self.apply = apply
@@ -211,8 +231,20 @@ struct SettingsView: View {
 
                 } else {
                     LabeledContent("Signed in to Soulseek as", value: model.username)
-                    Button("Sign In with a Different Account…") { model.changingAccount = true }
+                    HStack {
+                        Button("Sign In with a Different Account…") { model.changingAccount = true }
+                        Button("Log Out…") { model.logOut() }
+                    }
                 }
+            }
+
+            Section("Appearance") {
+                Picker("Appearance", selection: $model.appearance) {
+                    Text("Same as Mac").tag(DesktopSettings.Appearance.system)
+                    Text("Light").tag(DesktopSettings.Appearance.light)
+                    Text("Dark").tag(DesktopSettings.Appearance.dark)
+                }
+                .pickerStyle(.segmented)
             }
 
             Section("Sharing") {
@@ -313,6 +345,18 @@ struct SettingsView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+
+            // the server's own settings page, for troubleshooting: what the menu called System before Settings was
+            // this window
+            Section("Advanced") {
+                HStack {
+                    Text("The server\u{2019}s own settings, its files, events and logs.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Open Advanced\u{2026}") { model.openAdvanced() }
+                }
             }
         }
         .formStyle(.grouped)

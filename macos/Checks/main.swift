@@ -134,5 +134,30 @@ check(ShowInFinder.target(for: "Music/track.flac") == nil, "a path that is not a
 check(ShowInFinder.target(for: finderFolder.appendingPathComponent("gone/too.flac").path) == nil, "nothing is shown when the folder has gone too")
 try? FileManager.default.removeItem(at: finderFolder)
 
+// MARK: - the Go menu's sections, as the page sends them
+
+let sent: [[String: Any]] = [
+    ["title": "Downloads", "path": "/downloads"],
+    ["title": "Elsewhere", "path": "https://example.com/"],
+    ["title": "Up", "path": "/../etc"],
+    ["title": "Script", "path": "javascript:alert(1)"],
+    ["title": " ", "path": "/search"],
+    ["title": "System", "path": "/system"],
+]
+check(PageSection.sections(from: sent) == [PageSection(title: "Downloads", path: "/downloads"), PageSection(title: "System", path: "/system")], "only the page's own sections, titled, are taken: \(PageSection.sections(from: sent))")
+check(PageSection.sections(from: "not a list").isEmpty, "anything but a list of sections is none")
+check(PageSection.sections(from: Array(repeating: ["title": "A", "path": "/a"], count: 30)).count == 20, "twenty sections at most")
+
+// MARK: - appearance, as the settings file has it
+
+func appearance(_ json: String) -> DesktopSettings.Appearance? {
+    try? JSONDecoder().decode(DesktopSettings.self, from: Data(json.utf8)).appearance
+}
+
+let base = #"{"port": 5030, "webUsername": "cratedig", "webPassword": "p", "jwtKey": "k""#
+check(appearance(base + "}") == .system, "settings from before appearance existed follow the Mac")
+check(appearance(base + #", "appearance": "dark"}"#) == .dark, "a chosen appearance is read")
+check(appearance(base + #", "appearance": "sepia"}"#) == .system, "an appearance this version does not know is the Mac's, and the settings still read")
+
 print(failures == 0 ? "all checks passed" : "\(failures) check(s) failed")
 exit(failures == 0 ? 0 : 1)

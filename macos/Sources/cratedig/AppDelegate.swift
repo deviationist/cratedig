@@ -71,6 +71,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMainMenu()
+        window.onSections = { [weak self] sections in self?.sectionsChanged(sections) }
+        window.onRequest = { [weak self] request in self?.pageAsked(request) }
         makeStatusItem()
         handleTerminationSignal()
 
@@ -90,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         setupPending = !settings.setupComplete
+        applyAppearance(settings.appearance)
         server = ServerController(paths: paths, settings: settings)
         server.onStateChange = { [weak self] state in self?.serverChanged(state) }
         mapper.onChange = { [weak self] status in self?.portChanged(status) }
@@ -330,10 +333,89 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             mapper: mapper,
             paths: paths,
             apply: { [weak self] settings in self?.apply(settings) },
-            accountChanged: { [weak self] settings in self?.settings = settings })
+            accountChanged: { [weak self] settings in self?.settings = settings },
+            appearanceChanged: { [weak self] appearance in self?.setAppearance(appearance) },
+            openAdvanced: { [weak self] in self?.openAdvanced() },
+            logOut: { [weak self] in self?.confirmLogOut() })
 
         settingsModel = model
         settingsWindow.show(model: model)
+    }
+
+    // MARK: - What the page asks for
+
+    private func pageAsked(_ request: MainWindow.PageRequest) {
+        switch request {
+        case .openSettings:
+            showSettings(nil)
+        case .logOut:
+            confirmLogOut()
+        case .restartServer:
+            window.showStatus("Restarting cratedig\u{2026}")
+            server?.restart(with: settings)
+        }
+    }
+
+    /// The server's own settings page (the web UI's System), from Settings' Advanced.
+    private func openAdvanced() {
+        settingsWindow.close()
+        window.open(section: "/system")
+        showMainWindow(nil)
+    }
+
+    // MARK: - Appearance
+
+    private func setAppearance(_ appearance: DesktopSettings.Appearance) {
+        // as saved, so only this changes: Settings may hold edits not applied yet
+        guard var saved = DesktopSettings.load(from: paths.settingsFile) ?? settings else { return }
+        saved.appearance = appearance
+        try? saved.save(to: paths.settingsFile)
+        settings.appearance = appearance
+        applyAppearance(appearance)
+    }
+
+    /// The whole app's look: its windows, and the page, which follows it as the system's light or dark.
+    private func applyAppearance(_ appearance: DesktopSettings.Appearance) {
+        switch appearance {
+        case .system:
+            NSApp.appearance = nil
+        case .light:
+            NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark:
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+
+    // MARK: - Log Out
+
+    private func confirmLogOut() {
+        let alert = NSAlert()
+        alert.messageText = "Log out of Soulseek?"
+        alert.informativeText = "cratedig forgets the account on this Mac and goes back to its first screen, where you "
+            + "can sign in again or create an account. Your downloads and shared folders stay as they are."
+        let logOut = alert.addButton(withTitle: "Log Out")
+        logOut.hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            self.logOut()
+        }
+    }
+
+    /// Forgets the account, restarts the server without one (which signs it out of Soulseek), and shows the setup's
+    /// first screen.
+    private func logOut() {
+        guard var signedOut = DesktopSettings.load(from: paths.settingsFile) ?? settings else { return }
+        signedOut.soulseekUsername = nil
+        signedOut.soulseekPassword = nil
+        signedOut.setupComplete = false
+        try? signedOut.save(to: paths.settingsFile)
+        settings = signedOut
+
+        settingsWindow.close()
+        server?.restart(with: signedOut)
+        showSetup()
     }
 
     private func apply(_ settings: DesktopSettings) {
@@ -449,6 +531,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         view.addItem(withTitle: "Back", action: #selector(goBack(_:)), keyEquivalent: "[")
         main.addItem(submenu: view, title: "View")
 
+        // filled by the page: its own sections, when it lists them
+        goMenuItem.submenu = goMenu
+        goMenuItem.isHidden = true
+        main.addItem(goMenuItem)
+
         let windowMenu = NSMenu(title: "Window")
         windowMenu.addItem(withTitle: "cratedig", action: #selector(showMainWindow(_:)), keyEquivalent: "0")
         windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
@@ -461,6 +548,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func reload(_ sender: Any?) { window.reload() }
+
+    // MARK: - Go
+
+    /// Go: the page's own sections, the first nine on ⌘1 to ⌘9, so the keyboard reaches each without the page's
+    /// menu. The page says which there are (src/web/src/lib/desktopApp.js), so the app keeps no list of its own.
+    private let goMenu = NSMenu(title: "Go")
+    private let goMenuItem = NSMenuItem(title: "Go", action: nil, keyEquivalent: "")
+
+    private func sectionsChanged(_ sections: [PageSection]) {
+        goMenu.removeAllItems()
+        for (index, section) in sections.enumerated() {
+            let item = goMenu.addItem(
+                withTitle: section.title, action: #selector(goTo(_:)), keyEquivalent: index < 9 ? "\(index + 1)" : "")
+            item.representedObject = section.path
+        }
+        goMenuItem.isHidden = sections.isEmpty
+    }
+
+    @objc private func goTo(_ sender: NSMenuItem) {
+        guard let path = sender.representedObject as? String else { return }
+
+        window.open(section: path)
+        if !window.isVisible {
+            showMainWindow(nil)
+        }
+    }
     @objc private func goBack(_ sender: Any?) { window.goBack() }
 
     /// The licence's terms, where the app says what it is: a modified version of slskd, and where its source is.
@@ -491,8 +604,16 @@ private extension NSMenu {
 }
 
 extension AppDelegate: NSMenuItemValidation {
-    /// View, Back: greyed out where the page has nowhere to go back to, as the title bar's button is.
+    /// View, Back: greyed out where the page has nowhere to go back to; Go, while the setup is showing.
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        menuItem.action == #selector(goBack(_:)) ? window.canGoBack : true
+        switch menuItem.action {
+        case #selector(goBack(_:)):
+            return window.canGoBack
+        case #selector(goTo(_:)):
+            // not over the first-run setup, which has its own way on
+            return setup == nil
+        default:
+            return true
+        }
     }
 }

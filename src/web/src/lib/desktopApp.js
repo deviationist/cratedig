@@ -37,3 +37,75 @@ export const hasFileToShow = (file) =>
 export const showInFinder = (path) => {
   channel()?.postMessage({ action: 'showInFinder', path });
 };
+
+/**
+ * The sections of the page's own menu, in its order, for the app's Go menu.
+ * The app keeps no list of its own, so this is the one to keep in step with
+ * the menu in components/App.jsx: a section added there and not here is
+ * missing from Go only. The System page is Advanced in the app, where the
+ * menu's Settings is the app's own window.
+ */
+export const sections = (options) => [
+  { path: '/dashboard', title: 'Dashboard' },
+  { path: '/searches', title: 'Search' },
+  { path: '/downloads', title: 'Downloads' },
+  { path: '/uploads', title: 'Uploads' },
+  ...(options?.transfers?.shareLinks?.enabled
+    ? [{ path: '/shared', title: 'Shared' }]
+    : []),
+  { path: '/rooms', title: 'Rooms' },
+  { path: '/chat', title: 'Chat' },
+  { path: '/users', title: 'Users' },
+  { path: '/browse', title: 'Browse' },
+  { path: '/system', title: 'Advanced' },
+];
+
+/**
+ * Tells the app the menu's sections, for its Go menu.
+ */
+export const offerSections = (items) => {
+  channel()?.postMessage({ action: 'sections', items });
+};
+
+/**
+ * Lets the app open a section (`window.cratedigGo('/downloads')`), with `go`
+ * given the path. Only a path of the page's own, a slash and lowercase
+ * letters, is taken. Returns what takes it away again.
+ */
+export const listenForSections = (go) => {
+  window.cratedigGo = (path) => {
+    if (typeof path === 'string' && /^\/[a-z]+$/u.test(path)) {
+      go(path);
+    }
+  };
+
+  return () => {
+    delete window.cratedigGo;
+  };
+};
+
+/**
+ * Opens the app's own Settings window, which is the menu's Settings in the
+ * app: the account, sharing, downloads, connection, speed and appearance. The
+ * System page is reached from there, as Advanced.
+ */
+export const openSettings = () => {
+  channel()?.postMessage({ action: 'openSettings' });
+};
+
+/**
+ * Asks the app to log out of Soulseek: it confirms, forgets the account, and
+ * shows its first screen. In place of Shut Down and Restart, which in the app
+ * would stop a server the app runs (quitting the app stops it).
+ */
+export const logOut = () => {
+  channel()?.postMessage({ action: 'logOut' });
+};
+
+/**
+ * Asks the app to restart its server, for an option that needs it. Not the
+ * server's own restart, which starts a new server the app does not know of.
+ */
+export const restartServer = () => {
+  channel()?.postMessage({ action: 'restartServer' });
+};
