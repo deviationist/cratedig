@@ -136,6 +136,11 @@ public static class Profiles
         // the Mac's web view plays these as they are; nothing on the same machine needs them made smaller
         ["player:originals"] = "flac,wav,mp3,ogg,opus,aiff,aif,m4a",
 
+        // what a download really is (a transcode, a cut, clipping), from slskd's own analyser, which needs nothing but
+        // the ffmpeg the app carries. It runs when asked, one file at a time: the player's track, and the rows the
+        // downloads list shows, each analysed once and kept with its download
+        ["player:analysis:source"] = "builtin",
+
         // events listened to for Prometheus, which nothing scrapes on a desktop
         ["metrics:runtimestats"] = "false",
     };

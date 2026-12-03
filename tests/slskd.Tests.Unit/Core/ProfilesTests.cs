@@ -154,6 +154,7 @@ public class ProfilesTests
         Assert.False(options.Web.Https.Disabled);
         Assert.False(options.Soulseek.DistributedNetwork.DisableChildren);
         Assert.Equal(Environment.ProcessorCount, options.Shares.Cache.Workers);
+        Assert.False(options.Player.Analysis.Enabled);
     }
 
     [Theory]
@@ -216,6 +217,8 @@ public class ProfilesTests
         Assert.False(options.Metrics.RuntimeStats);
         Assert.Equal("audio/aiff", Codecs.OriginalType(".aiff", options.Player.Originals));
         Assert.Equal("audio/mp4", Codecs.OriginalType(".m4a", options.Player.Originals));
+        Assert.True(options.Player.Analysis.UsesBuiltin);
+        Assert.Equal(1, options.Player.Analysis.Builtin.Concurrency);
     }
 
     [Fact]
