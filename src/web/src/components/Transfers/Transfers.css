@@ -508,6 +508,15 @@
     }
 }
 
+/* Show in Finder's icon, in the span that makes it a button: the span is as
+   tall as the icon, so the row centres it as it does the bare icons beside
+   it. As a block it was a line of text tall with the icon at its top, and sat
+   higher than the others. The line height stays the row's, which is where
+   every icon's glyph is drawn from. */
+.transferlist-finder-button {
+  display: inline-flex;
+}
+
 /* OneTagger's mark as a row's action, sized and coloured like the grey icons
    beside it: those are the row text's own size, and their glyphs fill less of
    their box than the mark does of its own, so the mark is a little larger. */
