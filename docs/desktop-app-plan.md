@@ -65,7 +65,7 @@ cratedig.app/Contents/
   Resources/server/slskd      the same server as the Docker image, built for osx-arm64
   Resources/server/libe_sqlite3.dylib   beside it, not unpacked into ~/.net at first run
   Resources/server/wwwroot    the web UI
-  Resources/ffmpeg/ffmpeg     LGPL, no external libraries, audio only: 4 MB each
+  Resources/ffmpeg/ffmpeg     LGPL, audio only, LAME for MP3: 6 MB each
   Resources/ffmpeg/ffprobe
   Resources/LICENSE, NOTICE, ffmpeg licence and source pointer
   Frameworks/Sparkle.framework  updates
@@ -469,6 +469,9 @@ nothing else, not even the other folders' names.
   window is closed: the Dock bounce stands in for now.
 - **More of Settings** if friends ask: the user's description and picture as
   others see them, the listening port.
+- **Number fields in Settings sit by their stepper.** "People who can download
+  from you at once" and the other numbers stand left, right after their label,
+  with the stepper far to the right: align the number right, beside the stepper.
 
 ## Phase 5: Connectivity
 
@@ -812,35 +815,15 @@ install.
   `main` (pull request 206): the Table View's line reads "120 of 3556 files from
   40 of 183 users" with a filter on. The card view keeps its count of users the
   filters hide, at the bottom.
-- **Audio conversion, built in.** Convert a finished download on demand (for
-  example FLAC to AIFF or MP3 for DJ software), and optionally convert
-  automatically when a download finishes. For both profiles, as options that
-  are off by default, so a server converts nothing it did not before:
-  - what: target format, which source formats it applies to, quality (bitrate,
-    or bit depth and sample rate), tags and artwork carried over;
-  - where: beside the original or in a folder of its own, and whether the
-    original is kept, replaced or removed once the copy is checked;
-  - when: a menu item on a finished download (and on a selection), and an
-    automatic rule run as a download completes;
-  - how: ffmpeg, which the server already runs for the player and comparison,
-    one conversion at a time and at low priority, so a laptop's fans and battery
-    are spared; the result reported on the download's row.
-  - **for a device, not only a format:** the user says what the files must play
-    on ("a Pioneer XDJ-RX2", "Rekordbox on a USB stick", "Serato", "an iPhone")
-    rather than which codec they want, and the conversion follows a profile for
-    it: the formats it plays, the highest sample rate and bit depth it takes,
-    the tag version and artwork size it reads. Only what the device cannot play
-    is converted, and nothing is lost that it could use: a 24-bit/96 kHz FLAC
-    becomes a 24-bit/48 kHz AIFF for a player that tops out at 48 kHz, where an
-    MP3 it plays already is left alone. Each profile's limits come from the
-    maker's own specifications, checked when the profile is written, and say
-    which model or firmware they are for; "custom" is the plain format choice
-    above.
-
-  The Mac app's own ffmpeg (`bin/build-ffmpeg-macos`) carries only what the
-  player needs, so it would need encoders and muxers added: AIFF, WAV, FLAC and
-  ALAC are built into ffmpeg (LGPL as now); MP3 needs LAME, which is LGPL too.
-  Converted files are shared like any other under `shares.music_only`.
+- ~~**Audio conversion, built in.**~~ Done, in `main` (pull request 217), off
+  by default for both profiles: a Convert dialog on a download or a selection,
+  to an exact format or to what a DJ player takes, never upwards, lossy or
+  lossless always shown, the choice remembered per extension. The Mac app's
+  ffmpeg now carries the encoders and LAME 4.0 for MP3. How it works and what is
+  left: `docs/audio-conversion.md`.
+- **Bigger icons in the downloads table.** The row icons (play, share, Show in
+  Finder, OneTagger, Convert, retrieve, remove, details) are small to aim at;
+  make them a size larger, in the table and the phone layout's cards.
 
 - **A Windows app.** Not now: after the Mac app has reached a friend (Phases 6
   and 7). The server, the web UI and the `desktop` profile carry over as they
