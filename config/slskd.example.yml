@@ -254,7 +254,7 @@
 #   username: ~
 #   password: ~
 #   description: |
-#     A slskd user. https://github.com/slskd/slskd
+#     A cratedig user. https://github.com/deviationist/cratedig
 #   picture: path/to/slsk-profile-picture.jpg
 #   listen_ip_address: 0.0.0.0
 #   listen_port: 50300
