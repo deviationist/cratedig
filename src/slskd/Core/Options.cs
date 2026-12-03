@@ -2097,6 +2097,34 @@ namespace slskd
             public string SearchAgain { get; init; } = "new";
 
             /// <summary>
+            ///     Gets the most users whose answers one search keeps, or none.
+            /// </summary>
+            /// <remarks>
+            ///     None unless set: a search keeps every answer until it goes quiet, since its timeout counts from the
+            ///     last answer. A cap keeps whoever answered first, not whoever has the best match, and a client whose
+            ///     listening port is open is answered by hundreds of users within a second: the client library's own
+            ///     default, 250, ended such searches in under a second, before the larger collections had answered.
+            /// </remarks>
+            [Argument(default, "search-response-limit")]
+            [EnvironmentVariable("SEARCH_RESPONSE_LIMIT")]
+            [Description("the most users whose answers one search keeps; none when not set, so a search runs until answers stop")]
+            [Range(1, int.MaxValue)]
+            public int? ResponseLimit { get; init; } = null;
+
+            /// <summary>
+            ///     Gets the most files one search keeps.
+            /// </summary>
+            /// <remarks>
+            ///     A safety net rather than a size to aim for: a very broad search could otherwise hold hundreds of
+            ///     thousands of files in memory. 25,000 is the client library's own default.
+            /// </remarks>
+            [Argument(default, "search-file-limit")]
+            [EnvironmentVariable("SEARCH_FILE_LIMIT")]
+            [Description("the most files one search keeps, against a very broad search filling the memory")]
+            [Range(1, int.MaxValue)]
+            public int FileLimit { get; init; } = 25000;
+
+            /// <summary>
             ///     Gets search watch options.
             /// </summary>
             [Validate]

@@ -377,7 +377,7 @@ namespace slskd.Search
                 var responses = new LiveResponses();
                 Live.TryAdd(id, responses);
 
-                options ??= new SearchOptions();
+                options ??= OptionsMonitor.CurrentValue.Searches.ToSearchDefaults();
                 options = options.WithActions(
                     stateChanged: (args) =>
                     {

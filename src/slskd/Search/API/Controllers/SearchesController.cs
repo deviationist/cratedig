@@ -104,7 +104,7 @@ namespace slskd.Search.API
 
                 try
                 {
-                    search = await Searches.StartAsync(id, SearchQuery.FromText(request.SearchText), SearchScope.Network, request.ToSearchOptions());
+                    search = await Searches.StartAsync(id, SearchQuery.FromText(request.SearchText), SearchScope.Network, request.ToSearchOptions(OptionsSnapshot.Value.Searches.ToSearchDefaults()));
                     return Ok(search);
                 }
                 catch (Exception ex) when (ex is ArgumentException || ex is Soulseek.DuplicateTokenException)
@@ -174,7 +174,7 @@ namespace slskd.Search.API
             {
                 // the options a search from the web UI gets, which sends only its text
                 var request = new SearchRequest { Id = id, SearchText = existing.SearchText };
-                var search = await Searches.StartAsync(id, SearchQuery.FromText(existing.SearchText), SearchScope.Network, request.ToSearchOptions(), replaceExisting: true);
+                var search = await Searches.StartAsync(id, SearchQuery.FromText(existing.SearchText), SearchScope.Network, request.ToSearchOptions(OptionsSnapshot.Value.Searches.ToSearchDefaults()), replaceExisting: true);
                 return Ok(search);
             }
             catch (Exception ex) when (ex is ArgumentException || ex is Soulseek.DuplicateTokenException)
