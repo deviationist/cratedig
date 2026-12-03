@@ -125,7 +125,6 @@ export const ConvertRowButton = ({ file, onConvertRequested }) => {
               onConvertRequested([file]);
             }
           }}
-          size="small"
         />
       }
     />

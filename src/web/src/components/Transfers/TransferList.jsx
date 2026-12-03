@@ -310,7 +310,6 @@ class TransferList extends Component {
             loading={busy}
             name={busy ? 'spinner' : 'trash alternate'}
             onClick={() => this.handleRemove(file)}
-            size="small"
           />
         }
       />
@@ -392,10 +391,7 @@ class TransferList extends Component {
                     )}
                     <Table.HeaderCell className="transferlist-remove" />
                     <Table.HeaderCell className="transferlist-detail">
-                      <Icon
-                        name="info circle"
-                        size="small"
-                      />
+                      <Icon name="info circle" />
                     </Table.HeaderCell>
                   </Table.Row>
                 </Table.Header>
@@ -480,7 +476,6 @@ class TransferList extends Component {
                                   link
                                   name="share alternate"
                                   onClick={() => onShareRequested([f])}
-                                  size="small"
                                 />
                               }
                             />
@@ -522,13 +517,11 @@ class TransferList extends Component {
                                     <Icon
                                       disabled
                                       name="download"
-                                      size="small"
                                     />
                                     <Icon
                                       className="transferlist-retrieve-strike"
                                       color="grey"
                                       name="ban"
-                                      size="small"
                                     />
                                   </span>
                                 }
@@ -549,7 +542,6 @@ class TransferList extends Component {
                                         : 'download'
                                     }
                                     onClick={() => this.handleRetrieve(f)}
-                                    size="small"
                                   />
                                 }
                               />
@@ -571,7 +563,6 @@ class TransferList extends Component {
                               color="grey"
                               link
                               name="info circle"
-                              size="small"
                             />
                           }
                           wide="very"

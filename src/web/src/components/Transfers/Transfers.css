@@ -509,16 +509,17 @@
 }
 
 /* OneTagger's mark as a row's action, sized and coloured like the grey icons
-   beside it (a small Semantic icon is 0.857em of the text). */
+   beside it: those are the row text's own size, and their glyphs fill less of
+   their box than the mark does of its own, so the mark is a little larger. */
 .onetagger-row {
   color: #767676;
   margin: 0 0.25rem 0 0;
   cursor: pointer;
   display: inline-block;
-  height: 0.857em;
+  height: 1.143em;
   opacity: 0.9;
   vertical-align: middle;
-  width: 0.857em;
+  width: 1.143em;
 }
 
 .onetagger-row:hover,
