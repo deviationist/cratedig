@@ -7,6 +7,8 @@
 #   bin/release-macos <version> --publish        also the GitHub Release desktop-v<version>, with gh; the tag must be
 #                                                on the commit being built
 #   bin/release-macos <version> --publish --draft    the same as a draft, seen only by the repo's owners
+#   ... --tag desktop-v<version>-test           the tag being released, where it is not desktop-v<version>: a trial
+#                                                of the workflow's, whose draft and feed then name that tag
 #
 # Signing: the certificate in macos/signing-certificate.pem (bin/make-release-keys-macos made it), from the login
 # keychain or CRATEDIG_SIGN_KEYCHAIN, trusted for code signing where this runs. The release is refused unless the
@@ -24,6 +26,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 version=""
 publish=false
 draft=false
+tag=""
 
 while test $# -gt 0; do
   case "$1" in
@@ -38,6 +41,10 @@ while test $# -gt 0; do
     --draft)
       draft=true
       shift
+      ;;
+    --tag)
+      tag=${2:-}
+      shift 2
       ;;
     -*)
       echo "error: unknown option $1"
@@ -61,7 +68,15 @@ if [ "$(uname -s)" != Darwin ]; then
 fi
 
 cd "$root"
-tag=desktop-v$version
+# the tag being released: desktop-v<version>, or a trial's desktop-v<version>-test, which must still name the version
+tag=${tag:-desktop-v$version}
+case $tag in
+  "desktop-v$version" | "desktop-v$version"-*) ;;
+  *)
+    echo "error: the tag $tag is not desktop-v$version or a trial of it (desktop-v$version-test)"
+    exit 1
+    ;;
+esac
 out=$root/dist/macos/release
 app=$root/dist/macos/cratedig.app
 dmg=$out/cratedig-$version.dmg
