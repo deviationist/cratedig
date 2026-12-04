@@ -1,0 +1,4 @@
+# Read by rbx-sdk's scripts/bump-consumers.sh (rbx-sdk docs/releasing.md).
+version 1
+pin rbx-sdk.env 1 RBX_SDK_TAG=
+gate none

@@ -17,6 +17,8 @@ swiftc -O -o "$work/checks" \
   "$root/macos/Sources/cratedig/NativeAudio.swift" \
   "$root/macos/Sources/cratedig/WindowHeader.swift" \
   "$root/macos/Sources/cratedig/KeepAwake.swift" \
-  "$root/macos/Sources/cratedig/DockBadge.swift"
+  "$root/macos/Sources/cratedig/DockBadge.swift" \
+  "$root/macos/Sources/cratedig/Notifications.swift" \
+  "$root/macos/Sources/cratedig/FileDrag.swift"
 
 "$work/checks"

@@ -277,6 +277,7 @@ because iOS starts sound only inside the tap that asked for it, and fetching a t
 | `--player-ffmpeg`  | `SLSKD_PLAYER_FFMPEG`    | The ffmpeg executable, by name or absolute path    |
 | `--player-ffprobe` | `SLSKD_PLAYER_FFPROBE`   | The ffprobe executable, by name or absolute path   |
 | `--player-originals` | `SLSKD_PLAYER_ORIGINALS` | Comma separated extensions sent as they are to a browser that plays them |
+| `--player-analysis-tempo-tool` | `SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL` | The `rbx-analyze` executable that measures a track's tempo, by name or absolute path. Empty or blank (the default) measures no tempo. Read only when `player.analysis.source` is `builtin`. See [tempo-helper.md](tempo-helper.md) |
 
 #### **YAML**
 ```yaml
@@ -316,6 +317,11 @@ lossy source re-wrapped as lossless, an upsampled rate, padded bit depth, clippi
 Either way the answer is the same document, saved for good per download in the transfers database (see the contract's *Storage*). The built-in analyser carries its own version;
 a new version of it, or a change of `source`, drops what was kept under the other.
 
+The built-in analyser answers as `cratedig`, and its version label has two parts: `cratedig-v<Q>` when no tempo helper is in use, and `cratedig-v<Q>+t<T>`
+when `builtin.tempo_tool` names a working one, so a tempo is part of the answer. `Q` is the version of the quality rules, `T` of the tempo expectations. Setting or
+clearing the helper changes the label, so what was kept under the other label is dropped and analysed again as rows are shown. The helper, its checks and its
+licence are described in [tempo-helper.md](tempo-helper.md).
+
 A file is named to a provider as one of the `roots` below plus a path relative to it, never as an absolute path: the two services may see one folder under
 two different paths, and the provider holds the same names mapped to its own. Root names are plain words, and no root folder may be inside another. The
 built-in analyser reads the file where it is and needs no roots.
@@ -327,6 +333,7 @@ player:
     source: off           # off, builtin or provider
     builtin:
       concurrency: 1      # files analysed at once
+      tempo_tool: ~       # the rbx-analyze executable; empty measures no tempo
     provider:
       url: http://analysis.example:8080/contract
       token: <bearer token>
@@ -657,6 +664,7 @@ subject to the same containment checks.
 | Command-Line                 | Environment Variable             | Description                                                |
 | ---------------------------- | -------------------------------- | ---------------------------------------------------------- |
 | `--delete-file-on-removal`   | `SLSKD_DELETE_FILE_ON_REMOVAL`   | Allow the file to be deleted when a download is removed    |
+| `--download-retry-attempts`  | `SLSKD_DOWNLOAD_RETRY_ATTEMPTS`  | The most times a failed download is tried again            |
 
 #### **YAML**
 ```yaml
@@ -1522,9 +1530,23 @@ Transfers can be configured to be removed from the UI after they are complete by
 
 Files (on disk) can be configured to be deleted after the age of their last access time exceeds the configured time.  Completed and incomplete files can be configured separately.
 
-Application logs are removed after 180 days by default, but this can be configured as well.
+Application logs are removed after 14 days by default, but this can be configured as well.
 
 All retention periods are specified in minutes, with the exception of `logs`, which is in days.
+
+Searches and transfers can also be set on the command line or from the environment (the Mac app sets them from its Settings, General, Lists):
+
+| Command Line                       | Environment Variable                     | Description                                           |
+| ---------------------------------- | ---------------------------------------- | ----------------------------------------------------- |
+| `--retention-search`               | `SLSKD_RETENTION_SEARCH`                 | Minutes a search is kept before it is removed         |
+| `--retention-upload-succeeded`     | `SLSKD_RETENTION_UPLOAD_SUCCEEDED`       | Minutes a succeeded upload stays listed               |
+| `--retention-upload-errored`       | `SLSKD_RETENTION_UPLOAD_ERRORED`         | Minutes an errored upload stays listed                |
+| `--retention-upload-cancelled`     | `SLSKD_RETENTION_UPLOAD_CANCELLED`       | Minutes a cancelled upload stays listed               |
+| `--retention-upload-failed`        | `SLSKD_RETENTION_UPLOAD_FAILED`          | Minutes an unsuccessful upload stays listed           |
+| `--retention-download-succeeded`   | `SLSKD_RETENTION_DOWNLOAD_SUCCEEDED`     | Minutes a succeeded download stays listed             |
+| `--retention-download-errored`     | `SLSKD_RETENTION_DOWNLOAD_ERRORED`       | Minutes an errored download stays listed              |
+| `--retention-download-cancelled`   | `SLSKD_RETENTION_DOWNLOAD_CANCELLED`     | Minutes a cancelled download stays listed             |
+| `--retention-download-failed`      | `SLSKD_RETENTION_DOWNLOAD_FAILED`        | Minutes an unsuccessful download stays listed         |
 
 #### **YAML**
 ```yaml

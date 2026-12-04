@@ -93,7 +93,8 @@ jobs:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
           VERSION: ${{ steps.version.outputs.version }}
           DRAFT: ${{ steps.version.outputs.draft }}
-        run: bin/release-macos "$VERSION" --publish $DRAFT
+        # the tag that started this, so a trial's draft and feed name desktop-v<version>-test, the tag it is on
+        run: bin/release-macos "$VERSION" --publish $DRAFT --tag "$GITHUB_REF_NAME"
 
       - name: Remove the signing keychain
         if: always()

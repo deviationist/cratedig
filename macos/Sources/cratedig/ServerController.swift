@@ -182,8 +182,9 @@ final class ServerController {
         }
 
         // how much the user gives and takes; the server's own defaults where they set nothing
-        // conversion: on in the desktop preset, and the choices Settings made (DesktopSettings.Conversion)
-        environment.merge(settings.conversion.environment) { _, chosen in chosen }
+        // the choices Settings made beyond the account, folders and speed (conversion, searching, downloads, the
+        // profile, rooms), and the Mac's time zone for search watches: DesktopSettings.environment
+        environment.merge(settings.environment(timeZone: TimeZone.current.identifier)) { _, chosen in chosen }
 
         if let slots = settings.uploadSlots {
             environment["SLSKD_UPLOAD_SLOTS"] = String(slots)
@@ -331,6 +332,8 @@ final class ServerController {
         var username: String?
         /// Private messages not yet read, for the Dock icon.
         var unreadMessages = 0
+        /// And by who sent them, for a notification.
+        var unreadByUser: [String: Int] = [:]
     }
 
     private var token: String?
@@ -348,7 +351,15 @@ final class ServerController {
             refusal: server["refusal"] as? String,
             refusalReason: server["refusalReason"] as? String,
             username: user?["username"] as? String,
-            unreadMessages: DockBadge.unread(json))
+            unreadMessages: DockBadge.unread(json),
+            unreadByUser: Notifier.unreadByUser(json))
+    }
+
+    /// The server's options as they are now, all sources merged (`GET /api/v0/options`): for Settings, to say where
+    /// `slskd.yml` overrides one of its own. Nil when it cannot be asked.
+    func currentOptions() async -> [String: Any]? {
+        guard let body = try? await authorized("api/v0/options", method: "GET") else { return nil }
+        return try? JSONSerialization.jsonObject(with: body) as? [String: Any]
     }
 
     /// The DJ players a download can be converted for, as the server knows them (`GET /api/v0/conversions/profiles`,

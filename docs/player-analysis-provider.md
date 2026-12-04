@@ -79,7 +79,9 @@ Authorization: Bearer <token>
       "note":  [ { "text": "Consecutive samples stuck at maximum…" } ]
     }
   ],
-  "lanes": [ { "finding": "clipping", "buckets": [0, 0, 40, 100, 0] } ]
+  "lanes": [ { "finding": "clipping", "buckets": [0, 0, 40, 100, 0] } ],
+  "tempo": { "bpm": 128.0, "constant": true, "confidence": 0.97,
+             "segments": [ { "from": 0.0, "to": 30.0, "bpm": 128.0 } ] }
 }
 ```
 
@@ -99,8 +101,43 @@ Authorization: Bearer <token>
 - **`lanes`** are optional marks under the waveform: weights from 0 to 100 in
   equal buckets across the track's decoded length, drawn in the named
   finding's colour with its label. A provider never sends an empty lane.
+- **`tempo`** is optional: the track's tempo, as a measurer found it. It is
+  described under *Tempo* below.
 - Unknown fields are ignored, so a provider may send more. `contract` changes
   only for a change a client cannot ignore.
+
+## Tempo
+
+```jsonc
+"tempo": {
+  "bpm": 128.0,
+  "constant": true,
+  "confidence": 0.97,
+  "segments": [ { "from": 0.0, "to": 30.0, "bpm": 128.0 } ]
+}
+```
+
+The same block, as a file, is [`tests/fixtures/analysis/tempo-example.json`](../tests/fixtures/analysis/tempo-example.json);
+the tests read that copy.
+
+- **Optional.** Absent when no tempo was measured: no measurer, the measurer
+  failed or timed out, an analysis schema slskd does not know, or no beat
+  found (silence, a sound effect). A provider that does not measure tempo
+  leaves it out.
+- `bpm`: a number above 0, the tempo at the start of the track, as a library
+  shows it; hundredths at most.
+- `constant`: true when the tempo does not change (one segment).
+- `confidence`: 0 to 1, the measurer's own; hundredths.
+- `segments`: at least one, in order. `from` and `to` are seconds from the
+  start (milliseconds at most), `bpm` is the segment's tempo. They cover the
+  part that was measured, which for a long file can end before the track does.
+- No octave correction: the value is the measurer's choice. A track at 86 BPM
+  may be reported as 172.
+- Unknown fields inside `tempo` are ignored, as everywhere. The change is
+  additive, so `contract` stays 1.
+
+How slskd's own analyser fills the block from its helper is in
+[tempo-helper.md](tempo-helper.md).
 
 ## Storage
 

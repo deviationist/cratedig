@@ -29,6 +29,7 @@
 //   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 
 import AppKit
+import UserNotifications
 import SwiftUI
 
 /// The app: starts the server, shows its UI, and stops the server when it quits.
@@ -50,6 +51,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Idle sleep held off while files transfer (`KeepAwake`).
     private let keepAwake = KeepAwake()
+
+    /// Notifications while nobody is looking: finished downloads, messages, signing out (`Notifier`).
+    private let notifier = Notifier()
     private var lastStatus: ServerController.Status?
     private let statusLine = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
     private let portLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
@@ -77,6 +81,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.onSections = { [weak self] sections in self?.sectionsChanged(sections) }
         window.onRequest = { [weak self] request in self?.pageAsked(request) }
         window.onNowPlaying = { [weak self] state in self?.nowPlaying.update(state) }
+        notifier.isLooking = { [weak self] in self?.window.isOnScreen == true && NSApp.isActive }
+        notifier.open = { [weak self] target in self?.openFromNotification(target) }
+        window.downloadsFolder = { [weak self] in self?.server?.downloads }
         makeStatusItem()
         handleTerminationSignal()
 
@@ -199,14 +206,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         watching?.cancel()
         watching = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                if let self, case .running = self.server.state, self.setup == nil, let status = await self.server.status() {
-                    self.statusChanged(status)
+                var status: ServerController.Status?
+                if let self, case .running = self.server.state, self.setup == nil {
+                    status = await self.server.status()
+                    if let status { self.statusChanged(status) }
                 }
 
-                // the Mac stays awake while a file is in progress, and only then
                 if let self {
                     if case .running = self.server.state {
-                        self.keepAwake.hold(KeepAwake.moving(await self.server.transfers()))
+                        let transfers = await self.server.transfers()
+
+                        // the Mac stays awake while a file is in progress, and only then
+                        self.keepAwake.hold(KeepAwake.moving(transfers))
+
+                        // what finished and what arrived since the last round, for a notification
+                        if let status {
+                            self.notifier.read(Notifier.Reading(
+                                finishedDownloads: Notifier.finishedDownloads(transfers),
+                                unreadByUser: status.unreadByUser))
+                        }
                     } else {
                         self.keepAwake.hold(false)
                     }
@@ -224,6 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let name = status.username ?? settings.soulseekUsername ?? ""
         let trouble: Bool
+        var signedOut: String?
 
         if !settings.hasAccount {
             statusLine.title = "Not signed in to Soulseek"
@@ -233,6 +252,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             trouble = true
         } else if status.refusal == "kicked" {
             statusLine.title = "Signed out: \(name) signed in elsewhere"
+            signedOut = "\(name) signed in somewhere else, perhaps in Nicotine+ or SoulseekQt."
             window.setBanner(
                 Banner(
                     symbol: "person.2.slash",
@@ -245,6 +265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             trouble = true
         } else if status.refusal == "login" {
             statusLine.title = "Signed out: Soulseek refused \(name)"
+            signedOut = "Soulseek no longer accepts the password for \(name)."
             window.setBanner(
                 Banner(symbol: "key.slash", message: "Soulseek no longer accepts the password for \(name). Sign in again in Settings.", action: "Open Settings"),
                 action: { [weak self] in self?.showSettings(tab: .account) })
@@ -262,9 +283,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem?.button?.image = statusImage(trouble: trouble)
         NSApp.dockTile.badgeLabel = DockBadge.label(status.unreadMessages)
 
-        // a refusal that happens while nobody is looking: the Dock icon asks for a look, once
-        if trouble, status.refusal != nil, status.refusal != lastStatus?.refusal, !window.isVisible || !NSApp.isActive {
-            NSApp.requestUserAttention(.informationalRequest)
+        // a refusal that happens while nobody is looking: a notification, or where the Mac does not allow them, the Dock
+        // icon asks for a look, once
+        if trouble, let signedOut, status.refusal != lastStatus?.refusal {
+            notifier.send(.signedOut(signedOut))
+            if !notifier.allowed, !window.isOnScreen || !NSApp.isActive {
+                NSApp.requestUserAttention(.informationalRequest)
+            }
         }
     }
 
@@ -373,6 +398,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         settingsModel = model
         settingsWindow.show(model: model, tab: tab)
+    }
+
+    /// What a clicked notification is about: a section of the page, in the window, or Settings' Account.
+    private func openFromNotification(_ target: String) {
+        if target == Notifier.accountSettings {
+            showSettings(tab: .account)
+            return
+        }
+
+        // first: with the window closed there is no page, and the one it opens goes straight there
+        window.open(section: target)
+        showMainWindow(nil)
     }
 
     /// Settings, with the account's choice open (I have an account, or create one): from the banner shown when the
@@ -609,7 +646,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// - `POST /eval`, script as the body: run in the page as an async function's body; `{ "result": … }` or `{ "error" }`.
     /// - `POST /media`, `play`, `pause`, `toggle` or `seek 42` as the body: passed to the player as macOS would.
     /// - `GET /nowplaying`: what the app last told macOS's Now Playing.
-    /// - `GET /window`: the window's title bar and its buttons, as `WindowHeader` placed them.
+    /// - `GET /window`: the window's title bar and its buttons, as `WindowHeader` placed them, whether it is open, and the
+    ///   page's web process.
+    /// - `POST /window`, `close` or `open` as the body: the window closed as its close button does, or opened again.
+    /// - `POST /notify`, `downloads` or `message` as the body: a notification of that kind sent as if it had happened,
+    ///   and what the Mac says about notifications from the app (`authorization`: 0 not asked, 1 denied, 2 allowed).
     /// - `POST /settings`, a tab's name as the body: Settings opened on it; its title, tabs and that page as PNG. Not
     ///   the Account tab, which shows the account.
     private func debugRequest(_ request: DebugBridge.Request, _ respond: @escaping DebugBridge.Respond) {
@@ -641,6 +682,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             respond(200, nowPlaying.published.merging(["audio": window.audioState]) { current, _ in current })
         case ("GET", "/window"):
             respond(200, window.headerState)
+        case ("POST", "/window"):
+            if body.hasPrefix("close") {
+                window.close()
+            } else {
+                showMainWindow(nil)
+            }
+            respond(200, window.headerState)
+        case ("POST", "/notify"):
+            notifier.send(body.hasPrefix("message") ? .messages(from: ["cratedig"], count: 1) : .downloadsFinished(1))
+            // the Mac's answer, once it has had a moment to ask
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                UNUserNotificationCenter.current().getNotificationSettings { settings in
+                    respond(200, [
+                        "authorization": settings.authorizationStatus.rawValue,
+                        "alerts": settings.alertSetting.rawValue,
+                    ])
+                }
+            }
         case ("POST", "/settings"):
             guard let tab = SettingsTab(rawValue: body.trimmingCharacters(in: .whitespacesAndNewlines)), tab != .account else {
                 respond(400, ["error": "a tab other than account: general, sharing, downloads, conversion or network"])
