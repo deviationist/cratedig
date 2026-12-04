@@ -1,8 +1,10 @@
 import {
   canShowInFinder,
+  fileDragProps,
   focusWhenThere,
   hasFileToShow,
   isHeaderSpace,
+  listenForFileDrags,
   listenForFind,
   listenForSections,
   listenForWindowHeader,
@@ -273,5 +275,57 @@ describe('Find, from the Mac app', () => {
     expect(document.activeElement).toBe(document.querySelector('input'));
 
     jest.useRealTimers();
+  });
+});
+
+describe('dragging a download out of the Mac app', () => {
+  let postMessage;
+
+  beforeEach(() => {
+    postMessage = jest.fn();
+    window.webkit = { messageHandlers: { cratedig: { postMessage } } };
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+    delete window.webkit;
+  });
+
+  it("marks a finished download's name with its file, in the app only", () => {
+    expect(fileDragProps(finished)).toEqual({
+      'data-drag-file': finished.localFilename,
+    });
+    expect(fileDragProps({ ...finished, state: 'InProgress' })).toEqual({});
+    expect(fileDragProps({ ...finished, localFileExists: false })).toEqual({});
+
+    delete window.webkit;
+
+    expect(fileDragProps(finished)).toEqual({});
+  });
+
+  it('tells the app the file a press is on, and keeps the press from the page', () => {
+    document.body.innerHTML = `<span data-drag-file="${finished.localFilename}"><b>01 Track.flac</b></span><span class="other">x</span>`;
+    const stop = listenForFileDrags();
+    const onName = new MouseEvent('mousedown', {
+      bubbles: true,
+      button: 0,
+      cancelable: true,
+    });
+    document.querySelector('b').dispatchEvent(onName);
+    document
+      .querySelector('.other')
+      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+
+    expect(postMessage.mock.calls).toEqual([
+      [{ action: 'dragFile', path: finished.localFilename }],
+    ]);
+    expect(onName.defaultPrevented).toBe(true);
+
+    stop();
+    document
+      .querySelector('b')
+      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+
+    expect(postMessage).toHaveBeenCalledTimes(1);
   });
 });

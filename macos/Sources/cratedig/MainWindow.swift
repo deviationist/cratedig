@@ -93,6 +93,8 @@ private final class PageMessages: NSObject, WKScriptMessageHandler {
             if let path = body["path"] as? String, let target = ShowInFinder.target(for: path) {
                 ShowInFinder.show(target)
             }
+        case "dragFile":
+            window.armFileDrag(body["path"] as? String)
         case "sections":
             window.onSections?(PageSection.sections(from: body["items"]))
         case "nowPlaying":
@@ -156,6 +158,15 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     /// The page's menu as the window's title bar, while the page is what the window shows.
     fileprivate lazy var header = WindowHeader(window: window)
 
+    /// Where finished downloads go: the only folder a file can be dragged out of (`FileDrag`).
+    var downloadsFolder: () -> URL? = { nil }
+
+    /// The page's press is on a download's name: the file, if `FileDrag` allows it, goes with a drag that follows.
+    fileprivate func armFileDrag(_ path: String?) {
+        guard let pageView = webView as? PageWebView else { return }
+        pageView.armed = path.flatMap { path in downloadsFolder().flatMap { FileDrag.file(for: path, inside: $0) } }
+    }
+
     /// For the debug bridge: the title bar and its buttons.
     var headerState: [String: Any] { header.state }
 
@@ -199,6 +210,9 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     var canGoBack: Bool { webView?.canGoBack ?? false }
 
     var isVisible: Bool { window.isVisible }
+
+    /// On screen to be looked at: open, and not in the Dock.
+    var isOnScreen: Bool { window.isVisible && !window.isMiniaturized }
 
     func show() {
         NSApp.activate(ignoringOtherApps: true)
@@ -290,7 +304,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
                 WKUserScript(source: Self.consoleForwarding, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
 
-        let webView = WKWebView(frame: .zero, configuration: configuration)
+        let webView = PageWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true

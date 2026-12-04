@@ -288,5 +288,94 @@ check(DockBadge.unread(["roomsUnread": ["unreadMessages": 500]]) == 0, "and not 
 check(DockBadge.label(0) == nil, "no number for none")
 check(DockBadge.label(7) == "7" && DockBadge.label(250) == "99+", "and no more than two digits")
 
+// MARK: - Settings brought over from Advanced
+
+var promoted = DesktopSettings(port: 5030, webUsername: "u", webPassword: "p", jwtKey: "k")
+check(promoted.environment(timeZone: "Europe/Oslo") == ["SLSKD_WATCH_TIMEZONE": "Europe/Oslo"],
+      "with nothing chosen, only the Mac's time zone is sent: a watch's schedule is not read in UTC")
+promoted.helpOthersSearch = true
+promoted.downloadSlots = 4
+promoted.deleteFileOnRemoval = true
+promoted.downloadRetries = 6
+promoted.profileDescription = "House and disco"
+promoted.profilePicture = "/gone/picture.jpg"
+promoted.rooms = ["house", " ", "disco", "a;b"]
+let promotedSent = promoted.environment(timeZone: "", fileExists: { _ in false })
+check(promotedSent["SLSKD_SLSK_DNET_NO_CHILDREN"] == "false" && promotedSent["SLSKD_DOWNLOAD_SLOTS"] == "4"
+      && promotedSent["SLSKD_DELETE_FILE_ON_REMOVAL"] == "true" && promotedSent["SLSKD_DOWNLOAD_RETRY_ATTEMPTS"] == "6"
+      && promotedSent["SLSKD_SLSK_DESCRIPTION"] == "House and disco", "each choice is sent as the server reads it")
+check(promotedSent["SLSKD_SLSK_PICTURE"] == nil, "a picture that is gone is not sent: the server would refuse to start")
+check(promotedSent["SLSKD_ROOMS"] == "house;disco", "rooms in one variable, without empty names or ones the separator would split")
+check(promotedSent["SLSKD_WATCH_TIMEZONE"] == nil, "and no time zone when the Mac gives none")
+check(promoted.environment(timeZone: "", fileExists: { _ in true })["SLSKD_SLSK_PICTURE"] == "/gone/picture.jpg",
+      "a picture that is there is sent")
+
+let shown = DesktopSettings(port: 5030, webUsername: "u", webPassword: "p", jwtKey: "k")
+let asSent: [String: Any] = [
+    "transfers": [
+        "upload": ["slots": 10, "speedLimit": 2147483647],
+        "download": ["slots": 2147483647, "speedLimit": 2147483647, "deleteFileOnRemoval": false, "retry": ["attempts": 3]],
+        "conversion": ["enabled": true, "onCompletion": false],
+    ],
+    "soulseek": ["distributedNetwork": ["disableChildren": true], "description": "A cratedig user."],
+    "rooms": [String](),
+]
+check(shown.overridden(by: asSent).isEmpty, "where the server has what Settings shows, nothing is flagged")
+var fromFile = asSent
+fromFile["transfers"] = [
+    "upload": ["slots": 25, "speedLimit": 2147483647],
+    "download": ["slots": 2147483647, "speedLimit": 2147483647, "deleteFileOnRemoval": false, "retry": ["attempts": 3]],
+    "conversion": ["enabled": true, "onCompletion": false],
+]
+fromFile["rooms"] = ["house"]
+check(shown.overridden(by: fromFile) == ["uploadSlots": "25", "rooms": "house"], "where slskd.yml sets otherwise, it is flagged with its value")
+
+// MARK: - Notifications
+
+let quiet = Notifier.Reading(finishedDownloads: 4, unreadByUser: ["ana": 1])
+check(Notifier.notes(before: nil, now: quiet).isEmpty, "the first look brings nothing: what was already there is not news")
+check(Notifier.notes(before: quiet, now: quiet).isEmpty, "nor does nothing new")
+check(Notifier.notes(before: quiet, now: Notifier.Reading(finishedDownloads: 7, unreadByUser: ["ana": 1])) == [.downloadsFinished(3)],
+      "downloads that finished since, counted")
+check(Notifier.notes(before: quiet, now: Notifier.Reading(finishedDownloads: 0, unreadByUser: ["ana": 1])).isEmpty,
+      "a server that started again counts from nothing: no note")
+check(Notifier.notes(before: quiet, now: Notifier.Reading(finishedDownloads: 4, unreadByUser: ["ana": 3])) == [.messages(from: ["ana"], count: 2)],
+      "new messages from one person")
+check(Notifier.notes(before: quiet, now: Notifier.Reading(finishedDownloads: 4, unreadByUser: ["ana": 1, "bo": 1, "cy": 2])) == [.messages(from: ["bo", "cy"], count: 3)],
+      "and from several, together")
+check(Notifier.notes(before: quiet, now: Notifier.Reading(finishedDownloads: 4, unreadByUser: [:])).isEmpty, "a message read is not news")
+check(Notifier.Note.downloadsFinished(1).title == "Download finished" && Notifier.Note.downloadsFinished(3).title == "3 downloads finished",
+      "a download, or how many")
+check(Notifier.Note.messages(from: ["ana"], count: 1).title == "Message from ana"
+      && Notifier.Note.messages(from: ["bo", "cy"], count: 3).title == "3 messages from 2 people", "who wrote, and how many")
+check(Notifier.Note.messages(from: ["ana"], count: 1).opens == "/chat" && Notifier.Note.downloadsFinished(1).opens == "/downloads",
+      "a click opens the page it is about")
+check(Notifier.finishedDownloads(["downloads": ["completed": ["succeeded": 12]]]) == 12 && Notifier.finishedDownloads(nil) == nil,
+      "finished downloads read from the metrics")
+check(Notifier.unreadByUser(["conversations": ["byUser": [["username": "ana", "count": 2], ["username": "bo", "count": 0]]]]) == ["ana": 2],
+      "unread messages read by sender, and none is not unread")
+
+// MARK: - Dragging a download out
+
+let dragRoot = FileManager.default.temporaryDirectory.appendingPathComponent("cratedig-drag-check-\(UUID().uuidString)")
+let album = dragRoot.appendingPathComponent("Album", isDirectory: true)
+try? FileManager.default.createDirectory(at: album, withIntermediateDirectories: true)
+let track = album.appendingPathComponent("01 Track.flac")
+FileManager.default.createFile(atPath: track.path, contents: Data())
+let outside = FileManager.default.temporaryDirectory.appendingPathComponent("cratedig-drag-outside-\(UUID().uuidString).txt")
+FileManager.default.createFile(atPath: outside.path, contents: Data())
+let link = album.appendingPathComponent("link.txt")
+try? FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
+
+check(FileDrag.file(for: track.path, inside: dragRoot) == track.resolvingSymlinksInPath(), "a download in the folder can be dragged out")
+check(FileDrag.file(for: album.path, inside: dragRoot) == nil, "a folder cannot")
+check(FileDrag.file(for: outside.path, inside: dragRoot) == nil, "nor a file elsewhere on the Mac")
+check(FileDrag.file(for: link.path, inside: dragRoot) == nil, "nor a link in the folder that leads out of it")
+check(FileDrag.file(for: dragRoot.path + "/../" + outside.lastPathComponent, inside: dragRoot) == nil, "nor a path that climbs out")
+check(FileDrag.file(for: album.appendingPathComponent("gone.flac").path, inside: dragRoot) == nil, "nor a file that is gone")
+check(FileDrag.file(for: "Album/01 Track.flac", inside: dragRoot) == nil, "and a path must be whole")
+try? FileManager.default.removeItem(at: dragRoot)
+try? FileManager.default.removeItem(at: outside)
+
 print(failures == 0 ? "all checks passed" : "\(failures) check(s) failed")
 exit(failures == 0 ? 0 : 1)

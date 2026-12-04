@@ -660,6 +660,7 @@ subject to the same containment checks.
 | Command-Line                 | Environment Variable             | Description                                                |
 | ---------------------------- | -------------------------------- | ---------------------------------------------------------- |
 | `--delete-file-on-removal`   | `SLSKD_DELETE_FILE_ON_REMOVAL`   | Allow the file to be deleted when a download is removed    |
+| `--download-retry-attempts`  | `SLSKD_DOWNLOAD_RETRY_ATTEMPTS`  | The most times a failed download is tried again            |
 
 #### **YAML**
 ```yaml

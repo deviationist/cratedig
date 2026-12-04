@@ -357,9 +357,17 @@ Launched with a scratch home (`CRATEDIG_HOME`), the test account, and
   not yet read, from the application state the shell already asks for every 5
   seconds. Room messages are left out, as one busy room would keep a number on
   the icon all day; the server counts no mentions to badge instead.
-- **Notifications** through a new `desktop` channel (a local event stream the
-  shell reads). *Risk to test early:* whether notifications work for an app
-  that isn't signed by a Developer ID.
+- ~~**Notifications**~~ Done (`Notifications.swift`), and they work for the
+  self-signed app: macOS asks once, the first time there is something to say,
+  and delivers them as any app's. Downloads that finished, private messages,
+  and being signed out of Soulseek, sent only while nobody is looking at the
+  window; clicking one opens Downloads, Chat or Settings' Account. No new
+  channel was needed: they are worked out from what the shell already asks
+  every 5 seconds (the application state's `conversations.byUser`, the
+  transfer metrics' finished downloads), compared with the round before; the
+  first round brings nothing. Settings' General tab opens the Mac's own
+  notification settings for the app. The debug bridge's `POST /notify` sends
+  one, for testing.
 - ~~**Keeping the Mac awake**~~ Done (`KeepAwake.swift`): idle sleep and App
   Nap held off while a download or upload is in progress, from
   `GET /api/v0/telemetry/metrics/transfers` (what the metrics hub pushes),
@@ -367,7 +375,14 @@ Launched with a scratch home (`CRATEDIG_HOME`), the test account, and
   moves. A queue alone does not hold it; the display still sleeps, and closing
   the lid still sleeps the Mac.
 - ~~**Show in Finder** for finished downloads.~~ Done: first among a row's
-  icons. Still to do: **dragging a file out to Finder.**
+  icons.
+- ~~**Dragging a file out to Finder.**~~ Done (`FileDrag.swift`): a finished
+  download's name, in either view of Downloads, drags out as its file, copied
+  where it is dropped (Finder, or any app that takes files). A drag has to
+  begin on a real mouse event, so the page says which file a press is on
+  (`data-drag-file`, `lib/desktopApp.js`) and the web view starts the drag if
+  the mouse moves while held. Only an existing file inside the downloads
+  folder is carried: never a folder, a path elsewhere, or a link leading out.
 - ~~**More shortcuts:** ⌘F to search, ⌘, for settings.~~ Done: ⌘, opens
   Settings (Phase 4), and Edit > Find (⌘F) opens the list of searches with the
   caret in its field, from any page and with the window closed.
@@ -497,15 +512,31 @@ nothing else, not even the other folders' names.
 
 ### Still to do
 
-- **Notifications** (Phase 3), for a refusal or a finished download while the
-  window is closed: the Dock bounce stands in for now.
+- ~~**Notifications**~~ Done (see Phase 3): a refusal notifies, and the Dock
+  bounce is left for a Mac that does not allow the app's notifications.
 - **More of Settings** if friends ask: the user's description and picture as
   others see them, the listening port.
-- **Settings to bring over from Advanced.** Go through the server's own options
-  (Advanced, the web UI's System page) and decide which deserve a place in the
-  app's Settings tabs, for a friend who should never need Advanced: each one a
-  plain choice there, handed to the server as an environment variable, as the
-  Conversion tab's are.
+- ~~**Settings to bring over from Advanced.**~~ Done (`DesktopSettings.environment`),
+  each a plain choice handed to the server as an environment variable:
+  helping other users search (Network; off, as the preset has it), downloads
+  at once (Network), deleting the file when a download is removed (Downloads),
+  retries for a failed download (Downloads; the server gained
+  `SLSKD_DOWNLOAD_RETRY_ATTEMPTS`), the profile's description and picture
+  (Account; the picture copied into the app's folder), and rooms joined at
+  start (Account). The Mac's time zone goes with them, unasked, so search
+  watches are not scheduled in UTC. Where `slskd.yml` overrides one of these
+  (it sits above the environment), Settings says so under it, with the
+  value the server has, from `GET /api/v0/options`. Not brought over, and
+  why: the review's list of locked, preset or too technical options. Whether
+  Advanced (the System page) should stay in the app is open.
+- **Settings stays open when the main window is closed.** Open Settings, go
+  back to the window, close it (the app runs on in the background): Settings
+  is still on screen, until the app quits. Decide whether that is right for
+  an app that lives in the menu bar, and if not, close it with the window
+  without losing an unapplied change.
+- **Later from Advanced:** removing old transfers, searches and logs after a
+  number of days (`retention`), and the player cache's size: neither has an
+  environment variable yet.
 - ~~**Number fields in Settings sit by their stepper.**~~ Done: "People who can
   download from you at once" shows its number at the right, beside the
   stepper, as System Settings does.

@@ -78,7 +78,7 @@ struct Paths {
 /// Nobody types the web login: it exists so that the UI is not open to other programs on the same Mac, the way a
 /// server's UI is protected by a password. All of it is kept in a file only the user can read, as a server keeps its
 /// configuration file.
-struct DesktopSettings: Codable {
+struct DesktopSettings: Codable, Equatable {
     /// The UI's port, on 127.0.0.1. Kept, not chosen per launch: the UI keeps its own settings (sort orders, columns,
     /// views) per address, and a new port would lose them.
     var port: Int
@@ -118,6 +118,95 @@ struct DesktopSettings: Codable {
 
     /// Converting finished downloads (docs/audio-conversion.md), as Settings' Conversion tab sets it.
     var conversion = Conversion()
+
+    /// Whether the Mac passes other users' searches on (Soulseek's distributed network). Off, as the desktop preset has
+    /// it: it costs wakeups and traffic on a laptop, and the user's own files are searched either way.
+    var helpOthersSearch = false
+
+    /// How many downloads run at once; no limit when not set.
+    var downloadSlots: Int?
+
+    /// Whether removing a download from the list deletes its file too (the page asks first).
+    var deleteFileOnRemoval = false
+
+    /// How many times a failed download is tried again; the server's own (3) when not set.
+    var downloadRetries: Int?
+
+    /// What other users see on the user's Soulseek profile: the text (the server's own when not set), and a picture,
+    /// kept in the app's folder so that moving the original does not lose it.
+    var profileDescription: String?
+    var profilePicture: String?
+
+    /// Chat rooms joined each time the server starts.
+    var rooms: [String] = []
+
+    /// The server's environment for the choices above, and the Mac's time zone, which a search watch's schedule is
+    /// read in (the server's own is UTC, wrong for everyone). A value at the server's default is left out, so its own
+    /// configuration still has the say there; and nothing the server would refuse at startup is sent (a picture that
+    /// is gone, an empty room name), since a server that refuses its configuration does not start.
+    func environment(timeZone: String, fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> [String: String] {
+        var environment = conversion.environment
+
+        if !timeZone.isEmpty { environment["SLSKD_WATCH_TIMEZONE"] = timeZone }
+        if helpOthersSearch { environment["SLSKD_SLSK_DNET_NO_CHILDREN"] = "false" }
+        if let downloadSlots { environment["SLSKD_DOWNLOAD_SLOTS"] = String(max(downloadSlots, 1)) }
+        if deleteFileOnRemoval { environment["SLSKD_DELETE_FILE_ON_REMOVAL"] = "true" }
+        if let downloadRetries { environment["SLSKD_DOWNLOAD_RETRY_ATTEMPTS"] = String(max(downloadRetries, 1)) }
+        if let profileDescription { environment["SLSKD_SLSK_DESCRIPTION"] = profileDescription }
+        if let profilePicture, fileExists(profilePicture) { environment["SLSKD_SLSK_PICTURE"] = profilePicture }
+
+        // a list in one variable, separated by semicolons, as the server reads it
+        let rooms = rooms.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.contains(";") }
+        if !rooms.isEmpty { environment["SLSKD_ROOMS"] = rooms.joined(separator: ";") }
+
+        return environment
+    }
+
+    /// The settings Settings shows that the server has otherwise, with the value it has: those `slskd.yml` (or anything
+    /// else above the environment) overrides, which win over what Settings sent. Read from the server's current
+    /// options (`GET /api/v0/options`), keyed by the setting's name in Settings.
+    func overridden(by options: [String: Any]) -> [String: String] {
+        func value(_ path: String) -> Any? {
+            path.split(separator: ".").reduce(options as Any?) { ($0 as? [String: Any])?[String($1)] }
+        }
+
+        let unlimited = Int(Int32.max)
+        var differ: [String: String] = [:]
+
+        func compare(_ name: String, _ path: String, _ shown: Int) {
+            if let actual = value(path) as? Int, actual != shown {
+                differ[name] = actual == unlimited ? "no limit" : String(actual)
+            }
+        }
+
+        func compare(_ name: String, _ path: String, _ shown: Bool) {
+            if let actual = value(path) as? Bool, actual != shown {
+                differ[name] = actual ? "on" : "off"
+            }
+        }
+
+        compare("uploadSlots", "transfers.upload.slots", uploadSlots ?? 10)
+        compare("uploadSpeedLimit", "transfers.upload.speedLimit", uploadSpeedLimit ?? unlimited)
+        compare("downloadSpeedLimit", "transfers.download.speedLimit", downloadSpeedLimit ?? unlimited)
+        compare("downloadSlots", "transfers.download.slots", downloadSlots ?? unlimited)
+        compare("deleteFileOnRemoval", "transfers.download.deleteFileOnRemoval", deleteFileOnRemoval)
+        compare("downloadRetries", "transfers.download.retry.attempts", downloadRetries ?? 3)
+        compare("helpOthersSearch", "soulseek.distributedNetwork.disableChildren", !helpOthersSearch)
+        compare("conversionEnabled", "transfers.conversion.enabled", conversion.enabled)
+        if conversion.enabled {
+            compare("conversionOnCompletion", "transfers.conversion.onCompletion", conversion.onCompletion)
+        }
+
+        if let profileDescription, let actual = value("soulseek.description") as? String, actual != profileDescription {
+            differ["profileDescription"] = actual
+        }
+
+        if let actual = value("rooms") as? [String], Set(actual) != Set(rooms) {
+            differ["rooms"] = actual.isEmpty ? "none" : actual.joined(separator: ", ")
+        }
+
+        return differ
+    }
 
     /// What Settings' Conversion tab chooses. Each value starts at the server's own default, except `enabled`, which
     /// the desktop preset turns on; only a choice that differs reaches the server (`environment`).
@@ -237,6 +326,13 @@ struct DesktopSettings: Codable {
         listenPort = try c.decodeIfPresent(Int.self, forKey: .listenPort)
         openPort = try c.decodeIfPresent(Bool.self, forKey: .openPort) ?? true
         conversion = try c.decodeIfPresent(Conversion.self, forKey: .conversion) ?? Conversion()
+        helpOthersSearch = try c.decodeIfPresent(Bool.self, forKey: .helpOthersSearch) ?? false
+        downloadSlots = try c.decodeIfPresent(Int.self, forKey: .downloadSlots)
+        deleteFileOnRemoval = try c.decodeIfPresent(Bool.self, forKey: .deleteFileOnRemoval) ?? false
+        downloadRetries = try c.decodeIfPresent(Int.self, forKey: .downloadRetries)
+        profileDescription = try c.decodeIfPresent(String.self, forKey: .profileDescription)
+        profilePicture = try c.decodeIfPresent(String.self, forKey: .profilePicture)
+        rooms = try c.decodeIfPresent([String].self, forKey: .rooms) ?? []
         // a value this version does not know is the Mac's own, rather than settings that do not read
         appearance = (try? c.decodeIfPresent(Appearance.self, forKey: .appearance)) ?? .system
     }
