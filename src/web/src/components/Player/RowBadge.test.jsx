@@ -23,6 +23,14 @@ const file = (extra) => ({
   ...extra,
 });
 
+const analysed = {
+  findings: [],
+  lanes: [],
+  provider: { name: 'cratedig', version: 'cratedig-v1+t1' },
+  summary: 'FLAC',
+  verdict: { headline: 'Clean', level: 'ok' },
+};
+
 // a download analysed before comes with its verdict in the downloads list, so
 // its badge is drawn with the row, with nothing asked for it
 describe('RowBadge', () => {
@@ -43,6 +51,15 @@ describe('RowBadge', () => {
     ReactDOM.unmountComponentAtNode(container);
     container.remove();
   });
+
+  // a row with a verdict, its findings opened from the badge
+  const openFindings = async (analysis) => {
+    api.getAnalysis.mockResolvedValue({ analysis, state: 'ready' });
+    await mount(file({ analysis: { headline: 'Clean', level: 'ok' } }));
+    await act(async () => {
+      container.querySelector('.player-badge-ok').click();
+    });
+  };
 
   it('draws a listed verdict without asking, and asks only when opened', async () => {
     expect.hasAssertions();
@@ -67,6 +84,45 @@ describe('RowBadge', () => {
     });
 
     expect(api.getAnalysis).toHaveBeenCalledWith(row.id, { wait: true });
+  });
+
+  it('shows the measured tempo in the findings, double time as measured', async () => {
+    expect.hasAssertions();
+
+    await openFindings({
+      ...analysed,
+      tempo: {
+        bpm: 172,
+        confidence: 0.9,
+        constant: true,
+        segments: [{ bpm: 172, from: 0, to: 30 }],
+      },
+    });
+
+    expect(document.querySelector('.player-findings-tempo').textContent).toBe(
+      'Tempo: 172.00 BPM',
+    );
+  });
+
+  it('says the tempo was not measured where the analyser tried', async () => {
+    expect.hasAssertions();
+
+    await openFindings(analysed);
+
+    expect(document.querySelector('.player-findings-tempo').textContent).toBe(
+      'Tempo: not measured',
+    );
+  });
+
+  it('shows no tempo line where the analyser does not measure one', async () => {
+    expect.hasAssertions();
+
+    await openFindings({
+      ...analysed,
+      provider: { name: 'cratedig', version: 'cratedig-v1' },
+    });
+
+    expect(document.querySelector('.player-findings-tempo')).toBeNull();
   });
 
   it('asks for a row that was never analysed', async () => {

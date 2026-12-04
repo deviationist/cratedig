@@ -198,7 +198,7 @@ namespace slskd.Tests.Unit.Player
             var answer = await Provider(source: "builtin", builtin: new slskd.Player.Builtin.BuiltinAnalyser(tool)).GetAsync(outside);
 
             Assert.Equal(AnalysisState.Ready, answer.State);
-            Assert.Equal("slskd", answer.Analysis.Value.GetProperty("provider").GetProperty("name").GetString());
+            Assert.Equal("cratedig", answer.Analysis.Value.GetProperty("provider").GetProperty("name").GetString());
             Assert.Empty(Requests);
         }
 

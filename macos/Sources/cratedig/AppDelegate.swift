@@ -755,6 +755,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         credits.append(NSAttributedString(
             string: "\n\nIncludes FFmpeg, under the LGPL v2.1 or later.",
             attributes: [.font: NSFont.systemFont(ofSize: 11)]))
+        // the tempo helper, in a build that carries it: its licence, and where it came from (Resources/rbx/SOURCE.txt)
+        if Bundle.main.url(forResource: "rbx-analyze", withExtension: nil, subdirectory: "rbx") != nil {
+            credits.append(NSAttributedString(
+                string: "\n\nIncludes rbx-analyze, built from rbx-sdk and rbxport, under the GNU GPL v3 or later.",
+                attributes: [.font: NSFont.systemFont(ofSize: 11)]))
+        }
 
         NSApp.activate(ignoringOtherApps: true)
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])

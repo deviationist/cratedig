@@ -1,6 +1,7 @@
 import { labelSide, markOpacity, runs } from '../../lib/player/lanes';
 import { SETTINGS } from '../../lib/player/remember';
 import { isPlayable, trackOf } from '../../lib/player/rows';
+import { describeTempo } from '../../lib/player/tempo';
 import * as transfers from '../../lib/transfers';
 import { useAnalysis } from './analysis';
 import { CloseIcon, NoteIcon, PauseIcon, PlayIcon, SpinnerIcon } from './Icons';
@@ -175,6 +176,8 @@ export const Findings = ({ analysis, focus, onClose, onSeek, title }) => {
     row?.classList.add('player-flash');
   }, [focus]);
 
+  const tempo = describeTempo(analysis);
+
   return (
     <Modal
       className="player-findings"
@@ -186,6 +189,7 @@ export const Findings = ({ analysis, focus, onClose, onSeek, title }) => {
       <Modal.Header>{title}</Modal.Header>
       <Modal.Content scrolling>
         <p className="player-findings-summary">{analysis.summary}</p>
+        {tempo && <p className="player-findings-tempo">{tempo}</p>}
         {(analysis.findings ?? []).map((finding) => (
           <div
             className={`player-finding player-finding-${finding.level}`}

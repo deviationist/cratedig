@@ -5,6 +5,10 @@
 #             rather than inside it: a single file that carries them unpacks them into ~/.net at first run, which
 #             leaves a stray folder in the user's home and puts unsigned code outside the app
 #   ffmpeg/   ffmpeg and ffprobe, built by bin/build-ffmpeg-macos
+#   rbx/      rbx-analyze, the tempo helper, with its licences (bin/build-rbx-analyze; docs/tempo-helper.md). The
+#             Apple Silicon build only, as everything else here is. From a helper given with --rbx-analyze, else kept
+#             from the last build while the pin and that script are the same, else built from rbx-sdk's source.
+#             --no-tempo skips it
 #
 # The server is the same code the Docker image runs. This build opts in to the desktop's runtime settings
 # (-p:CratedigDesktop=true; see slskd.csproj): the garbage collector and the thread pool. No other build does. The
@@ -14,6 +18,8 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 prebuild=true
 ffmpeg=auto
+rbx=auto
+rbx_from=""
 out=$root/dist/macos
 
 while test $# -gt 0; do
@@ -23,6 +29,9 @@ while test $# -gt 0; do
       echo '-h, --help          show help'
       echo '--no-prebuild       skip bin/build (web UI, build and tests)'
       echo '--ffmpeg            always rebuild ffmpeg; by default it is built only when missing'
+      echo '--rbx-analyze PATH  the tempo helper: a downloaded build (with its .sha256 beside it), or a folder'
+      echo '                    bin/build-rbx-analyze wrote. by default the one in dist/macos/rbx, else built from source'
+      echo '--no-tempo          leave the tempo helper out'
       echo '--version           version for the binary. defaults to current git tag+SHA'
       echo '--output            defaults to dist/macos'
       exit 0
@@ -33,6 +42,15 @@ while test $# -gt 0; do
       ;;
     --ffmpeg)
       ffmpeg=always
+      shift
+      ;;
+    --rbx-analyze)
+      rbx=given
+      rbx_from=${2:-}
+      shift 2
+      ;;
+    --no-tempo)
+      rbx=none
       shift
       ;;
     --version)
@@ -87,8 +105,37 @@ if [ "$ffmpeg" == always ] || [ ! -x "$out/ffmpeg/ffmpeg" ] || [ ! -x "$out/ffmp
   bin/build-ffmpeg-macos --output "$out/ffmpeg"
 fi
 
+# the tempo helper. a given one is checked before it is used: a downloaded binary against its .sha256 and the pin, a
+# folder against what bin/build-rbx-analyze wrote into it
+rbx_built_by=$(cat rbx-sdk.env bin/build-rbx-analyze | shasum -a 256 | cut -d' ' -f1)
+case "$rbx" in
+  none)
+    # whatever is there is kept for the next build that wants it; bin/build-macos --no-tempo does not copy it
+    ;;
+  given)
+    if [ -d "$rbx_from" ]; then
+      bin/build-rbx-analyze --target aarch64-apple-darwin --verify "$rbx_from"
+      rm -rf "$out/rbx"
+      cp -R "$rbx_from" "$out/rbx"
+      echo "$rbx_built_by" > "$out/rbx.built-by"
+    else
+      bin/build-rbx-analyze --target aarch64-apple-darwin --prebuilt "$rbx_from" --output "$out/rbx"
+    fi
+    ;;
+  auto)
+    if [ ! -x "$out/rbx/rbx-analyze" ] || [ "$(cat "$out/rbx.built-by" 2>/dev/null)" != "$rbx_built_by" ]; then
+      bin/build-rbx-analyze --target aarch64-apple-darwin --output "$out/rbx"
+    else
+      bin/build-rbx-analyze --target aarch64-apple-darwin --verify "$out/rbx"
+    fi
+    ;;
+esac
+
 printf '\n%s\n' "$out"
 ls -la "$out/server" "$out/ffmpeg"
 du -sh "$out/server" "$out/ffmpeg"
+if [ -d "$out/rbx" ]; then
+  ls -la "$out/rbx"
+fi
 
 printf '\n%s\n' "publish succeeded"

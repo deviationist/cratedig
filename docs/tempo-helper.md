@@ -11,7 +11,36 @@ The answer's `tempo` block itself is part of the analysis contract:
 is in [config.md](config.md#audio-analysis).
 
 Only the Apple Silicon Mac app (`aarch64-apple-darwin`) carries the helper. The
-Docker image has none and answers on the quality-only label.
+Docker image has none and answers on the quality-only label. rbx-sdk also
+builds it for Intel Macs and Windows: see *Targets*.
+
+## What is built so far
+
+| Part | State |
+|---|---|
+| Server: the version check, the invocation, the mapping, the label, the store | Done (`src/slskd/Player/Builtin/TempoTool.cs`) |
+| The web player: the tempo line in the findings | Done (`src/web/src/lib/player/tempo.js`) |
+| `bin/build-rbx-analyze`: `--print-tag`, `--prebuilt`, a build from source, `--verify`, `--target` | Done |
+| The Mac app: bundled, signed, checked, handed to the server, About line | Done, for builds of one's own |
+| `THIRD-PARTY.txt`, the source archive and `--check-source` | Not yet |
+| CI: `tempo.yml`, the helper built from rbx-sdk and the tempo tests run against it | Done |
+| CI: `rbx-analyze.yml`, `player.yml`, the helper job in `macos.yml` | Not yet |
+| Fixtures, `expected-tempo.json`, `bin/tempo-expectations`, the guard | Not yet |
+
+Until the source archive is attached to a release, a published app does not
+carry the helper: `bin/release-macos --publish` refuses one that does, and
+`macos.yml` releases with `--no-tempo`. A GPL-3.0 binary has to come with an
+offer of its complete source, and rbx-sdk's repository is not public.
+
+## What the user sees
+
+The player's findings (the sheet a quality badge opens) carry a line under the
+summary: `Tempo: 128.00 BPM`, or for a tempo that changes
+`Tempo: 120.00 BPM at the start, changing between 120.00 and 126.00 BPM`. An
+answer under a `+t` label with no tempo (the helper failed, timed out, met an
+unknown schema version, or found no beat) says `Tempo: not measured`. An
+answer from an analyser that does not measure tempo has no line. The value is
+shown as measured: half or double time is not corrected.
 
 ## Names and the version label
 
@@ -59,7 +88,7 @@ Docker image has none and answers on the quality-only label.
 built from:
 
 ```
-RBX_SDK_TAG=v0.4.1
+RBX_SDK_TAG=v0.4.2
 ```
 
 - Exactly one line contains the marker `RBX_SDK_TAG=`, holding exactly one tag
@@ -69,7 +98,7 @@ RBX_SDK_TAG=v0.4.1
   and fails unless exactly one line matches. Workflows ask the script
   (`--print-tag`) rather than parse the file themselves.
 - The pinned tag must contain `tools/rbx-analyze` and `scripts/build-helper.sh`.
-  `v0.4.1` does.
+  `v0.4.2` does, and builds for Apple Silicon, Intel Mac and Windows x64 (see *Targets*).
 
 `rbx-sdk.consumer`, also at the root, declares the pin to rbx-sdk's consumer
 bump (`scripts/bump-consumers.sh`, format version 1):
@@ -156,9 +185,11 @@ may be measured at 172, and both are recorded as measured.
 | Mode | What it does |
 |---|---|
 | `--print-tag` | Prints the pinned tag and nothing else. |
-| `[--source DIR] [--output OUT]` | Builds. With `--source` it uses that rbx-sdk checkout (CI: checked out by `actions/checkout`). Without it, it clones rbx-sdk at the tag from `RBX_SDK_URL` into `dist/.build/rbx-sdk/<tag>`, with the person's own access. Either way it refuses a checkout whose `HEAD` is not the tag's commit or whose `[workspace.package] version` is not the tag without the `v`. Then it installs the toolchain there with `rustup`, runs rbx-sdk's `scripts/build-helper.sh --out <work>` (host target; on macOS with `MACOSX_DEPLOYMENT_TARGET` set to the app's minimum, 13.0), checks the `.sha256` with `shasum -a 256 -c` (or `sha256sum -c`), and checks that the version line names `rbx-sdk <tag without v>`. It writes `OUT/` and `OUT.source/` (below) and `OUT.built-by` (the SHA-256 of `rbx-sdk.env` and the script). Default `OUT`: `dist/rbx-analyze`. |
-| `--verify OUT` | Checks a prebuilt `OUT/` (a downloaded artifact): every file below present, `rbx-analyze.sha256` matches, `VERSION` and the binary's own `--version` agree and name the pinned SDK version. |
-| `--check-source ARCHIVE` | Unpacks the source archive into a temporary folder and builds `rbx-analyze` from it offline (`cargo build --release --locked --offline`, with an empty temporary `CARGO_HOME`), then checks that this build's `--version` equals the shipped one. Proves the archive is complete. |
+| `--prebuilt FILE [--source DIR] [--output OUT]` | Takes a helper built elsewhere by rbx-sdk's `scripts/build-helper.sh` (its CI artifact, or a person's build), with `FILE.sha256` beside it as that script writes it. Refuses a file not named `rbx-analyze-<version>-<target>[.exe]` for the pinned version and the target, a `.sha256` that names another file or does not match, and a binary built for another architecture. The notices still come from an rbx-sdk checkout at the tag (`--source`, or the clone below), which the same checks apply to. Otherwise as a build. |
+| `[--source DIR] [--output OUT]` | Builds. With `--source` it uses that rbx-sdk checkout (CI: checked out by `actions/checkout`). Without it, it clones rbx-sdk at the tag from `RBX_SDK_URL` into `dist/.build/rbx-sdk/<tag>`, with the person's own access. Either way it refuses a checkout whose `HEAD` is not the tag's commit or whose `[workspace.package] version` is not the tag without the `v`. Then it installs the toolchain there with `rustup`, runs rbx-sdk's `scripts/build-helper.sh --target <target> --out <work>` (on macOS with `MACOSX_DEPLOYMENT_TARGET` set to the app's minimum, 13.0; for Windows with the C runtime linked statically), checks the `.sha256` with `shasum -a 256 -c` (or `sha256sum -c`), and checks that the version line names `rbx-sdk <tag without v>`. It writes `OUT/` and `OUT.source/` (below; not yet) and `OUT.built-by` (one SHA-256 of `rbx-sdk.env` and the script, concatenated). Default `OUT`: `dist/macos/rbx`, where `bin/publish-macos` keeps it. `RBX_SDK_URL` defaults to rbx-sdk's SSH address. |
+| `--verify OUT` | Checks a folder this script wrote: every file below present, the checksum matches, the architecture is `TARGET`'s, `VERSION` and the binary's own `--version` agree and name the pinned SDK version. With `--target`, also that `TARGET` is that one. |
+| `--target TRIPLE` | With any mode but `--print-tag`: `aarch64-apple-darwin` (the default), `x86_64-apple-darwin` or `x86_64-pc-windows-msvc`. The helper is run to check its version line, so a target is laid out only where its binary runs (*Targets*). |
+| `--check-source ARCHIVE` (not yet) | Unpacks the source archive into a temporary folder and builds `rbx-analyze` from it offline (`cargo build --release --locked --offline`, with an empty temporary `CARGO_HOME`), then checks that this build's `--version` equals the shipped one. Proves the archive is complete. |
 
 Any failure prints one `build-rbx-analyze:` line and exits 1. The script never
 reads a secret.
@@ -169,14 +200,19 @@ reads a secret.
 
 | File | What |
 |---|---|
-| `rbx-analyze`, `rbx-analyze.sha256` | the helper and its checksum |
+| `rbx-analyze`, `rbx-analyze.sha256` | the helper and its checksum (`rbx-analyze.exe` for Windows) |
 | `VERSION` | its `--version` line |
+| `TARGET` | the target it is built for |
 | `COPYRIGHT` | rbx-sdk's notice, unchanged |
 | `LICENSE.GPL-2.0` | rbx-sdk's `LICENSE` |
 | `LICENSE.GPL-3.0` | the GPL-3.0 text (the binary's licence), from this repository's `licenses/GPL-3.0.txt` (added with the build script) |
 | `Cargo.lock` | rbx-sdk's, at the tag: every dependency and version built |
-| `THIRD-PARTY.txt` | every crate linked into the helper: name, version, licence, repository, and its licence files |
+| `THIRD-PARTY.txt` (not yet) | every crate linked into the helper: name, version, licence, repository, and its licence files |
 | `SOURCE.txt` | the source pointer, below |
+
+`rbx-analyze.sha256` stays out of the app: signing rewrites the binary, so the
+checksum describes it only before the app's signature. `SOURCE.txt` records it
+as that.
 
 `SOURCE.txt` names: the helper version; the rbx-sdk tag and commit; the rbxport
 tag and repository (unmodified); the toolchain; `scripts/build-helper.sh` at that
@@ -205,11 +241,71 @@ helper. `SOURCE.txt` and the app's About line point at that release asset.
 
 The app copies the helper into `Contents/Resources/rbx/`, signs it one binary at
 a time innermost first (as it does ffmpeg), then the app, and checks the app
-strictly, also inside the `.dmg`. `Settings.swift` locates it, and the server
-gets `SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL=<app>/Contents/Resources/rbx/rbx-analyze`.
-The About line names the helper, its licence and the source.
+strictly, also inside the `.dmg`; it then checks the signed helper on its own
+and that its `--version` is still the line `bin/build-rbx-analyze` checked.
+`ServerController.swift` passes
+`SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL=<app>/Contents/Resources/rbx/rbx-analyze` when
+that file is in the bundle (a `--no-tempo` build sets nothing). The About line
+names the helper and its licence; the link to the source follows with the
+source archive.
+
+How a person builds the app with it:
+
+```
+bin/build-macos --rbx-analyze <downloaded rbx-analyze-<version>-aarch64-apple-darwin>
+bin/build-macos                       # later builds keep dist/macos/rbx while the pin and the script are the same
+bin/build-macos --no-tempo            # an app without the helper
+```
+
+With no helper in `dist/macos/rbx` and no `--rbx-analyze`, `bin/publish-macos`
+builds one from source, which needs `cargo` and read access to rbx-sdk.
+
+## Targets
+
+rbx-sdk builds the helper for three targets (its `docs/helper.md`, *Targets*;
+its `.github/workflows/helper.yml` builds all three). Every build gives the
+same JSON lines, exit codes and version line, so the server needs nothing per
+target.
+
+| Target | File | Runs on | In cratedig |
+|---|---|---|---|
+| `aarch64-apple-darwin` | `rbx-analyze-<version>-aarch64-apple-darwin` | Apple Silicon | The Mac app, now. The app's shell, server and ffmpeg are all arm64, so it bundles this one alone |
+| `x86_64-apple-darwin` | `rbx-analyze-<version>-x86_64-apple-darwin` | Intel Macs; Apple Silicon only under Rosetta 2 | A later universal Mac app |
+| `x86_64-pc-windows-msvc` | `rbx-analyze-<version>-x86_64-pc-windows-msvc.exe` | Windows x64; no VC++ redistributable needed | A later Windows port |
+
+- **A universal Mac app** lays out both Mac targets
+  (`bin/build-rbx-analyze --target x86_64-apple-darwin --prebuilt … --output dist/macos/rbx-x86_64`
+  on Apple Silicon with Rosetta 2, beside the arm64 folder) and joins them into
+  the one file the app carries: `lipo -create -output rbx-analyze <arm64> <x86_64>`,
+  signed like any other binary. One file at one path keeps `ServerController`
+  as it is. Picking one of two files by architecture at run time works too, but
+  then the app, not the build, decides which helper runs. Every other binary in
+  the app has to become universal as well (the shell, the server for `osx-x64`,
+  ffmpeg), so this waits for that.
+- **The Windows port** takes the `.exe`:
+  `bin/build-rbx-analyze --target x86_64-pc-windows-msvc --prebuilt … --output …`,
+  run in Git Bash on Windows, where the `.exe` runs and its version line can be
+  checked. Its installer passes the path as `SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL`,
+  as the Mac app does. `TempoTool` refuses a path that is not fully qualified,
+  which on Windows means a drive letter or a UNC path.
 
 ## CI
+
+**What runs now** is `.github/workflows/tempo.yml`: one job, `helper`, on
+`macos-15`, on pull requests to `main` that touch the pin, the build script,
+`MediaTool.cs`, `src/slskd/Player/Builtin/**`, `TempoToolTests.cs` or the
+workflow, and by hand. It checks out cratedig, fails with the message below
+when the secret is not set, asks `bin/build-rbx-analyze --print-tag`, checks
+out rbx-sdk at that tag with the deploy key (that step only, with
+`persist-credentials: false`), installs the toolchain from rbx-sdk's
+`rust-toolchain.toml`, runs
+`bin/build-rbx-analyze --target aarch64-apple-darwin --source dist/.build/rbx-sdk --output dist/macos/rbx`
+with no secret in its environment, and runs the `TempoTool` and
+`BuiltinAnalyser` tests with `CRATEDIG_TEST_TEMPO_TOOL` set to that helper
+(ffmpeg from Homebrew where the runner has none). It uploads nothing and
+feeds no release: `macos.yml` builds releases with `--no-tempo`.
+
+**Planned**, once a release can carry the helper with its source:
 
 - **`.github/workflows/rbx-analyze.yml`**: reusable (`workflow_call`, input
   `check-source`, the one secret passed explicitly) and `workflow_dispatch`. One
@@ -236,7 +332,7 @@ The About line names the helper, its licence and the source.
   signing and update keys and never the deploy key; the helper job holds the
   deploy key and never the others. **No cargo build runs with a signing key,
   keychain or update key in its environment.**
-- **`tempo.yml`**: on pull requests to `main` and `workflow_dispatch`, with a
+- **`tempo.yml`** grows to: on pull requests to `main` and `workflow_dispatch`, with a
   path filter: `rbx-sdk.env`, `bin/build-rbx-analyze`, `bin/tempo-expectations`,
   `bin/check-tempo-version`, `tests/fixtures/tempo/**`,
   `src/slskd/Player/Builtin/Tempo*`, `src/slskd/Player/Builtin/Report.cs`,
@@ -337,6 +433,12 @@ time passes. A raise without an expectations change passes.
 `--keep` directory). Without both, or before `expected-tempo.json` exists, the
 tests that need a real helper return early, as the ffmpeg tests do. Automated
 tests never need the deploy key.
+
+`TempoToolTests` needs only `CRATEDIG_TEST_TEMPO_TOOL` (`tempo.yml` sets it): it writes its own click
+tracks (100, 128 and 140 BPM, and silence), and checks the tempo within 0.05, a
+file that is not audio, an unknown `schema_version` (the real helper's line with
+that one value changed) and, where ffmpeg is on the `PATH`, the built-in
+analyser's whole answer.
 
 ## Licence
 

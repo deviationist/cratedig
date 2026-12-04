@@ -41,7 +41,8 @@ using System.Threading;
 using System.Threading.Tasks;
 
 /// <summary>
-///     slskd's own analyser: what a downloaded file is, as opposed to what it says it is.
+///     cratedig's own analyser: what a downloaded file is, as opposed to what it says it is, and its tempo where a tempo
+///     helper is set.
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -51,32 +52,55 @@ using System.Threading.Tasks;
 ///         schema 6, and kept independently from then on.
 ///     </para>
 ///     <para>
-///         Everything comes out of one decode, streamed through <see cref="Measurer"/>.
+///         The quality findings come out of one decode, streamed through <see cref="Measurer"/>. The tempo, when a
+///         working <see cref="ITempoTool"/> is set, is measured after it by the <c>rbx-analyze</c> helper.
 ///     </para>
 /// </remarks>
 public partial class BuiltinAnalyser
 {
     /// <summary>
-    ///     The analyser's version, which goes out as the document's <c>provider.version</c> and ends its id.
+    ///     The version of the quality rules: the <c>v</c> of the analyser's label (<c>cratedig-v1</c>).
     /// </summary>
     /// <remarks>
-    ///     <b>Bump it whenever any answer could differ for the same audio</b> -- a new check, a retired one, a rewritten
-    ///     threshold, a number measured differently, a change of wording. Everything kept under another version is then
-    ///     dropped (see <see cref="AnalysisStore"/>), so no answer made by the old rules is shown as this one's: the
-    ///     operator would otherwise see the new findings on new downloads and the old ones on everything already there.
+    ///     <para>
+    ///         <b>Raise it whenever any quality answer could differ for the same audio</b> -- a new check, a retired one,
+    ///         a rewritten threshold, a number measured differently, a change of wording. Everything kept under another
+    ///         label is then dropped (see <see cref="AnalysisStore"/>), so no answer made by the old rules is shown as
+    ///         this one's: the operator would otherwise see the new findings on new downloads and the old ones on
+    ///         everything already there.
+    ///     </para>
+    ///     <para>
+    ///         A change to the tempo raises <see cref="TempoTool.Version"/> instead, the label's <c>t</c>.
+    ///     </para>
     /// </remarks>
-    public const string Version = "slskd-v1";
+    public const int QualityVersion = 1;
 
     /// <summary>
     ///     Initializes a new instance of the <see cref="BuiltinAnalyser"/> class.
     /// </summary>
     /// <param name="mediaTool">ffmpeg and ffprobe.</param>
-    public BuiltinAnalyser(IMediaTool mediaTool)
+    /// <param name="tempoTool">The tempo helper, if there is one.</param>
+    public BuiltinAnalyser(IMediaTool mediaTool, ITempoTool tempoTool = null)
     {
         MediaTool = mediaTool;
+        Helper = tempoTool;
     }
 
+    /// <summary>
+    ///     Gets the analyser's label, which goes out as the document's <c>provider.version</c> and ends its id:
+    ///     <c>cratedig-v1</c>, or <c>cratedig-v1+t1</c> while a working tempo helper is set. See docs/tempo-helper.md.
+    /// </summary>
+    public string Version => Label(tempo: Helper?.Available == true);
+
     private IMediaTool MediaTool { get; }
+    private ITempoTool Helper { get; }
+
+    /// <summary>
+    ///     The label answers are made under, with or without a tempo.
+    /// </summary>
+    /// <param name="tempo">Whether a working tempo helper is set.</param>
+    /// <returns>The label.</returns>
+    public static string Label(bool tempo) => $"cratedig-v{QualityVersion}" + (tempo ? $"+t{TempoTool.Version}" : string.Empty);
 
     /// <summary>
     ///     The container's facts, from ffprobe's JSON.
@@ -190,6 +214,10 @@ public partial class BuiltinAnalyser
     /// <returns>The analysis, in the contract's shape.</returns>
     public async Task<JsonElement> AnalyseAsync(FileInfo file, CancellationToken cancellationToken = default)
     {
+        // taken once, at the start: an analysis finishes under the label it started with, whatever the setting does
+        var tempo = Helper?.Available == true;
+        var label = Label(tempo);
+
         var facts = Facts(await MediaTool.ProbeAsync(file.FullName, cancellationToken), FlacAudioBytes(file));
         var channels = Math.Min(2, Math.Max(1, facts.Channels));
         var lossy = !Measurer.LosslessCodecs.Contains(facts.Codec ?? string.Empty);
@@ -220,9 +248,14 @@ public partial class BuiltinAnalyser
         }
 
         var measurements = measurer.Finish();
-        var id = $"{await checksum}-{Version}";
 
-        return Report.Document(measurements, id);
+        // after the decode, never beside it: the helper decodes the file again itself, and the two would compete for
+        // the same disk and cores. a failure here costs the answer its tempo and nothing else
+        var measured = tempo ? await Helper.MeasureAsync(file.FullName, cancellationToken) : null;
+
+        var id = $"{await checksum}-{label}";
+
+        return Report.Document(measurements, id, label, measured);
     }
 
     private static int Read(Stream stream, long position, byte[] into)

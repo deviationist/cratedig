@@ -231,9 +231,10 @@ namespace slskd.Tests.Unit.Player
                 var document = await new BuiltinAnalyser(tool).AnalyseAsync(file);
 
                 Assert.Equal(AnalysisProvider.Contract, document.GetProperty("contract").GetInt32());
-                Assert.Equal($"{new string('c', 64)}-{BuiltinAnalyser.Version}", document.GetProperty("id").GetString());
-                Assert.Equal("slskd", document.GetProperty("provider").GetProperty("name").GetString());
-                Assert.Equal(BuiltinAnalyser.Version, document.GetProperty("provider").GetProperty("version").GetString());
+                Assert.Equal($"{new string('c', 64)}-cratedig-v1", document.GetProperty("id").GetString());
+                Assert.Equal("cratedig", document.GetProperty("provider").GetProperty("name").GetString());
+                Assert.Equal("cratedig-v1", document.GetProperty("provider").GetProperty("version").GetString());
+                Assert.False(document.TryGetProperty("tempo", out _));
                 Assert.Equal("bad", document.GetProperty("verdict").GetProperty("level").GetString());
                 Assert.Equal(8, document.GetProperty("findings").GetArrayLength());
                 Assert.Equal("bandwidth", document.GetProperty("findings")[0].GetProperty("id").GetString());
@@ -243,6 +244,142 @@ namespace slskd.Tests.Unit.Player
             {
                 file.Delete();
             }
+        }
+
+        [Fact]
+        public async Task With_a_tempo_helper_the_answer_carries_its_tempo_measured_after_the_decode()
+        {
+            var tool = SixSecondsOfFlac();
+            var tempo = new FakeTempoTool(tool.Calls)
+            {
+                Tempo = new Tempo(128.0, true, 0.97, [new TempoSegment(0.0, 30.0, 128.0)]),
+            };
+            var file = new FileInfo(Path.GetTempFileName());
+
+            try
+            {
+                var document = await new BuiltinAnalyser(tool, tempo).AnalyseAsync(file);
+
+                Assert.Equal($"{new string('c', 64)}-cratedig-v1+t1", document.GetProperty("id").GetString());
+                Assert.Equal("cratedig-v1+t1", document.GetProperty("provider").GetProperty("version").GetString());
+
+                // the same keys, types and values as the contract's example
+                using var example = JsonDocument.Parse(File.ReadAllText(Path.Combine(FixturesRoot(), "analysis", "tempo-example.json")));
+                var answered = document.GetProperty("tempo");
+                Assert.Equal(
+                    example.RootElement.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal),
+                    answered.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal));
+                Assert.Equal(example.RootElement.GetProperty("bpm").GetDouble(), answered.GetProperty("bpm").GetDouble());
+                Assert.Equal(example.RootElement.GetProperty("confidence").GetDouble(), answered.GetProperty("confidence").GetDouble());
+                Assert.Equal(example.RootElement.GetProperty("constant").GetBoolean(), answered.GetProperty("constant").GetBoolean());
+                var segment = Assert.Single(answered.GetProperty("segments").EnumerateArray());
+                var expected = example.RootElement.GetProperty("segments")[0];
+
+                foreach (var key in new[] { "from", "to", "bpm" })
+                {
+                    Assert.Equal(expected.GetProperty(key).GetDouble(), segment.GetProperty(key).GetDouble());
+                }
+
+                // the helper decodes the file again itself, so it runs once ffmpeg is done with it, never beside it
+                Assert.Equal(["decode:s16le:2:44100", $"tempo:{file.FullName}"], tool.Calls);
+            }
+            finally
+            {
+                file.Delete();
+            }
+        }
+
+        [Fact]
+        public async Task A_tempo_that_fails_leaves_the_rest_of_the_answer_under_the_tempo_label()
+        {
+            var tool = SixSecondsOfFlac();
+            var file = new FileInfo(Path.GetTempFileName());
+
+            try
+            {
+                var without = await new BuiltinAnalyser(SixSecondsOfFlac()).AnalyseAsync(file);
+                var failed = await new BuiltinAnalyser(tool, new FakeTempoTool(tool.Calls) { Tempo = null }).AnalyseAsync(file);
+
+                Assert.False(failed.TryGetProperty("tempo", out _));
+                Assert.Equal("cratedig-v1+t1", failed.GetProperty("provider").GetProperty("version").GetString());
+                Assert.Equal(without.GetProperty("verdict").GetRawText(), failed.GetProperty("verdict").GetRawText());
+                Assert.Equal(without.GetProperty("findings").GetRawText(), failed.GetProperty("findings").GetRawText());
+            }
+            finally
+            {
+                file.Delete();
+            }
+        }
+
+        [Fact]
+        public async Task A_helper_that_is_not_available_is_never_asked()
+        {
+            var tool = SixSecondsOfFlac();
+            var tempo = new FakeTempoTool(tool.Calls) { IsAvailable = false };
+            var file = new FileInfo(Path.GetTempFileName());
+
+            try
+            {
+                var document = await new BuiltinAnalyser(tool, tempo).AnalyseAsync(file);
+
+                Assert.Equal("cratedig-v1", document.GetProperty("provider").GetProperty("version").GetString());
+                Assert.DoesNotContain(tool.Calls, c => c.StartsWith("tempo:", StringComparison.Ordinal));
+            }
+            finally
+            {
+                file.Delete();
+            }
+        }
+
+        [Fact]
+        public async Task A_failed_decode_fails_as_before_and_starts_no_helper()
+        {
+            var tool = SixSecondsOfFlac();
+            var tempo = new FakeTempoTool(tool.Calls) { Tempo = new Tempo(128.0, true, 0.97, [new TempoSegment(0.0, 30.0, 128.0)]) };
+            var file = new FileInfo(Path.GetTempFileName());
+
+            try
+            {
+                await Assert.ThrowsAsync<MediaToolException>(() => new BuiltinAnalyser(new FailingDecode(tool), tempo).AnalyseAsync(file));
+                Assert.DoesNotContain(tool.Calls, c => c.StartsWith("tempo:", StringComparison.Ordinal));
+            }
+            finally
+            {
+                file.Delete();
+            }
+        }
+
+        private static FakeMediaTool SixSecondsOfFlac()
+        {
+            var left = Tones(6, upTo: 16000, seed: 1);
+            var right = Tones(6, upTo: 16000, seed: 2);
+            var pcm = new byte[left.Length * 4];
+
+            for (var n = 0; n < left.Length; n++)
+            {
+                BitConverter.TryWriteBytes(pcm.AsSpan(n * 4), (short)Math.Clamp(Math.Round(left[n] * 32767), -32768, 32767));
+                BitConverter.TryWriteBytes(pcm.AsSpan((n * 4) + 2), (short)Math.Clamp(Math.Round(right[n] * 32767), -32768, 32767));
+            }
+
+            return new FakeMediaTool
+            {
+                Probe = """{ "streams": [ { "codec_name": "flac", "sample_rate": "44100", "channels": 2, "bits_per_raw_sample": "16" } ], "format": { "duration": "6", "format_name": "flac" } }""",
+                DecodedPcm = pcm,
+                Chunk = 1001,
+            };
+        }
+
+        private static string FixturesRoot()
+        {
+            var directory = new DirectoryInfo(AppContext.BaseDirectory);
+
+            while (directory is not null && !Directory.Exists(Path.Combine(directory.FullName, "tests", "fixtures")))
+            {
+                directory = directory.Parent;
+            }
+
+            Assert.True(directory is not null, "tests/fixtures was not found above the test binaries");
+            return Path.Combine(directory.FullName, "tests", "fixtures");
         }
 
         private static Measurements Measure(float[] left, float[] right, ContainerFacts facts)
@@ -300,5 +437,56 @@ namespace slskd.Tests.Unit.Player
 
         private static double Gaussian(Random random)
             => Math.Sqrt(-2 * Math.Log(1 - random.NextDouble())) * Math.Cos(2 * Math.PI * random.NextDouble());
+    }
+    /// <summary>
+    ///     A tempo helper that answers what it is told, and says when it was asked in the media tool's list of calls.
+    /// </summary>
+    internal sealed class FakeTempoTool : ITempoTool
+    {
+        public FakeTempoTool(List<string> calls)
+        {
+            Calls = calls;
+        }
+
+        public bool IsAvailable { get; set; } = true;
+        public Tempo Tempo { get; set; }
+        public bool Available => IsAvailable;
+        private List<string> Calls { get; }
+
+        public Task<Tempo> MeasureAsync(string path, System.Threading.CancellationToken cancellationToken = default)
+        {
+            lock (Calls)
+            {
+                Calls.Add($"tempo:{path}");
+            }
+
+            return Task.FromResult(Tempo);
+        }
+    }
+
+    /// <summary>
+    ///     A media tool whose decode fails, as ffmpeg's does on a file that is not what it says.
+    /// </summary>
+    internal sealed class FailingDecode : IMediaTool
+    {
+        public FailingDecode(FakeMediaTool inner)
+        {
+            Inner = inner;
+        }
+
+        private FakeMediaTool Inner { get; }
+
+        public Task<byte[]> DecodeAsync(string source, System.Threading.CancellationToken cancellationToken = default) => Inner.DecodeAsync(source, cancellationToken);
+
+        public Task TranscodeAsync(string source, string destination, Codec codec, System.Threading.CancellationToken cancellationToken = default) => Inner.TranscodeAsync(source, destination, codec, cancellationToken);
+
+        public Task<double?> ProbeDurationAsync(string path, System.Threading.CancellationToken cancellationToken = default) => Inner.ProbeDurationAsync(path, cancellationToken);
+
+        public Task<string> ProbeAsync(string path, System.Threading.CancellationToken cancellationToken = default) => Inner.ProbeAsync(path, cancellationToken);
+
+        public Task DecodeToAsync(string source, int rate, int channels, string format, Stream destination, System.Threading.CancellationToken cancellationToken = default)
+            => throw new MediaToolException("Invalid data found when processing input");
+
+        public Task<string> HashAudioAsync(string source, System.Threading.CancellationToken cancellationToken = default) => Inner.HashAudioAsync(source, cancellationToken);
     }
 }

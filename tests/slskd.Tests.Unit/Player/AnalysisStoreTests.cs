@@ -179,12 +179,50 @@ public sealed class AnalysisStoreTests : IDisposable
         var store = Store();
         store.Save(provider, Document("abc-v6", "analysis-v6"));
         store.Save(older, Document("abc-slskd-v0", "slskd-v0"));
-        store.Save(current, Document($"def-{BuiltinAnalyser.Version}", BuiltinAnalyser.Version));
+        store.Save(current, Document("def-cratedig-v1", "cratedig-v1"));
 
         var builtin = Store(source: "builtin");
 
         Assert.Equal([current], builtin.VerdictsOf([provider, older, current]).Keys);
         Assert.False(builtin.TryGet(provider, out _));
+    }
+
+    [Fact]
+    public void With_a_tempo_helper_answers_without_a_tempo_are_dropped_on_first_use()
+    {
+        // the label carries the tempo's part, so the analyses made before the helper was there, under slskd's old name
+        // or without a tempo, are made again with one
+        var old = Download();
+        var quality = Download();
+        var tempo = Download();
+        var store = Store();
+        store.Save(old, Document("abc-slskd-v1", "slskd-v1"));
+        store.Save(quality, Document("abc-cratedig-v1", "cratedig-v1"));
+        store.Save(tempo, Document("def-cratedig-v1+t1", "cratedig-v1+t1"));
+
+        var builtin = Store(source: "builtin", tempo: new FakeTempoTool([]) { IsAvailable = true });
+
+        Assert.Equal([tempo], builtin.VerdictsOf([old, quality, tempo]).Keys);
+    }
+
+    [Fact]
+    public void A_label_that_changes_while_running_drops_the_other_labels_answers_on_next_use()
+    {
+        var helper = new FakeTempoTool([]) { IsAvailable = true };
+        var store = Store(source: "builtin", tempo: helper);
+        var first = Download();
+        store.Save(first, Document("abc-cratedig-v1+t1", "cratedig-v1+t1"));
+        Assert.Equal(1, store.Count);
+
+        // the helper is gone after a setting change: what it labelled is no longer the analyser's answer
+        helper.IsAvailable = false;
+        Assert.Equal(0, store.Count);
+
+        var second = Download();
+        store.Save(second, Document("def-cratedig-v1", "cratedig-v1"));
+
+        helper.IsAvailable = true;
+        Assert.Empty(store.VerdictsOf([first, second]));
     }
 
     [Fact]
@@ -268,7 +306,7 @@ public sealed class AnalysisStoreTests : IDisposable
         return parsed.RootElement.Clone();
     }
 
-    private AnalysisStore Store(string source = null)
+    private AnalysisStore Store(string source = null, ITempoTool tempo = null)
     {
         var factory = new Mock<IDbContextFactory<TransfersDbContext>>();
         factory.Setup(f => f.CreateDbContext()).Returns(() => new TransfersDbContext(dbOptions));
@@ -283,6 +321,6 @@ public sealed class AnalysisStoreTests : IDisposable
                 },
             });
 
-        return new AnalysisStore(factory.Object, options);
+        return new AnalysisStore(factory.Object, options, tempo is null ? null : new BuiltinAnalyser(new FakeMediaTool(), tempo));
     }
 }
