@@ -141,6 +141,11 @@ public static class Profiles
         // downloads list shows, each analysed once and kept with its download
         ["player:analysis:source"] = "builtin",
 
+        // the app is for DJs: Convert on a finished download or a selection, to a format or to what a DJ player takes
+        // (docs/audio-conversion.md), with the encoders the app's ffmpeg carries. Only when asked; nothing converts by
+        // itself as a download finishes. The app's Settings can turn it off (SLSKD_CONVERSION=false, above this)
+        ["transfers:conversion:enabled"] = "true",
+
         // events listened to for Prometheus, which nothing scrapes on a desktop
         ["metrics:runtimestats"] = "false",
     };

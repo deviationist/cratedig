@@ -31,8 +31,9 @@
 import AppKit
 import SwiftUI
 
-/// Settings (Command-comma): the account, what is shared, and where downloads go. The same choices the first-run setup
-/// makes, to change later.
+/// Settings (Command-comma): the account, what is shared, where downloads go, conversion and the network, a tab each
+/// (`SettingsTab`). The same choices the first-run setup makes, and more, to change later; one set of changes across the
+/// tabs, applied together.
 @MainActor
 final class SettingsModel: ObservableObject {
     @Published var folders: [URL]
@@ -51,6 +52,10 @@ final class SettingsModel: ObservableObject {
     @Published var downloadLimit: Int
     @Published var openPort: Bool
     @Published var portStatus: String
+
+    /// Conversion, as the Conversion tab edits it, and the DJ players the server knows to offer there.
+    @Published var conversion: DesktopSettings.Conversion
+    @Published var profiles: [ConversionProfile] = []
 
     /// Applied as it is chosen, not with Apply: it changes how the app looks, and nothing the server does.
     @Published var appearance: DesktopSettings.Appearance {
@@ -95,6 +100,7 @@ final class SettingsModel: ObservableObject {
         limitDownloads = settings.downloadSpeedLimit != nil
         downloadLimit = settings.downloadSpeedLimit ?? 5000
         openPort = settings.openPort
+        conversion = settings.conversion
         appearance = settings.appearance
         self.appearanceChanged = appearanceChanged
         self.openAdvanced = openAdvanced
@@ -109,6 +115,12 @@ final class SettingsModel: ObservableObject {
 
         account = AccountSignIn(server: server, paths: paths, settings: settings)
         account.username = ""
+
+        // the players from the server, which keeps the list: one place to add one
+        Task { [weak self] in
+            let profiles = await server.conversionProfiles()
+            self?.profiles = profiles
+        }
 
         // signing in here is choosing to run the app without the setup: it is not asked for again
         account.signedIn = { [weak self] signedIn in
@@ -138,6 +150,7 @@ final class SettingsModel: ObservableObject {
         settings.uploadSpeedLimit = limitUploads ? max(uploadLimit, 1) : nil
         settings.downloadSpeedLimit = limitDownloads ? max(downloadLimit, 1) : nil
         settings.openPort = openPort
+        settings.conversion = conversion
         return settings
     }
 
@@ -146,7 +159,7 @@ final class SettingsModel: ObservableObject {
         return now.shares != saved.shares || now.shareDownloads != saved.shareDownloads
             || now.downloadsFolder != saved.downloadsFolder || now.uploadSlots != saved.uploadSlots
             || now.uploadSpeedLimit != saved.uploadSpeedLimit || now.downloadSpeedLimit != saved.downloadSpeedLimit
-            || now.openPort != saved.openPort
+            || now.openPort != saved.openPort || now.conversion != saved.conversion
     }
 
     func chooseDownloads() {
@@ -166,6 +179,25 @@ final class SettingsModel: ObservableObject {
         case .ok:
             downloadsNotice = nil
             downloads = folder
+        }
+    }
+
+    /// A folder of their own for converted copies.
+    func chooseConversionFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Use for Copies"
+        panel.message = "Choose where converted copies go."
+        panel.directoryURL = conversion.folder.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? downloads
+
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        conversion.folder = folder.path
+        conversion.destination = "folder"
+        // the original stays where it is when the copy goes elsewhere: replacing it needs the copy beside it
+        if conversion.original == "replace" {
+            conversion.original = "keep"
         }
     }
 
@@ -203,18 +235,143 @@ final class SettingsModel: ObservableObject {
         limitDownloads = saved.downloadSpeedLimit != nil
         downloadLimit = saved.downloadSpeedLimit ?? 5000
         openPort = saved.openPort
+        conversion = saved.conversion
         notice = nil
         downloadsNotice = nil
     }
 
 }
 
-struct SettingsView: View {
+/// Settings' tabs, in the order the toolbar shows them.
+enum SettingsTab: String, CaseIterable {
+    case general
+    case account
+    case sharing
+    case downloads
+    case conversion
+    case network
+
+    var title: String {
+        switch self {
+        case .general: "General"
+        case .account: "Account"
+        case .sharing: "Sharing"
+        case .downloads: "Downloads"
+        case .conversion: "Conversion"
+        case .network: "Network"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .general: "gearshape"
+        case .account: "person.crop.circle"
+        case .sharing: "folder"
+        case .downloads: "arrow.down.circle"
+        case .conversion: "waveform"
+        case .network: "network"
+        }
+    }
+}
+
+/// One tab's page: its sections in a form, and the bar that applies what changed, on every tab, since a change made on
+/// one is applied with those made on the others.
+private struct SettingsPage<Content: View>: View {
     @ObservedObject var model: SettingsModel
+    @ViewBuilder let content: () -> Content
 
     var body: some View {
         Form {
-            Section("Account") {
+            content()
+        }
+        .formStyle(.grouped)
+        .safeAreaInset(edge: .bottom) {
+            HStack {
+                if model.changed {
+                    Text("cratedig reconnects for a moment to apply this.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                Button("Revert") { model.revert() }
+                    .disabled(!model.changed)
+                Button("Apply") { model.save() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!model.changed)
+            }
+            .padding(14)
+            .background(.bar)
+        }
+        .frame(minWidth: 560, minHeight: 440)
+    }
+}
+
+/// A line under a setting that says what it does.
+private struct Explanation: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The page for `tab`.
+@MainActor @ViewBuilder
+func settingsPage(_ tab: SettingsTab, model: SettingsModel) -> some View {
+    switch tab {
+    case .general: GeneralSettings(model: model)
+    case .account: AccountSettings(model: model)
+    case .sharing: SharingSettings(model: model)
+    case .downloads: DownloadsSettings(model: model)
+    case .conversion: ConversionSettings(model: model)
+    case .network: NetworkSettings(model: model)
+    }
+}
+
+private struct GeneralSettings: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        SettingsPage(model: model) {
+            Section("Appearance") {
+                Picker("Appearance", selection: $model.appearance) {
+                    Text("Same as Mac").tag(DesktopSettings.Appearance.system)
+                    Text("Light").tag(DesktopSettings.Appearance.light)
+                    Text("Dark").tag(DesktopSettings.Appearance.dark)
+                }
+                .pickerStyle(.segmented)
+            }
+
+            // the server's own settings page, for troubleshooting: what the menu called System before Settings was
+            // this window
+            Section("Advanced") {
+                HStack {
+                    Text("The server\u{2019}s own settings, its files, events and logs.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Open Advanced\u{2026}") { model.openAdvanced() }
+                }
+            }
+        }
+    }
+}
+
+private struct AccountSettings: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        SettingsPage(model: model) {
+            Section("Soulseek") {
                 if model.changingAccount {
                     IntentPicker(account: model.account)
                     AccountFields(account: model.account)
@@ -237,17 +394,16 @@ struct SettingsView: View {
                     }
                 }
             }
+        }
+    }
+}
 
-            Section("Appearance") {
-                Picker("Appearance", selection: $model.appearance) {
-                    Text("Same as Mac").tag(DesktopSettings.Appearance.system)
-                    Text("Light").tag(DesktopSettings.Appearance.light)
-                    Text("Dark").tag(DesktopSettings.Appearance.dark)
-                }
-                .pickerStyle(.segmented)
-            }
+private struct SharingSettings: View {
+    @ObservedObject var model: SettingsModel
 
-            Section("Sharing") {
+    var body: some View {
+        SettingsPage(model: model) {
+            Section("Shared folders") {
                 ForEach(model.folders, id: \.self) { folder in
                     HStack {
                         Image(systemName: "folder.fill").foregroundStyle(.secondary)
@@ -283,8 +439,16 @@ struct SettingsView: View {
 
                 OnlyMusicNote()
             }
+        }
+    }
+}
 
-            Section("Downloads") {
+private struct DownloadsSettings: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        SettingsPage(model: model) {
+            Section("Finished downloads") {
                 LabeledContent("Finished downloads go to") {
                     Text(model.downloads.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
                         .foregroundStyle(.secondary)
@@ -306,24 +470,122 @@ struct SettingsView: View {
                 }
 
                 if model.downloadsMoved {
-                    Text("New downloads go to the new folder. Downloads already finished stay where they are.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                    Explanation("New downloads go to the new folder. Downloads already finished stay where they are.")
                 }
             }
+        }
+    }
+}
 
+/// Converting finished downloads (docs/audio-conversion.md): whether Convert is offered, what it converts for, and
+/// what becomes of the copies and the originals.
+private struct ConversionSettings: View {
+    @ObservedObject var model: SettingsModel
+
+    private var choice: DesktopSettings.Conversion { model.conversion }
+
+    var body: some View {
+        SettingsPage(model: model) {
+            Section {
+                Toggle("Offer to convert finished downloads", isOn: $model.conversion.enabled)
+                Explanation("Convert, on a finished download or a selection, makes a copy in another format, or in one a DJ player plays, and never a better one than the file it comes from: a lossy file never becomes lossless, and nothing is raised above its source.")
+            }
+
+            Section("Convert for") {
+                Picker("Convert for", selection: $model.conversion.target) {
+                    ForEach(model.profiles) { profile in
+                        Text(profile.label).tag(profile.name)
+                    }
+                    // a player chosen before, which the server no longer lists, still shows as it was chosen
+                    if choice.target != DesktopSettings.Conversion.custom,
+                       !model.profiles.contains(where: { $0.name == choice.target }) {
+                        Text(choice.target).tag(choice.target)
+                    }
+                    Divider()
+                    Text("A format of my choosing").tag(DesktopSettings.Conversion.custom)
+                }
+
+                if choice.target == DesktopSettings.Conversion.custom {
+                    Picker("Format", selection: $model.conversion.format) {
+                        ForEach(DesktopSettings.Conversion.formats, id: \.self) { format in
+                            Text(format.uppercased()).tag(format)
+                        }
+                    }
+
+                    if DesktopSettings.Conversion.lossy.contains(choice.format) {
+                        Picker("Bitrate, at most", selection: $model.conversion.bitrate) {
+                            ForEach(DesktopSettings.Conversion.bitrates, id: \.self) { bitrate in
+                                Text("\(bitrate) kbps").tag(bitrate)
+                            }
+                        }
+                    }
+                    Explanation(DesktopSettings.Conversion.lossy.contains(choice.format)
+                        ? "\(choice.format.uppercased()) is lossy: a copy is never above this bitrate, nor above its source's own."
+                        : "\(choice.format.uppercased()) is lossless: a lossy file is never converted to it.")
+                } else {
+                    Explanation("Only what the player cannot play is converted, to the best it takes.")
+                }
+
+                Toggle("Convert each download as it finishes", isOn: $model.conversion.onCompletion)
+                Explanation("The Convert dialog starts with this choice, and each conversion can make its own.")
+            }
+            .disabled(!choice.enabled)
+
+            Section("Copies") {
+                Picker("Copies go", selection: $model.conversion.destination) {
+                    Text("Beside the original").tag("beside")
+                    Text("In a folder of their own").tag("folder")
+                }
+
+                if choice.destination == "folder" {
+                    LabeledContent("Folder") {
+                        HStack {
+                            Text(choice.folder?.replacingOccurrences(of: NSHomeDirectory(), with: "~") ?? "None chosen")
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Button("Choose\u{2026}") { model.chooseConversionFolder() }
+                        }
+                    }
+                    if choice.folder == nil {
+                        Explanation("Until a folder is chosen, copies go beside the original.")
+                    }
+                }
+
+                Picker("The original", selection: $model.conversion.original) {
+                    Text("Is kept").tag("keep")
+                    if choice.destination == "beside" {
+                        Text("Is replaced by the copy").tag("replace")
+                    }
+                    Text("Is deleted").tag("remove")
+                }
+                Explanation("Only once the copy is checked. Replaced, the copy takes the original\u{2019}s place in your downloads; deleted, the download stays listed without its file.")
+
+                Toggle("Keep tags", isOn: $model.conversion.tags)
+                Toggle("Keep cover art", isOn: $model.conversion.artwork)
+            }
+            .disabled(!choice.enabled)
+        }
+        // a folder of their own cannot have the original replaced: the copy is not where the original was
+        .onChange(of: model.conversion.destination) { _, destination in
+            if destination == "folder", model.conversion.original == "replace" {
+                model.conversion.original = "keep"
+            }
+        }
+    }
+}
+
+private struct NetworkSettings: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        SettingsPage(model: model) {
             Section("Connection") {
                 Toggle("Open Soulseek\u{2019}s port on my router automatically", isOn: $model.openPort)
 
-                Text(model.portStatus)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Explanation(model.portStatus)
 
-                Text("Other people connect to you on port \(model.listenPort). With it open, you find more and more people can download from you. cratedig asks the router with UPnP, NAT-PMP or PCP, and closes the port again when it quits.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Explanation("Other people connect to you on port \(model.listenPort). With it open, you find more and more people can download from you. cratedig asks the router with UPnP, NAT-PMP or PCP, and closes the port again when it quits.")
             }
 
             Section("Speed") {
@@ -348,45 +610,9 @@ struct SettingsView: View {
                     SpeedField(title: "Download at most", kib: $model.downloadLimit)
                 }
 
-                Text("Sharing generously keeps Soulseek working, and many people only let you download if you do. Limit uploads only if they slow your connection down.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            // the server's own settings page, for troubleshooting: what the menu called System before Settings was
-            // this window
-            Section("Advanced") {
-                HStack {
-                    Text("The server\u{2019}s own settings, its files, events and logs.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Open Advanced\u{2026}") { model.openAdvanced() }
-                }
+                Explanation("Sharing generously keeps Soulseek working, and many people only let you download if you do. Limit uploads only if they slow your connection down.")
             }
         }
-        .formStyle(.grouped)
-        .safeAreaInset(edge: .bottom) {
-            HStack {
-                if model.changed {
-                    Text("cratedig reconnects for a moment to apply this.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                Button("Revert") { model.revert() }
-                    .disabled(!model.changed)
-                Button("Apply") { model.save() }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!model.changed)
-            }
-            .padding(14)
-            .background(.bar)
-        }
-        .frame(minWidth: 560, minHeight: 520)
     }
 }
 
@@ -425,26 +651,28 @@ private struct IntentPicker: View {
     }
 }
 
-/// The window around `SettingsView`, made afresh each time it is opened so it shows the settings as they are.
+/// The window around Settings' tabs: the tabs along its toolbar, as a Mac's settings have them, its title the open tab's.
+/// The window and its tabs are made once; each opening gives every page the settings as they are now. Tabs made afresh
+/// each time would not do: toolbars with the same identifier are kept in step, so new tabs took the old ones' selection.
 @MainActor
 final class SettingsWindow {
     private var window: NSWindow?
+    private var tabs: SettingsTabs?
+    private var pages: [SettingsTab: NSHostingController<AnyView>] = [:]
 
-    func show(model: SettingsModel) {
-        let window = self.window ?? NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 600, height: 620),
-            styleMask: [.titled, .closable, .resizable],
-            backing: .buffered,
-            defer: false)
+    /// The tab last open, to open again: Settings reopens where it was left.
+    private var lastTab: SettingsTab = .general
 
-        window.title = "cratedig Settings"
-        window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: SettingsView(model: model))
+    func show(model: SettingsModel, tab: SettingsTab? = nil) {
+        let window = self.window ?? makeWindow()
 
-        if self.window == nil {
-            window.center()
-            self.window = window
+        for (page, host) in pages {
+            host.rootView = AnyView(settingsPage(page, model: model))
         }
+
+        let selected = tab ?? lastTab
+        tabs?.selectedTabViewItemIndex = SettingsTab.allCases.firstIndex(of: selected) ?? 0
+        window.title = selected.title
 
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -454,7 +682,71 @@ final class SettingsWindow {
         }
     }
 
+    private func makeWindow() -> NSWindow {
+        let tabs = SettingsTabs()
+        tabs.tabStyle = .toolbar
+        // the open tab's name as the window's title, as a Mac's settings have it
+        tabs.onSelect = { [weak self] tab in
+            self?.lastTab = tab
+            self?.window?.title = tab.title
+        }
+
+        for page in SettingsTab.allCases {
+            let host = NSHostingController(rootView: AnyView(EmptyView()))
+            // one size for every tab, the window's: a tab's own size would make the window jump as tabs change
+            host.sizingOptions = []
+            // what the window's title shows while this tab is open
+            host.title = page.title
+            pages[page] = host
+
+            let item = NSTabViewItem(viewController: host)
+            item.label = page.title
+            item.image = NSImage(systemSymbolName: page.symbol, accessibilityDescription: page.title)
+            item.identifier = page.rawValue
+            tabs.addTabViewItem(item)
+        }
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 620, height: 560),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = tabs
+        window.setContentSize(NSSize(width: 620, height: 560))
+        window.minSize = NSSize(width: 580, height: 480)
+        window.toolbarStyle = .preference
+        window.center()
+
+        self.tabs = tabs
+        self.window = window
+        return window
+    }
+
     func close() {
         window?.close()
+    }
+
+    /// For the debug bridge: the window's title, its tabs, and the open tab's page as PNG.
+    var state: [String: Any] {
+        guard let window, let tabs else { return [:] }
+        return [
+            "title": window.title,
+            "tabs": tabs.tabViewItems.map(\.label),
+            "size": [Double(window.frame.width), Double(window.frame.height)],
+            "png": window.contentView.flatMap(Snapshot.png(of:))?.base64EncodedString() ?? "",
+        ]
+    }
+}
+
+/// The tab controller, telling which tab is open as it changes.
+private final class SettingsTabs: NSTabViewController {
+    var onSelect: ((SettingsTab) -> Void)?
+
+    override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
+        super.tabView(tabView, didSelect: tabViewItem)
+        if let name = tabViewItem?.identifier as? String, let tab = SettingsTab(rawValue: name) {
+            onSelect?(tab)
+        }
     }
 }

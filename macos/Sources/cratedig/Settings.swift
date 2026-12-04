@@ -116,6 +116,90 @@ struct DesktopSettings: Codable {
     /// Whether the app asks the router to open `listenPort` (UPnP, NAT-PMP or PCP).
     var openPort = true
 
+    /// Converting finished downloads (docs/audio-conversion.md), as Settings' Conversion tab sets it.
+    var conversion = Conversion()
+
+    /// What Settings' Conversion tab chooses. Each value starts at the server's own default, except `enabled`, which
+    /// the desktop preset turns on; only a choice that differs reaches the server (`environment`).
+    struct Conversion: Codable, Equatable {
+        /// Convert offered on finished downloads.
+        var enabled = true
+        /// Each download converted as it finishes, as well.
+        var onCompletion = false
+        /// A DJ player's profile, by its name on the server, or `custom` for `format`.
+        var target = Self.custom
+        /// The format for `custom`: one of `formats`.
+        var format = "aiff"
+        /// The highest bitrate of an MP3 or AAC copy, in kbps.
+        var bitrate = 320
+        var tags = true
+        var artwork = true
+        /// `beside` the original, or `folder`: in `folder`.
+        var destination = "beside"
+        var folder: String?
+        /// What becomes of the original once its copy is checked: `keep`, `replace` or `remove`.
+        var original = "keep"
+
+        static let custom = "custom"
+        static let formats = ["aiff", "wav", "flac", "alac", "aac", "mp3"]
+        static let lossy: Set<String> = ["aac", "mp3"]
+        static let bitrates = [128, 192, 256, 320]
+
+        init() {}
+
+        // a field this version did not write yet takes its default
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            let fallback = Conversion()
+            enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? fallback.enabled
+            onCompletion = try c.decodeIfPresent(Bool.self, forKey: .onCompletion) ?? fallback.onCompletion
+            target = try c.decodeIfPresent(String.self, forKey: .target) ?? fallback.target
+            format = try c.decodeIfPresent(String.self, forKey: .format) ?? fallback.format
+            bitrate = try c.decodeIfPresent(Int.self, forKey: .bitrate) ?? fallback.bitrate
+            tags = try c.decodeIfPresent(Bool.self, forKey: .tags) ?? fallback.tags
+            artwork = try c.decodeIfPresent(Bool.self, forKey: .artwork) ?? fallback.artwork
+            destination = try c.decodeIfPresent(String.self, forKey: .destination) ?? fallback.destination
+            folder = try c.decodeIfPresent(String.self, forKey: .folder)
+            original = try c.decodeIfPresent(String.self, forKey: .original) ?? fallback.original
+        }
+
+        /// Copies go to a folder of their own, and one is chosen.
+        var usesFolder: Bool { destination == "folder" && !(folder ?? "").isEmpty }
+
+        /// The server's environment for these choices. A value at the server's default is left out, so its own
+        /// configuration (Advanced) still has the say there; and a combination the server would refuse at startup is
+        /// never sent, since a server that refuses its configuration does not start: each download converted as it
+        /// finishes only while Convert is offered, a folder only once one is chosen, `replace` only beside the original.
+        var environment: [String: String] {
+            var environment: [String: String] = [:]
+            let defaults = Conversion()
+
+            guard enabled else {
+                environment["SLSKD_CONVERSION"] = "false"
+                return environment
+            }
+
+            if onCompletion { environment["SLSKD_CONVERSION_ON_COMPLETION"] = "true" }
+            if !target.isEmpty, target != defaults.target { environment["SLSKD_CONVERSION_TARGET"] = target }
+            if Self.formats.contains(format), format != defaults.format { environment["SLSKD_CONVERSION_FORMAT"] = format }
+            let bitrate = min(max(self.bitrate, 96), 320)
+            if bitrate != defaults.bitrate { environment["SLSKD_CONVERSION_BITRATE"] = String(bitrate) }
+            if !tags { environment["SLSKD_CONVERSION_TAGS"] = "false" }
+            if !artwork { environment["SLSKD_CONVERSION_ARTWORK"] = "false" }
+
+            if usesFolder, let folder {
+                environment["SLSKD_CONVERSION_DESTINATION"] = "folder"
+                environment["SLSKD_CONVERSION_DIR"] = folder
+            }
+
+            if original == "remove" || (original == "replace" && !usesFolder) {
+                environment["SLSKD_CONVERSION_ORIGINAL"] = original
+            }
+
+            return environment
+        }
+    }
+
     /// How the app looks, its windows and the page alike: as the Mac is set, or light or dark whatever it is set to.
     var appearance: Appearance = .system
 
@@ -152,6 +236,7 @@ struct DesktopSettings: Codable {
         downloadSpeedLimit = try c.decodeIfPresent(Int.self, forKey: .downloadSpeedLimit)
         listenPort = try c.decodeIfPresent(Int.self, forKey: .listenPort)
         openPort = try c.decodeIfPresent(Bool.self, forKey: .openPort) ?? true
+        conversion = try c.decodeIfPresent(Conversion.self, forKey: .conversion) ?? Conversion()
         // a value this version does not know is the Mac's own, rather than settings that do not read
         appearance = (try? c.decodeIfPresent(Appearance.self, forKey: .appearance)) ?? .system
     }
@@ -270,5 +355,24 @@ enum Port {
         }
 
         return 40000
+    }
+}
+
+/// A DJ player a download can be converted for, as the server lists it (`DeviceProfile` there): its name, which
+/// `transfers.conversion.target` takes, and how a person would call it.
+struct ConversionProfile: Identifiable, Equatable {
+    let name: String
+    let label: String
+
+    var id: String { name }
+
+    init(name: String, label: String) {
+        self.name = name
+        self.label = label
+    }
+
+    init?(_ json: [String: Any]) {
+        guard let name = json["name"] as? String, !name.isEmpty else { return nil }
+        self.init(name: name, label: (json["label"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? name)
     }
 }

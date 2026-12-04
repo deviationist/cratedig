@@ -32,14 +32,76 @@
 
 namespace slskd.Tests.Unit.Transfers.Conversion;
 
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.IO;
 using System.Linq;
+using Microsoft.Extensions.Configuration;
+using slskd.Configuration;
 using Xunit;
 using static slskd.Options.TransfersOptions;
 
 public class ConversionOptionsTests
 {
+    /// <summary>
+    ///     Every choice the Mac app's Settings makes reaches the server as an environment variable, as the app hands its
+    ///     settings over. Set here under a prefix of the test's own, so no other test sees them.
+    /// </summary>
+    [Fact]
+    public void Every_choice_the_app_makes_can_be_set_from_the_environment()
+    {
+        const string prefix = "CONVERSION_OPTIONS_TEST_";
+        var copies = Path.Combine(Path.GetTempPath(), "copies");
+        var values = new Dictionary<string, string>
+        {
+            ["CONVERSION"] = "true",
+            ["CONVERSION_ON_COMPLETION"] = "true",
+            ["CONVERSION_TARGET"] = "custom",
+            ["CONVERSION_FORMAT"] = "mp3",
+            ["CONVERSION_BITRATE"] = "256",
+            ["CONVERSION_TAGS"] = "false",
+            ["CONVERSION_ARTWORK"] = "false",
+            ["CONVERSION_DESTINATION"] = "folder",
+            ["CONVERSION_DIR"] = copies,
+            ["CONVERSION_ORIGINAL"] = "remove",
+        };
+
+        foreach (var (name, value) in values)
+        {
+            Environment.SetEnvironmentVariable(prefix + name, value);
+        }
+
+        try
+        {
+            var options = new slskd.Options();
+            new ConfigurationBuilder()
+                .AddEnvironmentVariables(typeof(slskd.Options), prefix)
+                .Build()
+                .GetSection("slskd")
+                .Bind(options, o => o.BindNonPublicProperties = true);
+
+            var conversion = options.Transfers.Conversion;
+            Assert.True(conversion.Enabled);
+            Assert.True(conversion.OnCompletion);
+            Assert.Equal("custom", conversion.Target);
+            Assert.Equal("mp3", conversion.Custom.Format);
+            Assert.Equal(256, conversion.Bitrate);
+            Assert.False(conversion.Tags);
+            Assert.False(conversion.Artwork);
+            Assert.Equal("folder", conversion.Destination);
+            Assert.Equal(copies, conversion.Directory);
+            Assert.Equal("remove", conversion.Original);
+        }
+        finally
+        {
+            foreach (var name in values.Keys)
+            {
+                Environment.SetEnvironmentVariable(prefix + name, null);
+            }
+        }
+    }
+
     [Fact]
     public void The_defaults_are_valid_and_convert_nothing()
     {

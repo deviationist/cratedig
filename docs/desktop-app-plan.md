@@ -175,6 +175,7 @@ default.
 | `shares.cache.workers` (exists) | one per CPU core | 2 | A first scan shouldn't spin the fans. |
 | `player.ffmpeg`, `player.ffprobe` (exist) | found on the `PATH` | the bundled binaries' full paths | Friends don't have ffmpeg. |
 | `player.originals` (new) | flac, mp3, ogg, opus, wav | adds aiff, aif, m4a | See *Player: original files*. |
+| `transfers.conversion.enabled` (new) | off: no Convert, API 404 | on, on demand only (`on_completion` stays off) | The app is for DJs: Convert to a format or to what a DJ player takes (`docs/audio-conversion.md`). Settings can turn it off ("Offer to convert finished downloads"). |
 | `metrics.runtime_stats` (new) | on (`Program.cs:1535` starts them whatever `metrics.enabled` says) | off | Listening to runtime events costs CPU and nobody reads them on a Mac. Checked: the dashboard does not use them; it reads `process_*` and `dotnet_total_memory_bytes`, which come from the default collectors. |
 | `transfers.download.destination.exists` (exists, new value `number`) | `rename`: `Track_638712345678901234.flac` | `number`: `Track (2).flac` | See *Phase 2*. |
 | `transfers.download.destination.finder_names` (new) | off | on | See *Phase 2*. |
@@ -419,6 +420,14 @@ folders needs Finder's picker and macOS's folder permissions.
   new one is refused), the shared folders
   with the same checks, and where downloads go. Applying restarts the server for
   a moment. Opening Settings from the setup leaves the setup, as Not Now does.
+  In tabs along the toolbar, as a Mac's settings have them (`SettingsTab`):
+  General (appearance, Open Advanced), Account, Sharing, Downloads, Conversion
+  (whether Convert is offered, converting each download as it finishes, what
+  for, where copies go, the original, tags and cover) and Network (the router
+  port, slots and speed limits). One set of changes across the tabs, applied
+  together; the window reopens on the tab last open, and the account's banners
+  open Account. The debug bridge's `POST /settings` opens a tab and returns a
+  picture of it (not Account, which shows the account).
 - **Server change, additive:** `server.refusal` and `server.refusalReason` in the
   application state, set when Soulseek refuses the login (with its reason, out of
   the client library's message: `Core/LoginRefusal.cs`, tested) or another client
@@ -491,6 +500,11 @@ nothing else, not even the other folders' names.
   window is closed: the Dock bounce stands in for now.
 - **More of Settings** if friends ask: the user's description and picture as
   others see them, the listening port.
+- **Settings to bring over from Advanced.** Go through the server's own options
+  (Advanced, the web UI's System page) and decide which deserve a place in the
+  app's Settings tabs, for a friend who should never need Advanced: each one a
+  plain choice there, handed to the server as an environment variable, as the
+  Conversion tab's are.
 - ~~**Number fields in Settings sit by their stepper.**~~ Done: "People who can
   download from you at once" shows its number at the right, beside the
   stepper, as System Settings does.

@@ -1256,29 +1256,44 @@ namespace slskd
                 /// <summary>
                 ///     Gets the bitrate, in kbps, of an MP3 or AAC copy.
                 /// </summary>
+                [Argument(default, "conversion-bitrate")]
+                [EnvironmentVariable("CONVERSION_BITRATE")]
+                [Description("highest bitrate of an MP3 or AAC copy, in kbps")]
                 [Range(96, 320)]
                 public int Bitrate { get; init; } = 320;
 
                 /// <summary>
                 ///     Gets a value indicating whether the source's tags are carried over to the copy.
                 /// </summary>
+                [Argument(default, "conversion-tags")]
+                [EnvironmentVariable("CONVERSION_TAGS")]
+                [Description("carry the source's tags over to a copy")]
                 public bool Tags { get; init; } = true;
 
                 /// <summary>
                 ///     Gets a value indicating whether the source's cover is carried over to the copy, where its format can
                 ///     hold one.
                 /// </summary>
+                [Argument(default, "conversion-artwork")]
+                [EnvironmentVariable("CONVERSION_ARTWORK")]
+                [Description("carry the source's cover over to a copy")]
                 public bool Artwork { get; init; } = true;
 
                 /// <summary>
                 ///     Gets where a copy is written: <c>beside</c> the original, or under <see cref="Directory"/>
                 ///     (<c>folder</c>), in the same subfolders the original has under the downloads directory.
                 /// </summary>
+                [Argument(default, "conversion-destination")]
+                [EnvironmentVariable("CONVERSION_DESTINATION")]
+                [Description("where a copy is written: beside the original, or a folder")]
                 public string Destination { get; init; } = "beside";
 
                 /// <summary>
                 ///     Gets the folder copies are written to when <see cref="Destination"/> is <c>folder</c>.
                 /// </summary>
+                [Argument(default, "conversion-dir")]
+                [EnvironmentVariable("CONVERSION_DIR")]
+                [Description("path copies are written to when the destination is folder")]
                 public string Directory { get; init; } = null;
 
                 /// <summary>
@@ -1286,6 +1301,9 @@ namespace slskd
                 ///     deleting it and recording the copy as the download's file; or <c>remove</c> it, deleting it and
                 ///     leaving the download's record as it was.
                 /// </summary>
+                [Argument(default, "conversion-original")]
+                [EnvironmentVariable("CONVERSION_ORIGINAL")]
+                [Description("what becomes of the original once its copy is checked: keep, replace or remove")]
                 public string Original { get; init; } = "keep";
 
                 /// <summary>
@@ -1339,6 +1357,9 @@ namespace slskd
                 /// <summary>
                 ///     Gets the format a copy is written in: aiff, wav, flac, alac, mp3 or aac.
                 /// </summary>
+                [Argument(default, "conversion-format")]
+                [EnvironmentVariable("CONVERSION_FORMAT")]
+                [Description("the format a copy is written in, for the custom target")]
                 public string Format { get; init; } = "aiff";
 
                 /// <summary>
