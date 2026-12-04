@@ -273,7 +273,7 @@ because iOS starts sound only inside the tap that asked for it, and fetching a t
 | `--player-ffmpeg`  | `SLSKD_PLAYER_FFMPEG`    | The ffmpeg executable, by name or absolute path    |
 | `--player-ffprobe` | `SLSKD_PLAYER_FFPROBE`   | The ffprobe executable, by name or absolute path   |
 | `--player-originals` | `SLSKD_PLAYER_ORIGINALS` | Comma separated extensions sent as they are to a browser that plays them |
-| `--player-analysis-tempo-tool` | `SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL` | The `rbx-analyze` executable that measures a track's tempo, by name or absolute path. Empty (the default) measures no tempo. See [tempo-helper.md](tempo-helper.md) |
+| `--player-analysis-tempo-tool` | `SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL` | The `rbx-analyze` executable that measures a track's tempo, by name or absolute path. Empty or blank (the default) measures no tempo. Read only when `player.analysis.source` is `builtin`. See [tempo-helper.md](tempo-helper.md) |
 
 #### **YAML**
 ```yaml

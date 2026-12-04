@@ -21,6 +21,12 @@ Docker image has none and answers on the quality-only label.
   (`BuiltinAnalyser.QualityVersion`, starting at 1). `T` is the version of the
   tempo expectations (`TempoTool.Version`, starting at 1). The answer's id stays
   `<audio checksum>-<label>`.
+- The label is fixed once the check passes. It is not recomputed if the helper
+  later disappears: that file just gets no tempo, until the next startup or
+  setting change. A setting change re-runs the check, and analyses already in
+  flight finish under the label they started with.
+- The analysis id (`<checksum>-cratedig-v1+t1`) is never used in a URL or a file
+  name.
 - A **working helper**: the setting names an executable, and
   `<helper> --version` exits 0 within 10 seconds with one line matching
   `^rbx-analyze \S+ \(rbx-sdk \S+, upstream \S+\)$`. This is checked once while
@@ -40,7 +46,8 @@ Docker image has none and answers on the quality-only label.
 `SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL`: the `rbx-analyze` executable, by name on the
 `PATH` or by absolute path.
 
-- **Default empty: no tempo, label `cratedig-v<Q>`.**
+- **Default empty: no tempo, label `cratedig-v<Q>`.** Null, empty and
+  whitespace all mean no helper.
 - Read only when `player.analysis.source` is `builtin`.
 - Not validated as an option. The check above decides whether it is a helper.
 - There is no switch that turns tempo on or off apart from this path. The tempo
@@ -130,6 +137,11 @@ UTF-8, so a file name that is not valid UTF-8 would lose its tempo for nothing.
 | `confidence` | `round(confidence * 100) / 100`; must be within 0 to 1 |
 | `segments[].from`, `.to` | `round(from_ms) / 1000`, `round(to_ms) / 1000`; `from <= to` |
 | `segments[].bpm` | `round(bpm * 100) / 100`; above 0 |
+| `segments` | At least one. An empty array means no tempo. The segments must be in order, each `from >= 0`; a violation means no tempo |
+
+The confidence range is checked on the raw value, before rounding. The top-level
+`bpm` (from `bpm_x100 / 100`) is authoritative; a segment's `bpm` may differ
+from it by rounding.
 
 `round` is round-half-to-even on the scaled value (Python's `round`, C#'s
 `Math.Round(x, MidpointRounding.ToEven)`), then one division. Results are
@@ -161,7 +173,7 @@ reads a secret.
 | `VERSION` | its `--version` line |
 | `COPYRIGHT` | rbx-sdk's notice, unchanged |
 | `LICENSE.GPL-2.0` | rbx-sdk's `LICENSE` |
-| `LICENSE.GPL-3.0` | the GPL-3.0 text (the binary's licence), from rbx-sdk's `licenses/` |
+| `LICENSE.GPL-3.0` | the GPL-3.0 text (the binary's licence), from this repository's `licenses/GPL-3.0.txt` (added with the build script) |
 | `Cargo.lock` | rbx-sdk's, at the tag: every dependency and version built |
 | `THIRD-PARTY.txt` | every crate linked into the helper: name, version, licence, repository, and its licence files |
 | `SOURCE.txt` | the source pointer, below |
