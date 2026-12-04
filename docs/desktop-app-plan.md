@@ -346,15 +346,23 @@ Launched with a scratch home (`CRATEDIG_HOME`), the test account, and
 - **Launch from Finder:** checked from a terminal so far, where macOS attributes
   folder access to Terminal. Opened from Finder, the Downloads prompt should name
   cratedig.
-- **The server creates `downloads/` in its application directory** at startup,
-  even when the downloads directory is set elsewhere: an empty folder in
-  Application Support. Harmless; worth an option or a fix.
-- **Dock badge** for unread chats and room mentions, and **notifications**
-  through a new `desktop` channel (a local event stream the shell reads). *Risk
-  to test early:* whether notifications work for an app that isn't signed by a
-  Developer ID.
-- **Keeping the Mac awake** only while transfers are running (App Nap off, sleep
-  held off), released as soon as nothing moves.
+- ~~**The server creates `downloads/` in its application directory**~~ Fixed:
+  the default `downloads/` and `incomplete/` are made only where the
+  configuration uses them (`Program.DefaultDirectoriesInUse`), after it is
+  read; made before, they were left empty in Application Support.
+- ~~**Dock badge**~~ Done (`DockBadge.swift`): the number of private messages
+  not yet read, from the application state the shell already asks for every 5
+  seconds. Room messages are left out, as one busy room would keep a number on
+  the icon all day; the server counts no mentions to badge instead.
+- **Notifications** through a new `desktop` channel (a local event stream the
+  shell reads). *Risk to test early:* whether notifications work for an app
+  that isn't signed by a Developer ID.
+- ~~**Keeping the Mac awake**~~ Done (`KeepAwake.swift`): idle sleep and App
+  Nap held off while a download or upload is in progress, from
+  `GET /api/v0/telemetry/metrics/transfers` (what the metrics hub pushes),
+  asked with the status every 5 seconds, and released as soon as nothing
+  moves. A queue alone does not hold it; the display still sleeps, and closing
+  the lid still sleeps the Mac.
 - ~~**Show in Finder** for finished downloads.~~ Done: first among a row's
   icons. Still to do: **dragging a file out to Finder.**
 - ~~**More shortcuts:** ⌘F to search, ⌘, for settings.~~ Done: ⌘, opens

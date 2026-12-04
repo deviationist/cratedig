@@ -326,6 +326,8 @@ final class ServerController {
         var refusal: String?
         var refusalReason: String?
         var username: String?
+        /// Private messages not yet read, for the Dock icon.
+        var unreadMessages = 0
     }
 
     private var token: String?
@@ -342,7 +344,14 @@ final class ServerController {
             connecting: server["isConnecting"] as? Bool == true || server["isLoggingIn"] as? Bool == true,
             refusal: server["refusal"] as? String,
             refusalReason: server["refusalReason"] as? String,
-            username: user?["username"] as? String)
+            username: user?["username"] as? String,
+            unreadMessages: DockBadge.unread(json))
+    }
+
+    /// What is transferring, as the server's metrics say (`KeepAwake.moving`); nil when it cannot be asked.
+    func transfers() async -> [String: Any]? {
+        guard let body = try? await authorized("api/v0/telemetry/metrics/transfers", method: "GET") else { return nil }
+        return try? JSONSerialization.jsonObject(with: body) as? [String: Any]
     }
 
     /// Asks the server to sign in to Soulseek again with the account it has: after the account was signed in

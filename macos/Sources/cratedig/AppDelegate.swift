@@ -47,6 +47,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Watches where the server stands with Soulseek, for the banner and the menu bar.
     private var watching: Task<Void, Never>?
+
+    /// Idle sleep held off while files transfer (`KeepAwake`).
+    private let keepAwake = KeepAwake()
     private var lastStatus: ServerController.Status?
     private let statusLine = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
     private let portLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
@@ -200,6 +203,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.statusChanged(status)
                 }
 
+                // the Mac stays awake while a file is in progress, and only then
+                if let self {
+                    if case .running = self.server.state {
+                        self.keepAwake.hold(KeepAwake.moving(await self.server.transfers()))
+                    } else {
+                        self.keepAwake.hold(false)
+                    }
+                }
+
                 self?.mapper.recheck()
 
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
@@ -248,6 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         statusItem?.button?.image = statusImage(trouble: trouble)
+        NSApp.dockTile.badgeLabel = DockBadge.label(status.unreadMessages)
 
         // a refusal that happens while nobody is looking: the Dock icon asks for a look, once
         if trouble, status.refusal != nil, status.refusal != lastStatus?.refusal, !window.isVisible || !NSApp.isActive {

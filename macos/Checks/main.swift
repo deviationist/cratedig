@@ -230,5 +230,29 @@ check(WindowHeader.height(nil) == nil && WindowHeader.height("72") == nil && Win
       "a height that is not a number is not one")
 check(WindowHeader.height(4) == nil && WindowHeader.height(900) == nil, "nor is one no menu could be")
 
+// MARK: - Keeping the Mac awake, and the Dock badge
+
+func metrics(downloading: Int, uploading: Int, queued: Int = 0) -> [String: Any] {
+    [
+        "downloads": ["inProgress": ["files": downloading], "queued": ["files": queued]],
+        "uploads": ["inProgress": ["files": uploading], "queued": ["files": 0]],
+    ]
+}
+check(KeepAwake.moving(metrics(downloading: 1, uploading: 0)), "a download in progress keeps the Mac awake")
+check(KeepAwake.moving(metrics(downloading: 0, uploading: 2)), "so does an upload")
+check(!KeepAwake.moving(metrics(downloading: 0, uploading: 0, queued: 40)), "a queue alone does not: nothing moves")
+check(!KeepAwake.moving(nil), "nor does a server that cannot be asked")
+let awake = KeepAwake()
+awake.hold(true)
+awake.hold(true)
+check(awake.isHolding, "held while asked")
+awake.hold(false)
+check(!awake.isHolding, "and let go as soon as nothing moves")
+
+check(DockBadge.unread(["conversations": ["unAcknowledgedMessages": 3]]) == 3, "the Dock counts the unread private messages")
+check(DockBadge.unread(["roomsUnread": ["unreadMessages": 500]]) == 0, "and not room messages")
+check(DockBadge.label(0) == nil, "no number for none")
+check(DockBadge.label(7) == "7" && DockBadge.label(250) == "99+", "and no more than two digits")
+
 print(failures == 0 ? "all checks passed" : "\(failures) check(s) failed")
 exit(failures == 0 ? 0 : 1)

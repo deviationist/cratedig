@@ -466,16 +466,15 @@ namespace slskd
             // if not, set it to the default.
             ConfigurationFile ??= DefaultConfigurationFile;
 
-            // verify(create if needed) default application directories. if the downloads or complete
-            // directories are overridden in config, those will be validated after the config is loaded.
+            // verify(create if needed) default application directories. the downloads and incomplete directories wait
+            // for the config: the defaults are made only where it uses them (below), and directories it sets
+            // elsewhere are validated as it is loaded.
             try
             {
                 VerifyDirectory(AppDirectory, createIfMissing: true, verifyWriteable: true);
                 VerifyDirectory(DataDirectory, createIfMissing: true, verifyWriteable: true);
                 VerifyDirectory(DataBackupDirectory, createIfMissing: true, verifyWriteable: true);
                 VerifyDirectory(ScriptDirectory, createIfMissing: true, verifyWriteable: false);
-                VerifyDirectory(DefaultDownloadsDirectory, createIfMissing: true, verifyWriteable: true);
-                VerifyDirectory(DefaultIncompleteDirectory, createIfMissing: true, verifyWriteable: true);
             }
             catch (Exception ex)
             {
@@ -517,6 +516,25 @@ namespace slskd
             catch (Exception ex)
             {
                 Log.Information($"Invalid configuration: {(OptionsAtStartup.Debug ? ex : ex.Message)}");
+                return;
+            }
+
+            // the default downloads and incomplete directories, where the config uses them. made before it was read,
+            // as they once were, they were left empty in the application directory wherever both were set elsewhere
+            try
+            {
+                foreach (var directory in DefaultDirectoriesInUse(
+                    downloads: OptionsAtStartup.Directories.Downloads,
+                    incomplete: OptionsAtStartup.Directories.Incomplete,
+                    defaultDownloads: DefaultDownloadsDirectory,
+                    defaultIncomplete: DefaultIncompleteDirectory))
+                {
+                    VerifyDirectory(directory, createIfMissing: true, verifyWriteable: true);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Information($"Filesystem exception: {ex.Message}");
                 return;
             }
 
@@ -1904,6 +1922,35 @@ namespace slskd
             {
                 // noop. console may not be available in all cases.
             }
+        }
+
+        /// <summary>
+        ///     The default downloads and incomplete directories that the configured ones are: those to make at
+        ///     startup. A directory left unset falls back to its default, so that one is in use too.
+        /// </summary>
+        /// <param name="downloads">The configured downloads directory.</param>
+        /// <param name="incomplete">The configured incomplete directory.</param>
+        /// <param name="defaultDownloads">The default downloads directory.</param>
+        /// <param name="defaultIncomplete">The default incomplete directory.</param>
+        /// <returns>The defaults in use, downloads first.</returns>
+        public static IReadOnlyList<string> DefaultDirectoriesInUse(string downloads, string incomplete, string defaultDownloads, string defaultIncomplete)
+        {
+            static bool Uses(string configured, string fallback)
+                => string.IsNullOrEmpty(configured) || Path.GetFullPath(configured) == Path.GetFullPath(fallback);
+
+            var inUse = new List<string>();
+
+            if (Uses(downloads, defaultDownloads))
+            {
+                inUse.Add(defaultDownloads);
+            }
+
+            if (Uses(incomplete, defaultIncomplete))
+            {
+                inUse.Add(defaultIncomplete);
+            }
+
+            return inUse;
         }
 
         private static void VerifyDirectory(string directory, bool createIfMissing = true, bool verifyWriteable = true)

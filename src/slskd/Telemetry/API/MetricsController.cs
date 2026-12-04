@@ -125,6 +125,22 @@ public class MetricsController : ControllerBase
     }
 
     /// <summary>
+    ///     Gets what is transferring: downloads and uploads in progress, queued and completed, as the metrics hub
+    ///     pushes them to the web UI.
+    /// </summary>
+    /// <remarks>
+    ///     For a client that asks now and then rather than holding the hub open: the Mac app, which keeps the Mac
+    ///     awake while something is in progress.
+    /// </remarks>
+    /// <param name="metrics">The current transfer metrics.</param>
+    /// <returns>The transfer metrics.</returns>
+    /// <response code="200">The request completed successfully.</response>
+    [HttpGet("transfers")]
+    [Authorize(Policy = AuthPolicy.Any)]
+    [ProducesResponseType(typeof(object), 200)]
+    public IActionResult GetTransfers([FromServices] MetricsService metrics) => Ok(metrics.Current());
+
+    /// <summary>
     ///     Gets gets key performance indicators (KPIs) for the application.
     /// </summary>
     /// <returns>A dictionary keyed by metric name.</returns>
