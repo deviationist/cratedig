@@ -69,28 +69,14 @@ export const holdPeak = (db, held) =>
   db >= held ? db : Math.max(db, held - METER_FALL);
 
 /*
- * Split the element's output into two analysers and put it back together.
- *
- * Every node sits on the path to the destination on purpose: a branch that
- * dead-ends is not guaranteed to be pulled, and an analyser never pulled reads
- * silence for ever. Null rather than throwing: the likeliest failure is an
- * element that already has a source (there can only be one), and a missing
- * meter is a blemish where audio routed into a graph that then threw is
- * silence.
- *
- * Then a gain, last, which sets how loud the track plays once it goes through
- * here (audioGraph's setOutputLevel): WebKit ignores an element's own volume
- * and mute once it feeds a graph. After the analysers, so the meter shows the
- * track's level whatever the volume.
+ * The same chain from a bus, with no element in it: in the Mac app, where the
+ * app plays the track and the page's graph carries only the stretcher.
  */
-export const tapAudio = (element, context) => {
+export const busTaps = (context) => {
   try {
-    const source = context.createMediaElementSource(element);
     const split = context.createChannelSplitter(2);
     const merge = context.createChannelMerger(2);
     const analysers = [context.createAnalyser(), context.createAnalyser()];
-
-    source.connect(split);
 
     for (const [index, tap] of analysers.entries()) {
       // 1024 samples is ~21 ms, longer than a 60 fps frame, so consecutive
@@ -104,7 +90,41 @@ export const tapAudio = (element, context) => {
     merge.connect(gain);
     gain.connect(context.destination);
 
-    return { analysers, buffer: new Float32Array(1_024), gain };
+    return { analysers, buffer: new Float32Array(1_024), bus: split, gain };
+  } catch {
+    return null;
+  }
+};
+
+/*
+ * Split the element's output into two analysers and put it back together.
+ *
+ * Every node sits on the path to the destination on purpose: a branch that
+ * dead-ends is not guaranteed to be pulled, and an analyser never pulled reads
+ * silence for ever. Null rather than throwing: the likeliest failure is an
+ * element that already has a source (there can only be one), and a missing
+ * meter is a blemish where audio routed into a graph that then threw is
+ * silence.
+ *
+ * Then a gain, last, which sets how loud the track plays once it goes through
+ * here (audioGraph's setOutputLevel): WebKit ignores an element's own volume
+ * and mute once it feeds a graph. After the analysers, so the meter shows the
+ * track's level whatever the volume.
+ *
+ * The element comes in through a gain of its own, `element`, into `bus`,
+ * where the Signalsmith stretcher (stretch.js) plays in too: the meter reads
+ * whichever of the two is heard, and `element` goes to 0 while the stretcher
+ * stands in for it.
+ */
+export const tapAudio = (element, context) => {
+  try {
+    const source = context.createMediaElementSource(element);
+    const own = context.createGain();
+    const taps = busTaps(context);
+    source.connect(own);
+    own.connect(taps.bus);
+
+    return { ...taps, element: own };
   } catch {
     return null;
   }

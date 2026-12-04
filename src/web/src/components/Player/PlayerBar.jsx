@@ -15,12 +15,7 @@ import {
   laneAt,
   METER_FLOOR,
 } from '../../lib/player/meter';
-import {
-  direction,
-  measuredBpm,
-  signed,
-  tempoChanges,
-} from '../../lib/player/tempoControl';
+import { direction, signed, tempoChanges } from '../../lib/player/tempoControl';
 import {
   clock,
   FOLD_MS,
@@ -506,7 +501,6 @@ const Bar = ({ player }) => {
   });
   const analysis = answer?.state === 'ready' ? answer.analysis : null;
   const lanes = lanesOn ? lanesFor(analysis) : [];
-  const bpm = measuredBpm(analysis);
   const clipLane = laneOf(analysis, 'clipping');
   const verdict = analysis?.verdict;
 
@@ -881,14 +875,13 @@ const Bar = ({ player }) => {
   const tempoNote = player.tempo.on && tempoWay !== 'zero' && (
     <span className={`player-tempo-note player-tempo-${tempoWay}`}>
       {' · '}
-      {signed(player.tempo.pct)}
+      {signed(player.tempo.pct, player.tempo.range)}
     </span>
   );
 
   const tempoControl = (shape) =>
     tempoShown && (
       <TempoControl
-        bpm={bpm}
         changes={tempoChanges(analysis)}
         onOpen={setTempoOpen}
         open={tempoOpen}

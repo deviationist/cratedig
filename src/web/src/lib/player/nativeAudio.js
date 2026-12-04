@@ -1,20 +1,27 @@
 /*
  * The Mac app's player, in the shape of an <audio> element.
  *
- * In the app, the track is played by the app (AVPlayer,
+ * In the app, the track is played by the app (AVAudioEngine,
  * macos/Sources/cratedig/NativeAudio.swift) rather than by the web view.
  * WebKit lists any playing <audio> in macOS's Now Playing, and in an app's web
  * view the play button on that row does nothing; the app lists the track
  * itself, so with the web view playing there were two rows, one of them dead.
- * With the app playing, there is one.
+ * With the app playing, there is one. It also changes the tempo without the
+ * gap an <audio> has in WebKit, whose rate change empties what it was about
+ * to play.
  *
  * The player (components/Player/PlayerContext.jsx) is written against an
  * <audio>, so this offers the part of one it uses: src, load, play, pause,
  * currentTime, duration, paused, ended, error, volume, muted, playbackRate,
- * defaultPlaybackRate, preservesPitch, canPlayType, and the events. It tells the app what the player asks for, and the app tells
- * it what happens (`window.cratedigAudio`): the position, the length, the
- * levels for the meter, and the events the app sees (playing, waiting, the
- * end, an error, a seek done).
+ * defaultPlaybackRate, preservesPitch, canPlayType, and the events. It tells
+ * the app what the player asks for, and the app tells it what happens
+ * (`window.cratedigAudio`): the position, the length, the levels for the
+ * meter, and the events the app sees (playing, waiting, the end, an error, a
+ * seek done).
+ *
+ * One thing an element has not: `file`, the download's own file, which the
+ * player names when it asks for the file as it is. The app reads that in place
+ * where it is inside the downloads folder, and otherwise what `src` sends.
  *
  * The app offers it by setting `window.cratedigNativeAudio` before the page
  * loads; without that, the page plays through its own <audio>, as in a
@@ -50,6 +57,7 @@ export class NativeAudio extends EventTarget {
     super();
     this.post = (message) => post({ action: 'audio', ...message });
     this.source = '';
+    this.file = null;
     this.generation = 0;
     this.seeks = 0;
     this.level = 1;
@@ -93,6 +101,7 @@ export class NativeAudio extends EventTarget {
   removeAttribute(name) {
     if (name === 'src') {
       this.source = '';
+      this.file = null;
     }
   }
 
@@ -107,6 +116,7 @@ export class NativeAudio extends EventTarget {
     this.generation += 1;
     this.reset();
     this.post({
+      file: this.source ? this.file : null,
       generation: this.generation,
       op: 'load',
       src: this.source ? new URL(this.source, window.location.href).href : null,
@@ -192,7 +202,8 @@ export class NativeAudio extends EventTarget {
    * `playbackRate` and `defaultPlaybackRate` are the same one here: what an
    * element's pair does, a rate that survives a new source. Not tagged with a
    * load, as the volume is not. Sent only when it changes, with Master Tempo
-   * (`preservesPitch`) beside it, which the app sets on each track it plays.
+   * (`preservesPitch`) beside it. The app changes both while the track plays,
+   * without a gap (NativeAudio.swift).
    */
   get playbackRate() {
     return this.rate;
@@ -223,12 +234,13 @@ export class NativeAudio extends EventTarget {
     }
   }
 
-  // a rate the app's player cannot take is refused as an element refuses one,
-  // and the track plays on at the rate it had
+  // a rate the app's player cannot take (outside 1/32 to 32, PlaybackTempo in
+  // NativeAudio.swift) is refused as an element refuses one, and the track
+  // plays on at the rate it had. 0 above all: it would stop the track
   changeRate(value) {
     const rate = Number(value);
 
-    if (!Number.isFinite(rate) || rate <= 0) {
+    if (!Number.isFinite(rate) || rate < 1 / 32 || rate > 32) {
       throw new DOMException(
         'The rate is not one it plays',
         'NotSupportedError',

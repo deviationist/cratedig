@@ -186,7 +186,7 @@ final class NowPlaying {
 
     /// A rate as the page reports it: 1 for none, and for anything that is not a rate a track plays at.
     private static func rate(_ value: Any?) -> Double {
-        guard let rate = (value as? NSNumber)?.doubleValue, rate.isFinite, rate > 0, rate <= 4 else { return 1 }
+        guard let rate = (value as? NSNumber)?.doubleValue, PlaybackTempo.rates.contains(rate) else { return 1 }
         return rate
     }
 

@@ -100,7 +100,7 @@ private final class PageMessages: NSObject, WKScriptMessageHandler {
         case "nowPlaying":
             window.onNowPlaying?(NowPlaying.State(body["state"], isOwn: window.isOwnPage))
         case "audio":
-            window.audio.handle(body, isOwn: window.isOwnPage)
+            window.audio.handle(body, isOwn: window.isOwnPage, downloads: window.downloadsFolder())
         case "window":
             window.header.handle(body)
         case "console" where window.debugging:
