@@ -74,6 +74,9 @@ cratedig.app/Contents/
   Resources/server/wwwroot    the web UI
   Resources/ffmpeg/ffmpeg     LGPL, audio only, LAME for MP3: 6 MB each
   Resources/ffmpeg/ffprobe
+  Resources/rbx/rbx-analyze   the BPM helper (docs/tempo-helper.md), arm64, with VERSION, TARGET, its licences and source
+                              pointer; laid out by bin/build-rbx-analyze (`bin/build-macos --rbx-analyze <file>` once),
+                              left out with `--no-tempo`, as releases are for now
   Resources/LICENSE, NOTICE, ffmpeg licence and source pointer
   Frameworks/Sparkle.framework  updates
 ```
@@ -783,8 +786,14 @@ install.
 
 ### Still to build
 
-1. **A draft release in CI** (`desktop-v0.1.0-test`, then removed): whether the
-   runner trusts the certificate without a prompt, and the whole workflow.
+1. ~~**A draft release in CI**~~ Done (2026-12-04): a `desktop-v0.1.0-test` tag
+   made a draft release with the signed `.dmg` and `appcast.xml`, then both were
+   removed. The runner used the release certificate with no prompt; the app in
+   the `.dmg` verifies, names that certificate in its designated requirement,
+   and is 0.1.0; the feed points at the tag. Three fixes on the way (pull
+   requests 234 and 236): `bin/release-macos --tag`, so a trial tag can be
+   released; the runner's Bash 3.2 (an empty array under `set -u`); and its
+   older SDK, which reads `MTAudioProcessingTapCreate`'s tap differently.
 2. **The first release**: 0.1.0 (the owner left the number to Claude), tagged
    `desktop-v0.1.0`, once a trial (`desktop-v0.1.0-test`) has made a draft.
    Not yet: the owner is not shipping for now (2026-12-04). A release carrying
@@ -792,8 +801,8 @@ install.
    is GPL-3.0-or-later and its repo is private): its repo published, or a
    source archive attached to each release, and a `THIRD-PARTY.txt`. Decided
    when shipping; until then releases are built without it.
-3. **Docs:** the README ("no binaries are published" stops being true), a FORK.md
-   section, the About window's licence and source link (there), and a page on
+3. **Docs:** the README and FORK.md describe the app (pull request 235), and
+   the About window has the licence and source link. Still to write: a page on
    installing it for a friend.
 4. **Checks:** that the downloaded `.dmg` asks for Open Anyway once, and that an
    update installed by Sparkle does not ask again (needs two releases).

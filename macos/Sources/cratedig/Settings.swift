@@ -45,6 +45,11 @@ struct Paths {
     let ffmpeg: URL
     let ffprobe: URL
 
+    /// Inside the app bundle too, where the build put one: the helper that measures a download's tempo
+    /// (`rbx/rbx-analyze`, laid out by bin/build-rbx-analyze). A build made with `--no-tempo` has none, and the server
+    /// then measures no tempo.
+    let tempoTool: URL
+
     var incomplete: URL { home.appendingPathComponent("incomplete", isDirectory: true) }
     var logs: URL { home.appendingPathComponent("logs", isDirectory: true) }
     var settingsFile: URL { home.appendingPathComponent("desktop.json") }
@@ -68,7 +73,8 @@ struct Paths {
             downloads: downloads,
             server: resources.appendingPathComponent("server/slskd"),
             ffmpeg: resources.appendingPathComponent("ffmpeg/ffmpeg"),
-            ffprobe: resources.appendingPathComponent("ffmpeg/ffprobe"))
+            ffprobe: resources.appendingPathComponent("ffmpeg/ffprobe"),
+            tempoTool: resources.appendingPathComponent("rbx/rbx-analyze"))
     }
 }
 

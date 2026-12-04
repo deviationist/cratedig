@@ -322,6 +322,10 @@ when `builtin.tempo_tool` names a working one, so a tempo is part of the answer.
 clearing the helper changes the label, so what was kept under the other label is dropped and analysed again as rows are shown. The helper, its checks and its
 licence are described in [tempo-helper.md](tempo-helper.md).
 
+The player's findings sheet shows the tempo as `Tempo: 128.00 BPM`; a tempo that changes, as `Tempo: 120.00 BPM at the start, changing between 120.00 and
+126.00 BPM` (only where the lowest and highest differ at two decimals: the helper calls any drift a change); and under a `+t` label with no tempo, `Tempo: not
+measured`. The Mac app sets `tempo_tool` itself, to the helper it carries; nothing needs configuring there.
+
 A file is named to a provider as one of the `roots` below plus a path relative to it, never as an absolute path: the two services may see one folder under
 two different paths, and the provider holds the same names mapped to its own. Root names are plain words, and no root folder may be inside another. The
 built-in analyser reads the file where it is and needs no roots.

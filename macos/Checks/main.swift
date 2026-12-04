@@ -20,7 +20,10 @@ let paths = Paths(
     downloads: home.appendingPathComponent("Downloads/cratedig"),
     server: URL(fileURLWithPath: "/Applications/cratedig.app/Contents/Resources/server/slskd"),
     ffmpeg: URL(fileURLWithPath: "/x/ffmpeg"),
-    ffprobe: URL(fileURLWithPath: "/x/ffprobe"))
+    ffprobe: URL(fileURLWithPath: "/x/ffprobe"),
+    tempoTool: URL(fileURLWithPath: "/x/rbx/rbx-analyze"))
+check(Paths.current().tempoTool.path.hasSuffix("/rbx/rbx-analyze"),
+      "the tempo helper is looked for where bin/build-rbx-analyze lays it out in the bundle")
 
 func folder(_ path: String) -> URL { URL(fileURLWithPath: path, isDirectory: true) }
 func inHome(_ path: String) -> URL { home.appendingPathComponent(path, isDirectory: true) }

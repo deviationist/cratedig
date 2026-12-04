@@ -42,7 +42,7 @@ To build from source without Docker, see [`docs/build.md`](docs/build.md).
 
 ### As a Mac app
 
-cratedig also runs as an app on an Apple silicon Mac, for people who want no terminal and no configuration file. It starts the server as a child process under `--profile desktop`, shows the web UI in its own window, and updates itself. A workflow builds a signed `.dmg` and an update feed from tags named `desktop-v<version>`, as releases of this repository; none has been published yet. It is not notarized by Apple, so the first launch needs *Open Anyway* in System Settings. What it is and how it is built: [FORK.md](FORK.md#the-mac-app) and [`docs/desktop-app-plan.md`](docs/desktop-app-plan.md).
+cratedig also runs as an app on an Apple silicon Mac, for people who want no terminal and no configuration file. It starts the server as a child process under `--profile desktop`, shows the web UI in its own window, measures each download's BPM, and updates itself. A workflow builds a signed `.dmg` and an update feed from tags named `desktop-v<version>`, as releases of this repository; none has been published yet. It is not notarized by Apple, so the first launch needs *Open Anyway* in System Settings. What it is and how it is built: [FORK.md](FORK.md#the-mac-app) and [`docs/desktop-app-plan.md`](docs/desktop-app-plan.md).
 
 ## Configuration
 
