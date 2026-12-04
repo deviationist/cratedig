@@ -26,7 +26,8 @@ builds it for Intel Macs and Windows: see *Targets*.
 | The Mac app: bundled, signed, checked, handed to the server, About line | Done, for builds of one's own |
 | `THIRD-PARTY.txt`, the source archive and `--check-source` | Not yet |
 | CI: `tempo.yml`, the helper built from rbx-sdk and the tempo tests run against it | Done |
-| CI: `rbx-analyze.yml`, `player.yml`, the helper job in `macos.yml` | Not yet |
+| CI: `ci.yml`, every unit test (the player's among them, what `player.yml` was planned for) and the web app's on each pull request | Done |
+| CI: `rbx-analyze.yml`, the helper job in `macos.yml` | Not yet |
 | Fixtures, `expected-tempo.json`, `bin/tempo-expectations`, the guard | Not yet |
 
 Until the source archive is attached to a release, a published app does not

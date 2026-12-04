@@ -184,8 +184,9 @@ All three see a tempo only where the quality analysis ran (decision 4).
   found by walking up to `tests/fixtures` (`SearchFilterVectorTests`). The
   Docker build runs the unit tests with `tests/` copied and `docs/` not, so a
   test reads nothing under `docs/`.
-- **CI.** No workflow runs on pull requests to `main`: `ci.yml` is upstream's
-  and targets `master`; `macos.yml` runs on tags only.
+- **CI.** `ci.yml` checks every pull request to `main`: the web app's lint and
+  tests, and every server unit test, the player's among them (what
+  `player.yml` below was planned for). `macos.yml` runs on tags only.
 - **rbx-sdk** (0.4.1, rbxport v1.11.0 over HTTPS): `rbx-analyze [--steps …]
   [--preset …] <file>…`, one `FileOutcome` JSON line per file (`path` is the
   argument as lossy UTF-8); exit 0 all analysed, 1 a file failed (a `failed`
@@ -542,7 +543,7 @@ reusable workflow of C0.7 runs it with the key held apart.
 |---|---|
 | `bin/build-rbx-analyze` | C0.6. **Notices:** the crate list comes from `cargo tree -p rbx-analyze -e normal --target <triple> --locked` (what is linked into the helper for that target, nothing else in the workspace); each crate's folder, for its licence files, is looked up in `cargo metadata`. For each crate: name, version, licence expression and repository, then the licence files at its source root (`LICENSE*`, `COPYING*`, `NOTICE*`), and LAME's own `COPYING` from `mp3lame-sys`'s bundled source. A crate with no licence file takes `licenses/<SPDX id>.txt`; without that, fail naming the crate. Every licence expression must resolve to ids on an allowlist of GPL-3.0-compatible licences kept in the script (MIT, Apache-2.0, BSD-2/3-Clause, ISC, Zlib, Unicode-3.0, MPL-2.0, LGPL-2.1+/3.0, GPL-2.0-or-later, GPL-3.0, CC0-1.0, Unlicense, 0BSD); anything else fails naming crate and licence, so a new SDK tag that brings one in stops the build. python3 standard library, no new tool. **Source archive** and its offline check, as C0.6. |
 | `licenses/GPL-3.0.txt` | The GPL-3.0 text, verbatim from the FSF; plus any standard text the notices turn out to need (for example `LGPL-3.0.txt`), each verbatim. |
-| `.github/workflows/rbx-analyze.yml` | C0.7, the reusable workflow. Actions as `macos.yml` names them: `actions/checkout`, plus `actions/upload-artifact`, which upstream's `ci.yml` already uses. |
+| `.github/workflows/rbx-analyze.yml` | C0.7, the reusable workflow. Actions as `macos.yml` names them: `actions/checkout`, plus `actions/upload-artifact`, which upstream's `ci.yml` used. |
 | `.github/workflows/tempo.yml` | C0.7, with the `helper` job only (calling the reusable workflow, `check-source: true` on H's own runs so the archive check is proved). |
 
 **Checks.**
