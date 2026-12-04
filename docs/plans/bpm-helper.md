@@ -92,7 +92,7 @@ tempo. Conclusion: the measurement is trusted.
 
 ## Non-goals
 
-- Anything in decision 6.
+- The out-of-scope items in decision 6 (octave correction, Windows).
 - A setting that turns tempo on or off. The new setting only says where the
   helper is, as `player.ffmpeg` says where ffmpeg is.
 - Any change to the summary line, findings, verdict or lanes. The tempo is
