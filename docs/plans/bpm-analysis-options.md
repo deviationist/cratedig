@@ -36,8 +36,10 @@ can cratedig measure a track's tempo itself.
    and the rest of the answer stands.
 6. **Preset `rekordbox`, step `bpm` only**: the BPM, whether the tempo is
    constant, the confidence and the segments. No beat grid, no key.
-7. **Out of scope**: writing BPM tags to files, half/double-time (octave)
-   correction, the player's tempo control (a later round), Windows.
+7. **Out of scope** for the helper plan: half/double-time (octave)
+   correction and Windows. Writing the BPM tag to files, a BPM column in the
+   downloads table and tempo control in the player are the next rounds
+   (`docs/plans/bpm-helper.md`, *What the tempo is for*).
 8. **Calibrated** (2026-12-03): 40 random analysed tracks from a Rekordbox
    library, measured with rb-cli 0.4.0 (the same upstream code, v1.11.0, as
    the helper). 38 of the 39 music tracks agree with Rekordbox within 0.05
@@ -325,7 +327,8 @@ This is a reading of the texts, not legal advice.
 4. The player's tempo control (a later round) reads `tempo.bpm` from the
    stored analysis; a tag's BPM comes first where there is one; half and
    double time are not the same tempo for Match.
-5. Out of scope: writing a BPM tag to files.
+5. Writing the BPM tag to files is a later round (`docs/plans/bpm-helper.md`,
+   *What the tempo is for*).
 
 ## Recommendation
 
