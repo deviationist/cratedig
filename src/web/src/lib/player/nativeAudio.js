@@ -10,8 +10,8 @@
  *
  * The player (components/Player/PlayerContext.jsx) is written against an
  * <audio>, so this offers the part of one it uses: src, load, play, pause,
- * currentTime, duration, paused, ended, error, volume, muted, canPlayType,
- * and the events. It tells the app what the player asks for, and the app tells
+ * currentTime, duration, paused, ended, error, volume, muted, playbackRate,
+ * defaultPlaybackRate, preservesPitch, canPlayType, and the events. It tells the app what the player asks for, and the app tells
  * it what happens (`window.cratedigAudio`): the position, the length, the
  * levels for the meter, and the events the app sees (playing, waiting, the
  * end, an error, a seek done).
@@ -54,6 +54,8 @@ export class NativeAudio extends EventTarget {
     this.seeks = 0;
     this.level = 1;
     this.silenced = false;
+    this.rate = 1;
+    this.keepsPitch = true;
     this.updated = 0;
     this.reset();
 
@@ -182,6 +184,70 @@ export class NativeAudio extends EventTarget {
 
   sendVolume() {
     this.post({ op: 'volume', value: this.silenced ? 0 : this.level });
+  }
+
+  /*
+   * The tempo (components/Player/Tempo.jsx). The app's player has one rate,
+   * which it keeps from track to track and plays at whenever it plays, so
+   * `playbackRate` and `defaultPlaybackRate` are the same one here: what an
+   * element's pair does, a rate that survives a new source. Not tagged with a
+   * load, as the volume is not. Sent only when it changes, with Master Tempo
+   * (`preservesPitch`) beside it, which the app sets on each track it plays.
+   */
+  get playbackRate() {
+    return this.rate;
+  }
+
+  set playbackRate(value) {
+    this.changeRate(value);
+  }
+
+  get defaultPlaybackRate() {
+    return this.rate;
+  }
+
+  set defaultPlaybackRate(value) {
+    this.changeRate(value);
+  }
+
+  get preservesPitch() {
+    return this.keepsPitch;
+  }
+
+  set preservesPitch(value) {
+    const keep = Boolean(value);
+
+    if (keep !== this.keepsPitch) {
+      this.keepsPitch = keep;
+      this.sendRate();
+    }
+  }
+
+  // a rate the app's player cannot take is refused as an element refuses one,
+  // and the track plays on at the rate it had
+  changeRate(value) {
+    const rate = Number(value);
+
+    if (!Number.isFinite(rate) || rate <= 0) {
+      throw new DOMException(
+        'The rate is not one it plays',
+        'NotSupportedError',
+      );
+    }
+
+    if (rate !== this.rate) {
+      this.rate = rate;
+      this.sendRate();
+      this.fire('ratechange');
+    }
+  }
+
+  sendRate() {
+    this.post({
+      op: 'rate',
+      preservesPitch: this.keepsPitch,
+      value: this.rate,
+    });
   }
 
   /*

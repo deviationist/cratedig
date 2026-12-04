@@ -1,11 +1,18 @@
 import {
   LAST_KEY,
+  MASTER_TEMPO_KEY,
   readLast,
+  readMasterTempo,
+  readTempoRange,
   readVolume,
   setSetting,
   settingOn,
+  TEMPO_KEY,
+  TEMPO_RANGE_KEY,
   VOLUME_KEY,
   writeLast,
+  writeMasterTempo,
+  writeTempoRange,
 } from './remember';
 
 const memory = (initial = {}) => {
@@ -27,16 +34,31 @@ describe('the remembered track', () => {
   it('reads back what was written', () => {
     const storage = memory();
     writeLast(
-      { at: 42, format: 'flac', id: ID, title: 'x', username: 'u' },
+      { at: 42, format: 'flac', id: ID, tempo: 2.5, title: 'x', username: 'u' },
       storage,
     );
     expect(readLast(storage)).toEqual({
       at: 42,
       format: 'flac',
       id: ID,
+      tempo: 2.5,
       title: 'x',
       username: 'u',
     });
+  });
+
+  it('reads a tempo the fader could not have set as none', () => {
+    for (const tempo of [40, 'fast', null, -16.5]) {
+      const storage = memory({
+        [LAST_KEY]: JSON.stringify({ id: ID, tempo, title: 't' }),
+      });
+      expect(readLast(storage).tempo).toBe(0);
+    }
+
+    const before = memory({
+      [LAST_KEY]: JSON.stringify({ id: ID, title: 't' }),
+    });
+    expect(readLast(before).tempo).toBe(0);
   });
 
   it('forgets on null, so closing the player is not undone by a reload', () => {
@@ -92,5 +114,30 @@ describe('settings', () => {
     expect(settingOn('slskd-player-autoplay', storage)).toBe(false);
     setSetting('slskd-player-meter', false, storage);
     expect(settingOn('slskd-player-meter', storage)).toBe(false);
+  });
+
+  it('has the tempo control off until it is switched on', () => {
+    const storage = memory();
+    expect(settingOn(TEMPO_KEY, storage)).toBe(false);
+    setSetting(TEMPO_KEY, true, storage);
+    expect(settingOn(TEMPO_KEY, storage)).toBe(true);
+  });
+});
+
+describe('the tempo control', () => {
+  it('starts at ±8 and keeps ±16 once chosen; anything else is ±8', () => {
+    const storage = memory();
+    expect(readTempoRange(storage)).toBe('8');
+    writeTempoRange('16', storage);
+    expect(readTempoRange(storage)).toBe('16');
+    expect(readTempoRange(memory({ [TEMPO_RANGE_KEY]: 'wide' }))).toBe('8');
+  });
+
+  it('keeps the key unless Master Tempo is switched off', () => {
+    const storage = memory();
+    expect(readMasterTempo(storage)).toBe(true);
+    writeMasterTempo(false, storage);
+    expect(storage.values[MASTER_TEMPO_KEY]).toBe('off');
+    expect(readMasterTempo(storage)).toBe(false);
   });
 });

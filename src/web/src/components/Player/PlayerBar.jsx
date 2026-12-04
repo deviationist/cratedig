@@ -16,6 +16,12 @@ import {
   METER_FLOOR,
 } from '../../lib/player/meter';
 import {
+  direction,
+  measuredBpm,
+  signed,
+  tempoChanges,
+} from '../../lib/player/tempoControl';
+import {
   clock,
   FOLD_MS,
   FOLD_PULL,
@@ -57,6 +63,7 @@ import {
 import { usePlayer } from './PlayerContext';
 import { useListChanges } from './PlayList';
 import { useSetting } from './settings';
+import { TempoControl } from './Tempo';
 import React, {
   useCallback,
   useEffect,
@@ -220,6 +227,12 @@ const useMediaSession = (player) => {
 
       session.metadata = null;
       session.playbackState = 'none';
+
+      try {
+        session.setPositionState?.();
+      } catch {
+        // nothing to clear
+      }
     };
   }, [active, session]);
 
@@ -260,6 +273,58 @@ const useMediaSession = (player) => {
     }
   }, [current, playing, session]);
 
+  // where it is, how long it is, and how fast it goes, so the lock screen's
+  // clock runs at the tempo the track plays at rather than drifting from it.
+  // positions are the track's own time, which the rate does not change
+  const audio = player.audio;
+
+  useEffect(() => {
+    const element = audio?.current;
+
+    if (!session?.setPositionState || !current || !element) {
+      return undefined;
+    }
+
+    const update = () => {
+      const duration = element.duration;
+
+      if (!Number.isFinite(duration) || duration <= 0) {
+        return;
+      }
+
+      try {
+        session.setPositionState({
+          duration,
+          playbackRate: element.playbackRate || 1,
+          position: Math.min(Math.max(0, element.currentTime || 0), duration),
+        });
+      } catch {
+        // a state this browser will not take: the lock screen guesses
+      }
+    };
+
+    const events = [
+      'durationchange',
+      'loadedmetadata',
+      'play',
+      'pause',
+      'seeked',
+      'ratechange',
+    ];
+
+    for (const event of events) {
+      element.addEventListener(event, update);
+    }
+
+    update();
+
+    return () => {
+      for (const event of events) {
+        element.removeEventListener(event, update);
+      }
+    };
+  }, [audio, current, session]);
+
   // in the Mac app, the same handlers again, for the commands macOS sends the
   // app (lib/desktopApp: its web view passes them on to nobody)
   useEffect(() => {
@@ -287,9 +352,8 @@ const useMediaSession = (player) => {
   }, [active]);
 
   // and what is playing, for macOS's Now Playing: as the element plays,
-  // pauses, seeks or learns its length; macOS moves the clock on between them
-  const audio = player.audio;
-
+  // pauses, seeks, learns its length or changes tempo; macOS moves the clock
+  // on between them, at the rate it is given
   useEffect(() => {
     if (!inMacApp()) {
       return undefined;
@@ -313,6 +377,7 @@ const useMediaSession = (player) => {
         hasPrevious,
         playing: !element.paused && !element.ended,
         position: element.currentTime ?? 0,
+        rate: element.playbackRate || 1,
         title: current.title ?? '',
       });
 
@@ -323,6 +388,7 @@ const useMediaSession = (player) => {
       'durationchange',
       'loadedmetadata',
       'ended',
+      'ratechange',
     ];
 
     for (const event of events) {
@@ -394,6 +460,7 @@ const Bar = ({ player }) => {
   const [zoom, setZoom] = useState(false);
   const [settings, setSettings] = useState(false);
   const [explain, setExplain] = useState(null);
+  const [tempoOpen, setTempoOpen] = useState(false);
 
   const phone = usePhone();
   const [expanded, setExpanded] = useState(false);
@@ -439,12 +506,19 @@ const Bar = ({ player }) => {
   });
   const analysis = answer?.state === 'ready' ? answer.analysis : null;
   const lanes = lanesOn ? lanesFor(analysis) : [];
+  const bpm = measuredBpm(analysis);
   const clipLane = laneOf(analysis, 'clipping');
   const verdict = analysis?.verdict;
 
   // --- folding the drawer --------------------------------------------------
 
   useEffect(() => setExpanded(false), [current.id]);
+
+  // the tempo panel is open only where it is drawn: the mini bar has none, and
+  // a panel left open behind a switch turned off would take the next Escape
+  const tempoShown = player.tempo.on && mode !== 'mini';
+
+  useEffect(() => setTempoOpen(false), [mode, player.tempo.on]);
 
   // folding plays the opening backwards, so the drawer stays mounted until it
   // ends -- on a timer as well as the animation, because an event that never
@@ -646,7 +720,17 @@ const Bar = ({ player }) => {
   // the latest of what a key press needs, so the listener is added once rather
   // than on every tick of the playhead
   const keys = useRef();
-  keys.current = { at, expanded, fold, length, seek, stop, toggle };
+  keys.current = {
+    at,
+    closeTempo: () => setTempoOpen(false),
+    expanded,
+    fold,
+    length,
+    seek,
+    stop,
+    tempoOpen: tempoOpen && tempoShown,
+    toggle,
+  };
 
   useEffect(() => {
     const onKey = (event) => {
@@ -662,9 +746,19 @@ const Bar = ({ player }) => {
       }
 
       if (action.type === 'escape') {
-        // innermost first: a modal over the player, then the drawer, then the
-        // player itself -- each press closing one thing
+        // innermost first: a modal over the player, then the tempo panel, then
+        // the drawer, then the player itself -- each press closing one thing
         if (modalOpen()) {
+          return;
+        }
+
+        if (latest.tempoOpen) {
+          // pressed in the panel, the panel closes itself and puts the focus
+          // back on its button (Tempo.jsx)
+          if (!event.target?.closest?.('.player-tempo-panel')) {
+            latest.closeTempo();
+          }
+
           return;
         }
 
@@ -781,6 +875,28 @@ const Bar = ({ player }) => {
     </>
   );
 
+  // the mini bar has no room for the control, but a changed tempo is never
+  // out of sight: a speed nobody can see is the failure to avoid
+  const tempoWay = direction(player.tempo.pct);
+  const tempoNote = player.tempo.on && tempoWay !== 'zero' && (
+    <span className={`player-tempo-note player-tempo-${tempoWay}`}>
+      {' · '}
+      {signed(player.tempo.pct)}
+    </span>
+  );
+
+  const tempoControl = (shape) =>
+    tempoShown && (
+      <TempoControl
+        bpm={bpm}
+        changes={tempoChanges(analysis)}
+        onOpen={setTempoOpen}
+        open={tempoOpen}
+        player={player}
+        shape={shape}
+      />
+    );
+
   const transport = (size, glyph) => (
     <button
       aria-busy={loading || undefined}
@@ -849,7 +965,10 @@ const Bar = ({ player }) => {
         >
           {current.title}
         </div>
-        <div className="player-sub">{sub}</div>
+        <div className="player-sub">
+          {sub}
+          {shape === 'mini' && tempoNote}
+        </div>
       </div>
     </>
   );
@@ -1056,6 +1175,7 @@ const Bar = ({ player }) => {
         {waveform}
         {meterCanvas}
         {theClock}
+        {tempoControl('wide')}
         {volume}
         {cog}
         <CloseButton
@@ -1175,7 +1295,7 @@ const Bar = ({ player }) => {
       />
       <div
         aria-label="Player"
-        className={`player player-full${folding ? ' player-folding' : ''}${dragY !== null && !folding ? ' player-dragging' : ''}`}
+        className={`player player-full${tempoShown ? ' player-has-tempo' : ''}${folding ? ' player-folding' : ''}${dragY !== null && !folding ? ' player-dragging' : ''}`}
         // a drawer comes down the way it went up -- from the top of its content
         // only, and not across the waveform, where a drag aims at a place
         onTouchCancel={() => {
@@ -1196,7 +1316,10 @@ const Bar = ({ player }) => {
           }
         }}
         onTouchStart={(event) => {
-          const inWave = event.target.closest?.('.player-wave');
+          // nor across the tempo panel, where a drag moves the fader
+          const inWave = event.target.closest?.(
+            '.player-wave, .player-tempo-panel',
+          );
           swipeFrom.current =
             !inWave && event.currentTarget.scrollTop === 0
               ? event.touches[0].clientY
@@ -1269,6 +1392,7 @@ const Bar = ({ player }) => {
           <ForwardIcon />
         </button>
         {volume || <span className="player-volume-space" />}
+        {tempoControl('full')}
         {overlays}
       </div>
     </>

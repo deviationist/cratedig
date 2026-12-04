@@ -94,6 +94,34 @@ final class LevelMeter {
     }
 }
 
+/// The tempo the page's player asks for (src/web/src/components/Player/Tempo.jsx): how fast the track plays, 1 being as
+/// recorded, and whether its key is kept when that is not 1 (Master Tempo).
+struct PlaybackTempo: Equatable {
+    var rate: Float = 1
+    var keepsPitch = true
+
+    /// The rates taken: well past the page's ±16 %, and well inside what AVFoundation's algorithms play (1/32 to 32).
+    static let rates: ClosedRange<Double> = 0.5...2
+
+    /// As recorded, in the track's own key: where a page starts.
+    init() {}
+
+    /// The page's `rate` message (`value`, and `preservesPitch`, which is on unless it says otherwise), or nil for one
+    /// that gives no rate this plays.
+    init?(_ body: [String: Any]) {
+        guard let value = (body["value"] as? NSNumber)?.doubleValue, value.isFinite, Self.rates.contains(value) else {
+            return nil
+        }
+        rate = Float(value)
+        keepsPitch = body["preservesPitch"] as? Bool ?? true
+    }
+
+    /// How the track's time is stretched. Master Tempo on: `.spectral`, which keeps the key and is the one Apple gives
+    /// for music. Off: `.varispeed`, which plays it faster or slower as a turntable does, the pitch moving with the tempo.
+    /// At a rate of 1 either plays the track as it is.
+    var algorithm: AVAudioTimePitchAlgorithm { keepsPitch ? .spectral : .varispeed }
+}
+
 /// The Mac app's player: the page's player drives it, and it plays the track, rather than the window's web view.
 ///
 /// WebKit lists any `<audio>` that plays in macOS's Now Playing, and in an app's web view the play button on that row
@@ -101,12 +129,16 @@ final class LevelMeter {
 /// them dead. With the app playing, there is one.
 ///
 /// The page's player is written against an `<audio>`, and in the app it is given one that sends here what it is asked
-/// (src/web/src/lib/player/nativeAudio.js): load an address of the app's own server, play, pause, seek, the volume.
+/// (src/web/src/lib/player/nativeAudio.js): load an address of the app's own server, play, pause, seek, the volume, the
+/// tempo.
 /// Back go the position, the length, the levels for the page's meter, and what happens (playing, waiting, the end, an
 /// error, a seek done), each tagged with the load it is about, so the page drops what concerns an earlier one.
 ///
 /// Nothing is fetched until the track is played or sought, as an `<audio>` with `preload="none"`: the server transcodes
 /// some formats on the first request.
+///
+/// The tempo holds from track to track, as an element's default rate does; the page sets it back to 1 for a new track
+/// itself. The positions reported stay in the track's own time whatever the rate, as an element's `currentTime` does.
 final class NativeAudio {
     static let log = Logger(subsystem: "io.github.deviationist.cratedig", category: "audio")
 
@@ -119,6 +151,7 @@ final class NativeAudio {
     private var item: AVPlayerItem?
     private var wantsToPlay = false
     private var pendingSeek: Double?
+    private var tempo = PlaybackTempo()
     private var ticker: Timer?
     private var playerObservation: NSKeyValueObservation?
     private var itemObservation: NSKeyValueObservation?
@@ -143,6 +176,16 @@ final class NativeAudio {
         if op == "volume" {
             let value = (body["value"] as? Double).map { min(1, max(0, $0)) } ?? 1
             player.volume = Float(value)
+            return
+        }
+
+        // like the volume, not about one load: it holds for every track
+        if op == "rate" {
+            if let tempo = PlaybackTempo(body) {
+                apply(tempo)
+            } else {
+                NativeAudio.log.error("refused a rate it does not play")
+            }
             return
         }
 
@@ -175,9 +218,11 @@ final class NativeAudio {
         }
     }
 
-    /// Stops and forgets the track: the page that played it is gone.
+    /// Stops and forgets the track: the page that played it is gone. The tempo goes with it, so the next page, which
+    /// starts at 1 and says only what it changes, and the player agree.
     func stop() {
         load(generation: 0, source: nil)
+        apply(PlaybackTempo())
     }
 
     /// For the debug bridge: what the player is doing.
@@ -193,6 +238,10 @@ final class NativeAudio {
             "time": time.isFinite ? time : 0,
             "duration": duration.isFinite ? duration : 0,
             "volume": Double(player.volume),
+            "rate": Double(player.rate),
+            "defaultRate": Double(player.defaultRate),
+            "keepsPitch": tempo.keepsPitch,
+            "pitchAlgorithm": item?.audioTimePitchAlgorithm.rawValue ?? tempo.algorithm.rawValue,
             "metered": item?.audioMix != nil,
             "meterChunks": meter.chunks,
             "meterFramesPerChunk": meter.chunks > 0 ? meter.frames / meter.chunks : 0,
@@ -215,6 +264,18 @@ final class NativeAudio {
         self.source = source
         wantsToPlay = false
         pendingSeek = nil
+    }
+
+    /// The tempo, without starting anything: `rate` is also the player's play and pause, so set on a paused player it
+    /// would play. The rate to play at is its default one, which `play()` uses; a track playing, or waiting to, is moved
+    /// to it at once. The algorithm is the item's, set again on each new one (`makeItem`).
+    private func apply(_ tempo: PlaybackTempo) {
+        self.tempo = tempo
+        player.defaultRate = tempo.rate
+        if player.rate != 0 {
+            player.rate = tempo.rate
+        }
+        item?.audioTimePitchAlgorithm = tempo.algorithm
     }
 
     private func play() {
@@ -258,6 +319,7 @@ final class NativeAudio {
         // through the file once as it loads, which from the app's own server is quick
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         let item = AVPlayerItem(asset: asset)
+        item.audioTimePitchAlgorithm = tempo.algorithm
         self.item = item
 
         itemObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
