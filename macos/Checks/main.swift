@@ -210,6 +210,31 @@ check(NowPlaying.State(["title": "T", "art": "http://127.0.0.1:5030/api/v0/playe
 check(NowPlaying.State(["title": "T", "art": "https://example.com/cover.jpg"], isOwn: isOwn)?.art == nil, "a cover anywhere else is not fetched")
 check(NowPlaying.State(["title": "T", "hasNext": true])?.hasNext == true, "a next track is offered when the page says there is one")
 check(NowPlaying.State(["title": "T"]).map { !$0.hasNext && !$0.hasPrevious } == true, "and not when it says nothing")
+check(NowPlaying.State(report)?.rate == 1, "a report with no rate plays as recorded")
+check(NowPlaying.State(["title": "T", "rate": 1.04])?.rate == 1.04, "the tempo control's rate is read, for the clock to run at")
+check([0, -1, Double.nan, 100].allSatisfy { NowPlaying.State(["title": "T", "rate": $0])?.rate == 1 },
+      "and a rate no track plays at reads as 1")
+
+// the tempo the page asks for, and what plays it
+check(PlaybackTempo() == PlaybackTempo(["value": 1]), "a page starts as recorded, in the track's key")
+let faster = PlaybackTempo(["value": 1.08, "preservesPitch": true])
+check(faster?.rate == Float(1.08) && faster?.algorithm == .spectral, "Master Tempo on keeps the key, with the algorithm for music")
+check(PlaybackTempo(["value": 0.92, "preservesPitch": false])?.algorithm == .varispeed,
+      "off, the pitch follows the tempo, as on a turntable")
+check(PlaybackTempo(["value": 1.04])?.keepsPitch == true, "Master Tempo is on unless the page says otherwise")
+check(PlaybackTempo(["value": 0]) == nil && PlaybackTempo(["value": Double.nan]) == nil
+      && PlaybackTempo(["value": 3]) == nil && PlaybackTempo(["value": "fast"]) == nil && PlaybackTempo([:]) == nil,
+      "and a rate it does not play is refused")
+let tempoPlayer = NativeAudio(send: { _ in })
+tempoPlayer.handle(["op": "rate", "value": 1.08, "preservesPitch": false], isOwn: { _ in true })
+check(tempoPlayer.state["rate"] as? Double == 0, "a tempo set while paused starts nothing")
+check(abs((tempoPlayer.state["defaultRate"] as? Double ?? 0) - 1.08) < 0.0001 && tempoPlayer.state["keepsPitch"] as? Bool == false,
+      "and is the rate and the pitch it plays at when played")
+tempoPlayer.handle(["op": "rate", "value": 9], isOwn: { _ in true })
+check(abs((tempoPlayer.state["defaultRate"] as? Double ?? 0) - 1.08) < 0.0001, "a rate refused leaves the one it had")
+tempoPlayer.stop()
+check(tempoPlayer.state["defaultRate"] as? Double == 1 && tempoPlayer.state["keepsPitch"] as? Bool == true,
+      "the page gone, its tempo goes with it")
 
 // the level meter: the peaks of what the tap hands over, per channel
 func measured(_ channels: [[Float]], interleaved: Bool) -> LevelMeter {

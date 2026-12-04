@@ -17,12 +17,18 @@ import { neighbours } from '../../lib/player/queue';
 import {
   AUTOPLAY_KEY,
   readLast,
+  readMasterTempo,
+  readTempoRange,
   readVolume,
   settingOn,
+  TEMPO_KEY,
   writeLast,
+  writeMasterTempo,
+  writeTempoRange,
   writeVolume,
 } from '../../lib/player/remember';
 import { isPlayable, trackOf } from '../../lib/player/rows';
+import { applyTempo, clampPct, rateOf } from '../../lib/player/tempoControl';
 import { shownList } from './PlayList';
 import { useSetting } from './settings';
 import React, {
@@ -82,6 +88,11 @@ const attempt = async (promise, onRejected) => {
   }
 };
 
+// the rate and Master Tempo the element is given for a track: the setting
+// off, every track plays at its own speed and in its own key
+const tempoFor = ({ masterTempo, on, tempo }, id) =>
+  on ? [rateOf(tempo.id === id ? tempo.pct : 0), masterTempo] : [1, true];
+
 const emit = (type, current) =>
   document.dispatchEvent(
     new CustomEvent('slskd:player', { detail: { current, type } }),
@@ -130,6 +141,24 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
   const refused = useRef(new Set());
   const currentRef = useRef(current);
   currentRef.current = current;
+
+  // --- the tempo -------------------------------------------------------------
+
+  // the fader and the track it was set on (lib/player/tempoControl.js): any
+  // other track plays at 0. a reload brings back the restored track's, inside
+  // the range the fader has now
+  const [tempoRange, setTempoRange] = useState(readTempoRange);
+  const [tempo, setTempo] = useState(() => ({
+    id: restored.current?.id ?? null,
+    pct: clampPct(restored.current?.tempo ?? 0, tempoRange),
+  }));
+  const [masterTempo, setMasterTempo] = useState(readMasterTempo);
+  const tempoOn = useSetting(TEMPO_KEY);
+  const tempoPct = tempoOn && tempo.id === current?.id ? tempo.pct : 0;
+
+  // the latest of it, for a press to read without waiting for a render
+  const tempoNow = useRef();
+  tempoNow.current = { masterTempo, on: tempoOn, tempo };
 
   // --- the ticket ------------------------------------------------------------
 
@@ -209,6 +238,9 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
       original.current =
         !refused.current.has(track.id) &&
         playsOriginal(element, track.format, offered.current);
+      // before the source, so a track never starts at the last one's tempo
+      // while the effect that sets it waits for a render
+      applyTempo(element, ...tempoFor(tempoNow.current, track.id));
       element.src = audioUrl(track.id, ticket.current, CODEC, {
         original: original.current,
       });
@@ -243,6 +275,14 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
       pressed.current = true;
       // inside the press, which is the only moment iOS allows it
       primeAudio(audio.current);
+
+      // another track starts as recorded: the last one's tempo is a speed
+      // nobody chose for this one
+      if (tempoNow.current.tempo.id !== track.id) {
+        tempoNow.current.tempo = { id: track.id, pct: 0 };
+        setTempo(tempoNow.current.tempo);
+      }
+
       setCurrent(track);
 
       if (!load(track, { from })) {
@@ -270,6 +310,9 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
     }
 
     resumeAt.current = 0;
+    // and played again, it is a new start, at 0
+    tempoNow.current.tempo = { id: null, pct: 0 };
+    setTempo(tempoNow.current.tempo);
     setCurrent(null);
     setPlaying(false);
     setLoading(false);
@@ -442,11 +485,12 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
         at: position,
         format: current.format,
         id: current.id,
+        tempo: tempoPct,
         title: current.title,
         username: current.username,
       });
     }
-  }, [current, position]);
+  }, [current, position, tempoPct]);
 
   // an <audio> error says nothing about why. the tags route answers with the
   // reason the file cannot be read (gone, still arriving, refused); a good
@@ -594,6 +638,36 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
     setOutputLevel(audio.current, volumeOn ? (muted ? 0 : volume) : 1);
   }, [id, muted, volume, volumeOn]);
 
+  // the tempo on the element, as the fader, Master Tempo and the setting say.
+  // keyed on the track as well: a new one is given its own (0) at once
+  useEffect(() => {
+    applyTempo(audio.current, rateOf(tempoPct), tempoOn ? masterTempo : true);
+  }, [id, masterTempo, tempoOn, tempoPct]);
+
+  const changeTempo = useCallback(
+    (pct) => {
+      const track = currentRef.current;
+
+      if (track) {
+        setTempo({ id: track.id, pct: clampPct(pct, tempoRange) });
+      }
+    },
+    [tempoRange],
+  );
+
+  const changeTempoRange = useCallback((range) => {
+    setTempoRange(range);
+    writeTempoRange(range);
+    // narrowing the range brings the fader inside it now, rather than the
+    // track playing past the end of the fader it is shown on
+    setTempo((was) => ({ ...was, pct: clampPct(was.pct, range) }));
+  }, []);
+
+  const changeMasterTempo = useCallback((on) => {
+    setMasterTempo(on);
+    writeMasterTempo(on);
+  }, []);
+
   const api = useMemo(
     () => ({
       analysisOn,
@@ -612,9 +686,18 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
       playing,
       previous,
       seek,
+      setMasterTempo: changeMasterTempo,
       setMuted,
+      setTempo: changeTempo,
+      setTempoRange: changeTempoRange,
       setVolume: changeVolume,
       stop,
+      tempo: {
+        masterTempo,
+        on: tempoOn,
+        pct: tempoPct,
+        range: tempoRange,
+      },
       toggle,
       volume,
     }),
@@ -623,12 +706,16 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
       around,
       at,
       available,
+      changeMasterTempo,
+      changeTempo,
+      changeTempoRange,
       changeVolume,
       current,
       ended,
       failed,
       hasTicket,
       loading,
+      masterTempo,
       muted,
       next,
       play,
@@ -636,6 +723,9 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
       previous,
       seek,
       stop,
+      tempoOn,
+      tempoPct,
+      tempoRange,
       toggle,
       volume,
     ],

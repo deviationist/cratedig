@@ -6,6 +6,7 @@ import {
   nativeAudio,
   resetNativeAudio,
 } from './nativeAudio';
+import { applyTempo } from './tempoControl';
 
 // the Mac app's player, as the page's player sees it: an <audio> that tells
 // the app what it is asked, and hears back what happened
@@ -244,6 +245,48 @@ describe('the Mac app player', () => {
       { action: 'audio', op: 'volume', value: 0 },
       { action: 'audio', op: 'volume', value: 0.4 },
     ]);
+  });
+
+  it('sends the tempo once per change, with Master Tempo, and keeps it across loads', async () => {
+    expect.hasAssertions();
+    const { audio, sent } = loaded();
+    const changed = jest.fn();
+    audio.addEventListener('ratechange', changed);
+
+    // as the player puts a tempo on an element: both rates, then the pitch
+    applyTempo(audio, 1.04, true);
+    applyTempo(audio, 1.04, false);
+    await settle();
+
+    expect(sent).toStrictEqual([
+      { action: 'audio', op: 'rate', preservesPitch: true, value: 1.04 },
+      { action: 'audio', op: 'rate', preservesPitch: false, value: 1.04 },
+    ]);
+    expect(audio.playbackRate).toBe(1.04);
+    expect(audio.defaultPlaybackRate).toBe(1.04);
+    expect(audio.preservesPitch).toBe(false);
+    expect(changed).toHaveBeenCalledTimes(1);
+
+    // a new source keeps it, as an element's default rate does: the app's
+    // player holds it, so nothing is sent again
+    audio.src = '/api/v0/player/2/audio?ticket=t';
+    audio.load();
+
+    expect(audio.playbackRate).toBe(1.04);
+    expect(sent.filter((message) => message.op === 'rate')).toHaveLength(2);
+  });
+
+  it('refuses a rate the app cannot play, and keeps the one it had', () => {
+    expect.hasAssertions();
+    const { audio, sent } = loaded();
+
+    expect(() => {
+      audio.playbackRate = 0;
+    }).toThrow('The rate is not one it plays');
+    applyTempo(audio, Number.NaN, true);
+
+    expect(audio.playbackRate).toBe(1);
+    expect(sent).toStrictEqual([]);
   });
 
   it('gives the meter its levels only while it plays', () => {

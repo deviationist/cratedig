@@ -57,6 +57,9 @@ final class NowPlaying {
         var duration: Double
         var position: Double
         var playing: Bool
+        /// How fast it plays (the tempo control's rate): 1 as recorded. The position is in the track's own time, and
+        /// macOS moves it on at this rate.
+        var rate: Double = 1
         /// Whether there is a track either side in the list it was played from.
         var hasNext = false
         var hasPrevious = false
@@ -73,6 +76,7 @@ final class NowPlaying {
             duration = NowPlaying.seconds(report["duration"])
             position = NowPlaying.seconds(report["position"])
             playing = report["playing"] as? Bool ?? false
+            rate = NowPlaying.rate(report["rate"])
             hasNext = report["hasNext"] as? Bool ?? false
             hasPrevious = report["hasPrevious"] as? Bool ?? false
             art = (report["art"] as? String).flatMap(URL.init(string:)).flatMap { isOwn($0) ? $0 : nil }
@@ -132,7 +136,7 @@ final class NowPlaying {
     /// sends its commands to.
     func update(_ state: State?) {
         let center = MPNowPlayingInfoCenter.default()
-        NowPlaying.log.notice("page reports: \(state.map { $0.playing ? "playing" : "paused" } ?? "nothing", privacy: .public)\(state.map { String(format: " at %.1fs of %.1fs", $0.position, $0.duration) } ?? "", privacy: .public)")
+        NowPlaying.log.notice("page reports: \(state.map { $0.playing ? "playing" : "paused" } ?? "nothing", privacy: .public)\(state.map { String(format: " at %.1fs of %.1fs, rate %.3f", $0.position, $0.duration, $0.rate) } ?? "", privacy: .public)")
         last = state
 
         let commands = MPRemoteCommandCenter.shared()
@@ -157,8 +161,9 @@ final class NowPlaying {
             MPMediaItemPropertyAlbumTitle: state.album,
             MPMediaItemPropertyPlaybackDuration: state.duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: state.position,
-            // the clock moves on by itself between reports at this rate
-            MPNowPlayingInfoPropertyPlaybackRate: state.playing ? 1.0 : 0.0,
+            // the clock moves on by itself between reports at this rate: the tempo it plays at, 0 while paused
+            MPNowPlayingInfoPropertyPlaybackRate: state.playing ? state.rate : 0.0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: state.rate,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
         if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
@@ -177,6 +182,12 @@ final class NowPlaying {
                 if let last = self.last { self.update(last) }
             }
         }.resume()
+    }
+
+    /// A rate as the page reports it: 1 for none, and for anything that is not a rate a track plays at.
+    private static func rate(_ value: Any?) -> Double {
+        guard let rate = (value as? NSNumber)?.doubleValue, rate.isFinite, rate > 0, rate <= 4 else { return 1 }
+        return rate
     }
 
     private static func seconds(_ value: Any?) -> Double {

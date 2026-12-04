@@ -832,7 +832,13 @@ install.
   the track is played or sought (`preload="none"`). The meter's levels come from a
   tap on the track's audio (`LevelMeter`), 30 times a second; no Web Audio graph
   is built in the app. A new page, a closed window or a crashed web view stops
-  the track.
+  the track. The player's tempo control reaches it as a `rate` message
+  (`value`, `preservesPitch`): the app sets `AVPlayer.defaultRate`, and `rate`
+  only while playing, since a rate is also AVPlayer's play state, so a tempo set
+  while paused does not start the track; Master Tempo picks the item's pitch
+  algorithm (`.spectral`, or `.varispeed` with it off). Now Playing reports the
+  real rate, a new page resets the tempo, and the debug bridge's state shows
+  `rate`, `defaultRate`, `keepsPitch` and `pitchAlgorithm`.
 - **A debug bridge** (`DebugBridge.swift`), only when the app is started with
   `CRATEDIG_DEBUG_PORT`: a local port with a token file (0600 in the app's
   folder) that runs JavaScript in the page (`POST /eval`), sends media commands
