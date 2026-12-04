@@ -49,8 +49,17 @@ export const isPlayable = (file) =>
 // what the player holds for a row. `file` is where the server wrote the
 // download (null for one finished before it recorded that): the Mac app reads
 // it in place, where it may (lib/player/nativeAudio.js)
+// a BPM from the file's own tag, as the downloads list gives it: a positive
+// number, or null
+const tagBpm = (value) =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? value
+    : null;
+
 export const trackOf = (file) => ({
   artist: null,
+  // the file's own BPM tag, for the tempo control where nothing was measured
+  bpmTag: tagBpm(file.bpmTag),
   file: file.localFilename || null,
   format: extensionOf(file.filename),
   id: file.id,

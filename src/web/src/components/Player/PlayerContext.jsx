@@ -112,25 +112,51 @@ const bpmOf = (answer) => {
   return answer.state === 'ready' ? measuredBpm(answer.analysis) : null;
 };
 
+// a track's BPM for the tempo control, and where it is from: the measured one,
+// else the file's own tag. Undefined while a measurement is still to come, so
+// Match does not move the track a second time when it arrives; the tag at once
+// where nothing will be measured (analysis off, or not available)
+const bpmSourced = (track, analysisOn) => {
+  const tag = track?.bpmTag ?? null;
+  const fromTag = { bpm: tag, from: tag ? 'tag' : null };
+  const answer = analysisOn ? cachedAnalysis(track.id) : null;
+
+  if (!analysisOn || answer?.state === 'unavailable') {
+    return fromTag;
+  }
+
+  const measured = bpmOf(answer);
+
+  if (measured === undefined) {
+    return { bpm: undefined, from: null };
+  }
+
+  return measured ? { bpm: measured, from: 'measured' } : fromTag;
+};
+
+const bpmFor = (track, analysisOn) => bpmSourced(track, analysisOn).bpm;
+
 // the rate and Master Tempo the element is given for a track: the setting
 // off, every track plays at its own speed and in its own key. Match plays it
 // at the one BPM, from its own where that is already known (an analysis asked
 // about before); the fader, only on the track it was set on
-const pctFor = ({ analysisOn, match, matchBpm, on, range, tempo }, id) => {
+const pctFor = (
+  { analysisOn, match, matchBpm, on, range, tempo },
+  { bpmTag, id },
+) => {
   if (!on) {
     return 0;
   }
 
   return match
-    ? matchPct(matchBpm, analysisOn ? bpmOf(cachedAnalysis(id)) : null, range)
-        .pct
+    ? matchPct(matchBpm, bpmFor({ bpmTag, id }, analysisOn), range).pct
     : tempo.id === id
       ? tempo.pct
       : 0;
 };
 
-const tempoFor = (now, id) =>
-  now.on ? [rateOf(pctFor(now, id)), now.masterTempo] : [1, true];
+const tempoFor = (now, track) =>
+  now.on ? [rateOf(pctFor(now, track)), now.masterTempo] : [1, true];
 
 const emit = (type, current) =>
   document.dispatchEvent(
@@ -202,7 +228,9 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
   // track's answer for the render that brings a new one: Match would put the
   // last track's tempo on the new one for that render
   useAnalysis(current?.id, { enabled: analysisOn && tempoOn, wait: true });
-  const bpm = current && analysisOn ? bpmOf(cachedAnalysis(current.id)) : null;
+  const { bpm, from: bpmFrom } = current
+    ? bpmSourced(current, analysisOn)
+    : { bpm: null, from: null };
 
   const fader = tempoOn && tempo.id === current?.id ? tempo.pct : 0;
   const matched = tempoOn && match ? matchPct(matchBpm, bpm, tempoRange) : null;
@@ -293,7 +321,7 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
   // play the element, or, at a tempo that stops the track, hold it
   const go = useCallback(
     (element, track) => {
-      if (stops(pctFor(tempoNow.current, track.id))) {
+      if (stops(pctFor(tempoNow.current, track))) {
         held.current = true;
         setLoading(false);
         setPlaying(true);
@@ -336,7 +364,7 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
         playsOriginal(element, track.format, offered.current);
       // before the source, so a track never starts at the last one's tempo
       // while the effect that sets it waits for a render
-      applyTempo(element, ...tempoFor(tempoNow.current, track.id));
+      applyTempo(element, ...tempoFor(tempoNow.current, track));
 
       // the Mac app reads the download itself where it may, when it is the
       // file as it is that is asked for (lib/player/nativeAudio.js)
@@ -880,8 +908,11 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
       setVolume: changeVolume,
       stop,
       tempo: {
-        // the track's measured BPM, null for none or not yet
+        // the track's BPM: the measured one, else the file's own tag; null for
+        // none or not yet
         bpm: bpm ?? null,
+        // where it is from: 'measured', 'tag', or null
+        bpmFrom,
         // the fader's own position, kept while Match is on
         fader,
         masterTempo,
@@ -907,6 +938,7 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
       at,
       available,
       bpm,
+      bpmFrom,
       changeMasterTempo,
       changeMatch,
       changeTempo,

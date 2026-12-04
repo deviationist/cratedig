@@ -357,6 +357,43 @@ describe('the tempo control on the bar', () => {
       expect(panel().querySelector('.player-tempo-from')).toBeNull();
     });
 
+    it('works from the file’s own BPM tag where nothing was measured, and says so', async () => {
+      expect.hasAssertions();
+      rows[2].bpmTag = 124;
+
+      try {
+        await playing(2);
+        await move(1);
+
+        expect(readout()).toEqual({
+          bpm: '125.2',
+          change: '+1.00%',
+          way: 'up',
+        });
+        expect(panel().querySelector('.player-tempo-from').textContent).toBe(
+          'from 124, the file’s tag',
+        );
+        expect(field().disabled).toBe(false);
+      } finally {
+        delete rows[2].bpmTag;
+      }
+    });
+
+    it('prefers the measured BPM to the file’s tag, as the measured one is exact', async () => {
+      expect.hasAssertions();
+      rows[0].bpmTag = 130;
+
+      try {
+        await playing(0);
+
+        expect(panel().querySelector('.player-tempo-from').textContent).toBe(
+          'from 128.00',
+        );
+      } finally {
+        delete rows[0].bpmTag;
+      }
+    });
+
     it('holds the range and MT as wide as the longest of them, whatever the font is measured with', async () => {
       expect.hasAssertions();
       await playing();
