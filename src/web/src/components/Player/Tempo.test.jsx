@@ -357,6 +357,25 @@ describe('the tempo control on the bar', () => {
       expect(panel().querySelector('.player-tempo-from')).toBeNull();
     });
 
+    it('holds the range and MT as wide as the longest of them, whatever the font is measured with', async () => {
+      expect.hasAssertions();
+      await playing();
+      const label = button().querySelectorAll('.player-tempo-label')[1];
+
+      expect(label.classList.contains('player-tempo-range-label')).toBe(true);
+      // seven characters ("WIDE MT", "±10% MT") of a monospace face's 0.6em,
+      // each with the label's 0.06em spacing; no wider, or the right padding
+      // grows past the left
+      const css = readFileSync(path.join(__dirname, 'Player.css'), 'utf8');
+      const rule = css.slice(css.indexOf('.player-tempo-range-label {'));
+      const em = Number(
+        /min-width: ([\d.]+)em/u.exec(rule.slice(0, rule.indexOf('}')))[1],
+      );
+
+      expect(em).toBeGreaterThanOrEqual(7 * 0.66);
+      expect(em).toBeLessThan(7 * 0.66 + 0.1);
+    });
+
     it('colours the change with the theme’s own green and red', () => {
       expect.hasAssertions();
       const css = readFileSync(path.join(__dirname, 'Player.css'), 'utf8');

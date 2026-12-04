@@ -630,6 +630,16 @@ button.player-cover {
   letter-spacing: 0.06em;
 }
 
+/* the range and its MT lamp: as wide as the longest of them, "WIDE MT" or
+   "±10% MT" -- seven characters of 0.6em, each with the label's 0.06em
+   spacing -- whatever the browser measures it with, for the BPM's and the
+   change's reason above. Measured from the text, Brave on a Mac (2026-12-04)
+   sized the column to the change's 3.1em and drew "WIDE MT" past it, into
+   the padding: MT against the edge, the left side 8px in */
+.player-tempo-range-label {
+  min-width: 4.65em;
+}
+
 .player-tempo-mt {
   color: var(--player-accent);
   font-weight: 700;

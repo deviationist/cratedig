@@ -231,7 +231,7 @@ export const TempoControl = ({ changes, onOpen, open, player, shape }) => {
           </span>
           <sup className="player-tempo-change">{change}</sup>
           <span className="player-tempo-label">BPM</span>
-          <span className="player-tempo-label">
+          <span className="player-tempo-label player-tempo-range-label">
             {rangeLabel(range)}
             {masterTempo && (
               <span
