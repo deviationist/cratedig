@@ -209,6 +209,32 @@ public class Transfer
     public int? Length { get; set; }
 
     /// <summary>
+    ///     Gets or sets the tempo measured for the file this download produced, in beats per minute, or null where
+    ///     none is known.
+    /// </summary>
+    /// <remarks>
+    ///     Not persisted here: the analysis is the <see cref="slskd.Player.AnalysisStore"/>'s, and this is its tempo
+    ///     read back when a list is served. Null for a download not analysed yet, one analysed without the tempo
+    ///     helper, and one where no beat was found. Listing never measures anything.
+    /// </remarks>
+    [NotMapped]
+    public double? Bpm { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the lowest tempo among the segments of the tempo in <see cref="Bpm"/>, or null where that
+    ///     tempo is constant, has fewer than two segments, or is absent.
+    /// </summary>
+    [NotMapped]
+    public double? BpmLow { get; set; }
+
+    /// <summary>
+    ///     Gets or sets the highest tempo among the segments, set with <see cref="BpmLow"/>. The page marks a tempo
+    ///     as changing only where the two differ at the two decimals it shows.
+    /// </summary>
+    [NotMapped]
+    public double? BpmHigh { get; set; }
+
+    /// <summary>
     ///     Gets or sets the <see cref="slskd.Search.Search.Id"/> this download was started from, or null where
     ///     it did not come from a search.
     /// </summary>

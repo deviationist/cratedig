@@ -1499,6 +1499,11 @@ namespace slskd.Transfers.API
                 ? AnalysisStore.VerdictsOf(downloads.Select(d => d.Id))
                 : null;
 
+            // likewise the tempos: read from what is stored, and never measured here
+            var tempos = AnalysisStore is not null && OptionsSnapshot.Value.Player.Analysis.Enabled
+                ? AnalysisStore.TempoOf(downloads.Select(d => d.Id))
+                : null;
+
             foreach (var download in downloads)
             {
                 // say whether each finished download's file is still there, rather than leaving the UI to find out
@@ -1524,6 +1529,13 @@ namespace slskd.Transfers.API
                 if (verdicts is not null && verdicts.TryGetValue(download.Id, out var verdict))
                 {
                     download.Analysis = verdict;
+                }
+
+                if (tempos is not null && tempos.TryGetValue(download.Id, out var tempo))
+                {
+                    download.Bpm = tempo.Bpm;
+                    download.BpmLow = tempo.Low;
+                    download.BpmHigh = tempo.High;
                 }
 
                 // from memory, and only once something has been converted: with conversion off this is null for every

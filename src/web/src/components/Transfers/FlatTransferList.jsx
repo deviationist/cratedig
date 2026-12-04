@@ -171,6 +171,7 @@ const TIMING_COLUMNS = new Set(['finished', 'requested', 'took', 'waited']);
  */
 const TEXT_COLUMNS = {
   attempts: (row) => row.attempts,
+  bpm: transfersLibrary.bpmText,
   ext: (row) => getFileExtension(row.filename),
 
   // null until the server has read the file, and for one that is not audio --

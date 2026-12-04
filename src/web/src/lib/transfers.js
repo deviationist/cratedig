@@ -1,6 +1,7 @@
 import { apiBaseUrl } from '../config';
 import api from './api';
 import { errorMessage, responseText } from './errors';
+import { tempoRange } from './player/tempo';
 import {
   downloadFile,
   getFileExtension,
@@ -1024,6 +1025,76 @@ export const speedOf = (file) => {
 };
 
 /**
+ * A download's measured tempo, or null where there is none a column can show.
+ *
+ * The server leaves it out for a download not analysed, analysed without the
+ * tempo helper, or with no beat found; anything that is not a number above 0
+ * is treated the same, as the findings sheet does.
+ * @param {object} file - The transfer.
+ * @returns {number|null} Beats per minute, or null.
+ */
+export const bpmOf = (file) => {
+  const bpm = file?.bpm;
+
+  return typeof bpm === 'number' && Number.isFinite(bpm) && bpm > 0
+    ? bpm
+    : null;
+};
+
+/**
+ * Whether a download's tempo changes by enough to say so: by `tempoRange`
+ * (lib/player/tempo.js), the findings sheet's rule, so the column, the popup
+ * and the sheet agree. The helper flags any drift between its segments as a
+ * change; a tempo counts as changing only where its lowest and highest differ
+ * at the two decimals shown. The server sends those two only for a tempo that
+ * is not constant and has at least two segments.
+ * @param {object} file - The transfer.
+ * @returns {boolean} Whether to mark the tempo as changing.
+ */
+export const bpmChanges = (file) =>
+  tempoRange({
+    constant: false,
+    segments: [{ bpm: file?.bpmLow }, { bpm: file?.bpmHigh }],
+  }) !== null;
+
+/**
+ * The BPM column's text: the tempo as the findings sheet words it, in hundredths
+ * and not halved or doubled, and followed by a tilde where the tempo changes
+ * (the value is then the one at the start of the track). Blank where there is
+ * no tempo.
+ * @param {object} file - The transfer.
+ * @returns {string} The text, or ''.
+ */
+export const bpmText = (file) => {
+  const bpm = bpmOf(file);
+
+  if (bpm === null) {
+    return '';
+  }
+
+  return bpmChanges(file) ? `${bpm.toFixed(2)} ~` : bpm.toFixed(2);
+};
+
+/**
+ * A download's tempo as the details popup words it, as the findings sheet
+ * does: two decimals and "BPM", and for a tempo that changes (by the rule of
+ * `bpmChanges`) where it starts and the range it moves in.
+ * @param {object} file - The transfer.
+ * @returns {string} The sentence, or '' where there is no tempo.
+ */
+export const bpmDescription = (file) => {
+  const bpm = bpmOf(file);
+
+  if (bpm === null) {
+    return '';
+  }
+
+  return bpmChanges(file)
+    ? `${bpm.toFixed(2)} BPM at the start, changing between ${file.bpmLow.toFixed(2)} and ${file.bpmHigh.toFixed(2)} BPM`
+    : `${bpm.toFixed(2)} BPM`;
+};
+
+/**
  * Every column the flat transfers table has, in the order they are drawn.
  */
 export const TRANSFER_COLUMNS = [
@@ -1048,6 +1119,11 @@ export const TRANSFER_COLUMNS = [
     className: 'flatlist-length',
     optional: true,
   },
+
+  // the tempo the analysis measured, so blank for a download not analysed yet,
+  // for one analysed without the tempo helper, and for one with no beat found.
+  // Shown by default: for a DJ it is the first thing asked of a track
+  { key: 'bpm', label: 'BPM', className: 'flatlist-bpm' },
   { key: 'speed', label: 'Speed', className: 'flatlist-speed', optional: true },
   {
     key: 'attempts',
@@ -1094,6 +1170,7 @@ export const TRANSFER_COLUMNS = [
  */
 export const TRANSFER_SORT_COLUMNS = {
   attempts: { kind: 'number', of: (row) => row.attempts },
+  bpm: { kind: 'number', of: (row) => bpmOf(row) },
   ext: { kind: 'text', of: (row) => getFileExtension(row.filename ?? '') },
   length: { kind: 'number', of: (row) => row.length },
   name: { kind: 'text', of: (row) => getFileName(row.filename ?? '') },

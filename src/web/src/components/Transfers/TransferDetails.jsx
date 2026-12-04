@@ -1,3 +1,4 @@
+import { bpmDescription } from '../../lib/transfers';
 import { formatBytes } from '../../lib/util';
 import { Timestamp } from '../Shared';
 import { Table } from 'semantic-ui-react';
@@ -92,6 +93,9 @@ const TransferDetails = ({ file }) => {
     'exception',
   ];
 
+  // from the stored analysis, so absent until there is one: no row then
+  const tempo = bpmDescription(file);
+
   return (
     <div className="transfer-details">
       <Table
@@ -111,6 +115,14 @@ const TransferDetails = ({ file }) => {
               </Table.Row>
             );
           })}
+          {tempo && (
+            <Table.Row>
+              <Table.Cell style={{ fontWeight: 'bold', paddingRight: '1em' }}>
+                Tempo
+              </Table.Cell>
+              <Table.Cell>{tempo}</Table.Cell>
+            </Table.Row>
+          )}
         </Table.Body>
       </Table>
     </div>
