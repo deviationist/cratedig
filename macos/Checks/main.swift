@@ -330,6 +330,23 @@ fromFile["transfers"] = [
 fromFile["rooms"] = ["house"]
 check(shown.overridden(by: fromFile) == ["uploadSlots": "25", "rooms": "house"], "where slskd.yml sets otherwise, it is flagged with its value")
 
+// MARK: - How long lists keep their entries
+
+var tidy = DesktopSettings(port: 5030, webUsername: "u", webPassword: "p", jwtKey: "k")
+tidy.keepDownloadsDays = 7
+tidy.keepSearchesDays = 1
+let tidySent = tidy.environment(timeZone: "")
+check(tidySent["SLSKD_RETENTION_DOWNLOAD_SUCCEEDED"] == "10080" && tidySent["SLSKD_RETENTION_DOWNLOAD_FAILED"] == "10080",
+      "a week of downloads, in the minutes the server counts, for every finished state")
+check(tidySent["SLSKD_RETENTION_UPLOAD_SUCCEEDED"] == nil, "uploads kept until removed send nothing")
+check(tidySent["SLSKD_RETENTION_SEARCH"] == "1440", "a day of searches")
+var keptOptions = asSent
+keptOptions["retention"] = ["transfers": ["download": ["succeeded": 10080], "upload": ["succeeded": NSNull()]], "search": 1440]
+check(tidy.overridden(by: keptOptions).isEmpty, "the server keeping what Settings shows is no override")
+keptOptions["retention"] = ["transfers": ["download": ["succeeded": 2880], "upload": ["succeeded": NSNull()]], "search": NSNull()]
+check(tidy.overridden(by: keptOptions) == ["keepDownloadsDays": "2 days", "keepSearchesDays": "until removed"],
+      "and keeping otherwise is flagged, in days")
+
 // MARK: - Notifications
 
 let quiet = Notifier.Reading(finishedDownloads: 4, unreadByUser: ["ana": 1])

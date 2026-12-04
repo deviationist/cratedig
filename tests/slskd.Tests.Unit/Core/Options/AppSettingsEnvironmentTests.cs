@@ -58,6 +58,10 @@ public class AppSettingsEnvironmentTests
             ["SLSK_DESCRIPTION"] = "Selector, house and disco",
             ["ROOMS"] = "house;disco",
             ["WATCH_TIMEZONE"] = "Europe/Oslo",
+            ["RETENTION_SEARCH"] = "1440",
+            ["RETENTION_DOWNLOAD_SUCCEEDED"] = "10080",
+            ["RETENTION_DOWNLOAD_FAILED"] = "10080",
+            ["RETENTION_UPLOAD_SUCCEEDED"] = "43200",
         };
 
         foreach (var (name, value) in values)
@@ -81,6 +85,14 @@ public class AppSettingsEnvironmentTests
             Assert.Equal("Selector, house and disco", options.Soulseek.Description);
             Assert.Equal(new[] { "house", "disco" }, options.Rooms);
             Assert.Equal("Europe/Oslo", options.Searches.Watches.TimeZone);
+
+            // uploads and downloads each have their own names: setting one leaves the other alone
+            Assert.Equal(1440, options.Retention.Search);
+            Assert.Equal(10080, options.Retention.Transfers.Download.Succeeded);
+            Assert.Equal(10080, options.Retention.Transfers.Download.Failed);
+            Assert.Null(options.Retention.Transfers.Download.Cancelled);
+            Assert.Equal(43200, options.Retention.Transfers.Upload.Succeeded);
+            Assert.Null(options.Retention.Transfers.Upload.Failed);
         }
         finally
         {

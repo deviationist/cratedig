@@ -1526,9 +1526,23 @@ Transfers can be configured to be removed from the UI after they are complete by
 
 Files (on disk) can be configured to be deleted after the age of their last access time exceeds the configured time.  Completed and incomplete files can be configured separately.
 
-Application logs are removed after 180 days by default, but this can be configured as well.
+Application logs are removed after 14 days by default, but this can be configured as well.
 
 All retention periods are specified in minutes, with the exception of `logs`, which is in days.
+
+Searches and transfers can also be set on the command line or from the environment (the Mac app sets them from its Settings, General, Lists):
+
+| Command Line                       | Environment Variable                     | Description                                           |
+| ---------------------------------- | ---------------------------------------- | ----------------------------------------------------- |
+| `--retention-search`               | `SLSKD_RETENTION_SEARCH`                 | Minutes a search is kept before it is removed         |
+| `--retention-upload-succeeded`     | `SLSKD_RETENTION_UPLOAD_SUCCEEDED`       | Minutes a succeeded upload stays listed               |
+| `--retention-upload-errored`       | `SLSKD_RETENTION_UPLOAD_ERRORED`         | Minutes an errored upload stays listed                |
+| `--retention-upload-cancelled`     | `SLSKD_RETENTION_UPLOAD_CANCELLED`       | Minutes a cancelled upload stays listed               |
+| `--retention-upload-failed`        | `SLSKD_RETENTION_UPLOAD_FAILED`          | Minutes an unsuccessful upload stays listed           |
+| `--retention-download-succeeded`   | `SLSKD_RETENTION_DOWNLOAD_SUCCEEDED`     | Minutes a succeeded download stays listed             |
+| `--retention-download-errored`     | `SLSKD_RETENTION_DOWNLOAD_ERRORED`       | Minutes an errored download stays listed              |
+| `--retention-download-cancelled`   | `SLSKD_RETENTION_DOWNLOAD_CANCELLED`     | Minutes a cancelled download stays listed             |
+| `--retention-download-failed`      | `SLSKD_RETENTION_DOWNLOAD_FAILED`        | Minutes an unsuccessful download stays listed         |
 
 #### **YAML**
 ```yaml

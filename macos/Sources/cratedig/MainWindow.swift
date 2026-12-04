@@ -167,8 +167,22 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         pageView.armed = path.flatMap { path in downloadsFolder().flatMap { FileDrag.file(for: path, inside: $0) } }
     }
 
-    /// For the debug bridge: the title bar and its buttons.
-    var headerState: [String: Any] { header.state }
+    /// For the debug bridge: the title bar and its buttons, whether the window is open, and the page's web process
+    /// (WebKit's own count of it, not public API, so asked only if it answers), to see it end when the window closes.
+    var headerState: [String: Any] {
+        var state = header.state
+        state["open"] = window.isVisible
+        let selector = NSSelectorFromString("_webProcessIdentifier")
+        if let webView, webView.responds(to: selector), let pid = webView.value(forKey: "_webProcessIdentifier") as? Int {
+            state["webProcess"] = pid
+        }
+        return state
+    }
+
+    /// For the debug bridge: closes the window as its close button does.
+    func close() {
+        window.performClose(nil)
+    }
 
     /// For the debug bridge: what the app's player is doing.
     var audioState: [String: Any] { audio.state }
