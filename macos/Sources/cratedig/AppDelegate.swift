@@ -646,7 +646,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// - `POST /eval`, script as the body: run in the page as an async function's body; `{ "result": … }` or `{ "error" }`.
     /// - `POST /media`, `play`, `pause`, `toggle` or `seek 42` as the body: passed to the player as macOS would.
     /// - `GET /nowplaying`: what the app last told macOS's Now Playing.
-    /// - `GET /window`: the window's title bar and its buttons, as `WindowHeader` placed them.
+    /// - `GET /window`: the window's title bar and its buttons, as `WindowHeader` placed them, whether it is open, and the
+    ///   page's web process.
+    /// - `POST /window`, `close` or `open` as the body: the window closed as its close button does, or opened again.
     /// - `POST /notify`, `downloads` or `message` as the body: a notification of that kind sent as if it had happened,
     ///   and what the Mac says about notifications from the app (`authorization`: 0 not asked, 1 denied, 2 allowed).
     /// - `POST /settings`, a tab's name as the body: Settings opened on it; its title, tabs and that page as PNG. Not
@@ -679,6 +681,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case ("GET", "/nowplaying"):
             respond(200, nowPlaying.published.merging(["audio": window.audioState]) { current, _ in current })
         case ("GET", "/window"):
+            respond(200, window.headerState)
+        case ("POST", "/window"):
+            if body.hasPrefix("close") {
+                window.close()
+            } else {
+                showMainWindow(nil)
+            }
             respond(200, window.headerState)
         case ("POST", "/notify"):
             notifier.send(body.hasPrefix("message") ? .messages(from: ["cratedig"], count: 1) : .downloadsFinished(1))

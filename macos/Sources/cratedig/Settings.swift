@@ -140,6 +140,15 @@ struct DesktopSettings: Codable, Equatable {
     /// Chat rooms joined each time the server starts.
     var rooms: [String] = []
 
+    /// How many days finished downloads, finished uploads and searches stay in their lists before they are taken off;
+    /// kept until removed when not set. Only the lists: no file is deleted.
+    var keepDownloadsDays: Int?
+    var keepUploadsDays: Int?
+    var keepSearchesDays: Int?
+
+    /// The choices offered for how long a list keeps its entries, in days: none is until they are removed.
+    static let keepDays: [Int?] = [nil, 1, 7, 30]
+
     /// The server's environment for the choices above, and the Mac's time zone, which a search watch's schedule is
     /// read in (the server's own is UTC, wrong for everyone). A value at the server's default is left out, so its own
     /// configuration still has the say there; and nothing the server would refuse at startup is sent (a picture that
@@ -154,6 +163,19 @@ struct DesktopSettings: Codable, Equatable {
         if let downloadRetries { environment["SLSKD_DOWNLOAD_RETRY_ATTEMPTS"] = String(max(downloadRetries, 1)) }
         if let profileDescription { environment["SLSKD_SLSK_DESCRIPTION"] = profileDescription }
         if let profilePicture, fileExists(profilePicture) { environment["SLSKD_SLSK_PICTURE"] = profilePicture }
+
+        // how long finished transfers and searches stay listed, in the minutes the server counts in; a transfer's every
+        // finished state alike: succeeded, errored, cancelled and failed
+        let minutesPerDay = 24 * 60
+        for (direction, days) in [("DOWNLOAD", keepDownloadsDays), ("UPLOAD", keepUploadsDays)] {
+            guard let days, days > 0 else { continue }
+            for state in ["SUCCEEDED", "ERRORED", "CANCELLED", "FAILED"] {
+                environment["SLSKD_RETENTION_\(direction)_\(state)"] = String(days * minutesPerDay)
+            }
+        }
+        if let keepSearchesDays, keepSearchesDays > 0 {
+            environment["SLSKD_RETENTION_SEARCH"] = String(keepSearchesDays * minutesPerDay)
+        }
 
         // a list in one variable, separated by semicolons, as the server reads it
         let rooms = rooms.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.contains(";") }
@@ -200,6 +222,17 @@ struct DesktopSettings: Codable, Equatable {
         if let profileDescription, let actual = value("soulseek.description") as? String, actual != profileDescription {
             differ["profileDescription"] = actual
         }
+
+        // how long lists keep their entries: minutes on the server, days here, and none for until removed
+        func compareDays(_ name: String, _ path: String, _ shown: Int?) {
+            let actual = value(path) as? Int
+            if actual != shown.map({ $0 * 24 * 60 }) {
+                differ[name] = actual.map { $0 % (24 * 60) == 0 ? "\($0 / (24 * 60)) days" : "\($0) minutes" } ?? "until removed"
+            }
+        }
+        compareDays("keepDownloadsDays", "retention.transfers.download.succeeded", keepDownloadsDays)
+        compareDays("keepUploadsDays", "retention.transfers.upload.succeeded", keepUploadsDays)
+        compareDays("keepSearchesDays", "retention.search", keepSearchesDays)
 
         if let actual = value("rooms") as? [String], Set(actual) != Set(rooms) {
             differ["rooms"] = actual.isEmpty ? "none" : actual.joined(separator: ", ")
@@ -333,6 +366,9 @@ struct DesktopSettings: Codable, Equatable {
         profileDescription = try c.decodeIfPresent(String.self, forKey: .profileDescription)
         profilePicture = try c.decodeIfPresent(String.self, forKey: .profilePicture)
         rooms = try c.decodeIfPresent([String].self, forKey: .rooms) ?? []
+        keepDownloadsDays = try c.decodeIfPresent(Int.self, forKey: .keepDownloadsDays)
+        keepUploadsDays = try c.decodeIfPresent(Int.self, forKey: .keepUploadsDays)
+        keepSearchesDays = try c.decodeIfPresent(Int.self, forKey: .keepSearchesDays)
         // a value this version does not know is the Mac's own, rather than settings that do not read
         appearance = (try? c.decodeIfPresent(Appearance.self, forKey: .appearance)) ?? .system
     }

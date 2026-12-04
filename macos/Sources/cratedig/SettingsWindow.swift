@@ -68,6 +68,9 @@ final class SettingsModel: ObservableObject {
     @Published var profilePicture: String?
     @Published var rooms: [String]
     @Published var newRoom = ""
+    @Published var keepDownloadsDays: Int?
+    @Published var keepUploadsDays: Int?
+    @Published var keepSearchesDays: Int?
 
     /// The settings shown here that `slskd.yml` overrides, with the value the server has: keyed by setting.
     @Published var overrides: [String: String] = [:]
@@ -124,6 +127,9 @@ final class SettingsModel: ObservableObject {
         profileDescription = settings.profileDescription ?? ""
         profilePicture = settings.profilePicture
         rooms = settings.rooms
+        keepDownloadsDays = settings.keepDownloadsDays
+        keepUploadsDays = settings.keepUploadsDays
+        keepSearchesDays = settings.keepSearchesDays
         appearance = settings.appearance
         self.appearanceChanged = appearanceChanged
         self.openAdvanced = openAdvanced
@@ -186,6 +192,9 @@ final class SettingsModel: ObservableObject {
         settings.profileDescription = description.isEmpty ? nil : description
         settings.profilePicture = profilePicture
         settings.rooms = rooms
+        settings.keepDownloadsDays = keepDownloadsDays
+        settings.keepUploadsDays = keepUploadsDays
+        settings.keepSearchesDays = keepSearchesDays
         return settings
     }
 
@@ -308,6 +317,9 @@ final class SettingsModel: ObservableObject {
         profilePicture = saved.profilePicture
         rooms = saved.rooms
         newRoom = ""
+        keepDownloadsDays = saved.keepDownloadsDays
+        keepUploadsDays = saved.keepUploadsDays
+        keepSearchesDays = saved.keepSearchesDays
         notice = nil
         downloadsNotice = nil
     }
@@ -380,6 +392,30 @@ private struct SettingsPage<Content: View>: View {
     }
 }
 
+/// How long a list keeps its entries: until removed, or a number of days.
+private struct KeepPicker: View {
+    let title: String
+    @Binding var days: Int?
+
+    var body: some View {
+        Picker(title, selection: $days) {
+            ForEach(DesktopSettings.keepDays, id: \.self) { choice in
+                Text(Self.label(choice)).tag(choice)
+            }
+        }
+    }
+
+    static func label(_ days: Int?) -> String {
+        switch days {
+        case nil: "Until I remove them"
+        case 1: "1 day"
+        case 7: "1 week"
+        case 30: "1 month"
+        case let days?: "\(days) days"
+        }
+    }
+}
+
 /// A line under a setting that says what it does.
 private struct Explanation: View {
     let text: String
@@ -437,6 +473,17 @@ private struct GeneralSettings: View {
                     Text("Dark").tag(DesktopSettings.Appearance.dark)
                 }
                 .pickerStyle(.segmented)
+            }
+
+            // how long the lists keep what is finished: only the lists, no file is deleted
+            Section("Lists") {
+                KeepPicker(title: "Keep finished downloads", days: $model.keepDownloadsDays)
+                OverrideNote(model: model, setting: "keepDownloadsDays")
+                KeepPicker(title: "Keep finished uploads", days: $model.keepUploadsDays)
+                OverrideNote(model: model, setting: "keepUploadsDays")
+                KeepPicker(title: "Keep searches", days: $model.keepSearchesDays)
+                OverrideNote(model: model, setting: "keepSearchesDays")
+                Explanation("How long each stays in its list before it is taken off. Only the list: a downloaded file stays where it is.")
             }
 
             // whether they show, and how, is the Mac's to say: its own page for the app, a click away

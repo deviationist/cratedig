@@ -1,15 +1,22 @@
 # Plan: cratedig as a Mac app
 
-Status: Phase 0 is measured. The bundled ffmpeg and the
-Mac server folder are built (`bin/build-ffmpeg-macos`, `bin/publish-macos`).
-Phases 1 and 2 are built and tested. Phase 3's app runs: `bin/build-macos`
-makes `dist/macos/cratedig.app`, which starts its server, shows the UI logged in,
-survives the server or itself being killed, and quits cleanly. Its remaining
-items are listed under Phase 3. Phase 4 is built: the setup (have an account,
-create one, or use Nicotine+'s; share music safely), Settings (account, shares,
-downloads folder, speed), and a banner when the app is not signed in. Phase 5's
-port mapping is built, says what happened in every case met so far (a VPN, a
-router that stays silent), and waits for a router that opens the port.
+Status (2026-12-04): Phases 0 to 5 are built.
+
+- **The app:** `bin/build-macos` makes `dist/macos/cratedig.app`: its server
+  as a child under `--profile desktop`, the UI logged in under the page's own
+  menu as the title bar, the first-run setup, Settings in tabs (General,
+  Account, Sharing, Downloads, Conversion, Network), Now Playing and the media
+  keys with native playback, notifications, a Dock badge, Find, Show in
+  Finder, dragging a download out to Finder, the Mac kept awake while files
+  transfer, and the router port opened for Soulseek.
+- **Phase 3 and 4's lists** are done but for more of Settings if friends ask
+  (the listening port).
+- **Phase 5** waits for a router that opens the port, a friend's.
+- **Phase 6:** the release workflow is being tried with a draft
+  (`desktop-v0.1.0-test`). The first release will be 0.1.0, but the owner is
+  not shipping yet.
+- **BPM** from the `rbx-analyze` helper is built on a branch of its own, kept
+  out of releases until its source can be offered with it (see Phase 6).
 
 ## Goal
 
@@ -344,11 +351,19 @@ Launched with a scratch home (`CRATEDIG_HOME`), the test account, and
 
 - ~~**Soulseek login.**~~ Done in Phase 4: the setup's first screen, and
   Settings.
-- **Closing the window frees the page:** built, not yet checked by hand (that
-  the web content process goes away).
-- **Launch from Finder:** checked from a terminal so far, where macOS attributes
-  folder access to Terminal. Opened from Finder, the Downloads prompt should name
-  cratedig.
+- ~~**Closing the window frees the page.**~~ Checked: the page's web process
+  (111 MB in use) ended within 20 seconds of the window closing (WebKit keeps
+  it a few seconds first), and reopening the window started a fresh one. The
+  debug bridge's `GET /window` reports the web process, and `POST /window`
+  closes or opens the window, to check it again.
+- ~~**Launch from Finder.**~~ Checked otherwise (2026-12-04): macOS names
+  cratedig itself as responsible for what it and its server ask, whether it was
+  started from Finder or a terminal, so no prompt would name Terminal. And no
+  Downloads prompt arises at all: over three days the privacy log shows no
+  Downloads check for it (only microphone, camera and audio-capture lookups
+  from WebKit and the player, answered without a prompt), and Files and
+  Folders does not list it. Why writing into `~/Downloads/cratedig` needs no
+  check is not known; a friend's Mac that does ask will name cratedig.
 - ~~**The server creates `downloads/` in its application directory**~~ Fixed:
   the default `downloads/` and `incomplete/` are made only where the
   configuration uses them (`Program.DefaultDirectoriesInUse`), after it is
@@ -514,8 +529,8 @@ nothing else, not even the other folders' names.
 
 - ~~**Notifications**~~ Done (see Phase 3): a refusal notifies, and the Dock
   bounce is left for a Mac that does not allow the app's notifications.
-- **More of Settings** if friends ask: the user's description and picture as
-  others see them, the listening port.
+- **More of Settings** if friends ask: the listening port. (The description and
+  picture others see are done: Settings, Account.)
 - ~~**Settings to bring over from Advanced.**~~ Done (`DesktopSettings.environment`),
   each a plain choice handed to the server as an environment variable:
   helping other users search (Network; off, as the preset has it), downloads
@@ -529,14 +544,18 @@ nothing else, not even the other folders' names.
   value the server has, from `GET /api/v0/options`. Not brought over, and
   why: the review's list of locked, preset or too technical options. Whether
   Advanced (the System page) should stay in the app is open.
-- **Settings stays open when the main window is closed.** Open Settings, go
-  back to the window, close it (the app runs on in the background): Settings
-  is still on screen, until the app quits. Decide whether that is right for
-  an app that lives in the menu bar, and if not, close it with the window
-  without losing an unapplied change.
-- **Later from Advanced:** removing old transfers, searches and logs after a
-  number of days (`retention`), and the player cache's size: neither has an
-  environment variable yet.
+- ~~**Settings stays open when the main window is closed.**~~ Decided: kept.
+  Settings is a window of its own, which a Mac leaves open when another
+  window closes, and the app keeps its Dock icon with its window closed, so
+  Settings is never left behind by an app that cannot be got back to.
+  Closing it with the window would also lose a change not yet applied.
+- ~~**Later from Advanced:** removing old transfers and searches after a number
+  of days.~~ Done: Settings, General, Lists keeps finished downloads, finished
+  uploads and searches until removed, or 1 day, a week or a month, and only
+  the lists (no file is deleted). The server gained `SLSKD_RETENTION_*` names
+  for them, uploads and downloads each with their own (they shared one class,
+  which would have set both from one name). The player cache's size is left
+  out: the app plays originals, so the cache holds little.
 - ~~**Number fields in Settings sit by their stepper.**~~ Done: "People who can
   download from you at once" shows its number at the right, beside the
   stepper, as System Settings does.
@@ -766,7 +785,13 @@ install.
 
 1. **A draft release in CI** (`desktop-v0.1.0-test`, then removed): whether the
    runner trusts the certificate without a prompt, and the whole workflow.
-2. **The first release**, the version chosen by the owner.
+2. **The first release**: 0.1.0 (the owner left the number to Claude), tagged
+   `desktop-v0.1.0`, once a trial (`desktop-v0.1.0-test`) has made a draft.
+   Not yet: the owner is not shipping for now (2026-12-04). A release carrying
+   the BPM helper also needs the helper's complete source offered with it (it
+   is GPL-3.0-or-later and its repo is private): its repo published, or a
+   source archive attached to each release, and a `THIRD-PARTY.txt`. Decided
+   when shipping; until then releases are built without it.
 3. **Docs:** the README ("no binaries are published" stops being true), a FORK.md
    section, the About window's licence and source link (there), and a page on
    installing it for a friend.
@@ -855,7 +880,8 @@ install.
 - ~~**Search Again from the list of searches.**~~ Done, in `main` (pull request
   205): a Search Again icon left of the delete icon on each finished search,
   following `searches.search_again`.
-- **Hearing a track before keeping it: the download is the preview.** Soulseek
+- **Hearing a track before keeping it: the download is the preview.** Dormant
+  for now (the owner, 2026-12-04). Soulseek
   has no preview, so any listen is a transfer from the other user, and the wait
   before it starts (their accepting, connecting, perhaps queueing: often 5 to 30
   seconds, sometimes never) is the same whatever is fetched. A partial preview

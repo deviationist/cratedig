@@ -2456,6 +2456,9 @@ namespace slskd
             /// <summary>
             ///     Gets the time to retain searches, in minutes.
             /// </summary>
+            [Argument(default, "retention-search")]
+            [EnvironmentVariable("RETENTION_SEARCH")]
+            [Description("minutes a search is kept before it is removed")]
             [Range(5, maximum: int.MaxValue)]
             public int? Search { get; init; } = null;
 
@@ -2486,40 +2489,96 @@ namespace slskd
                 ///     Gets upload retention options.
                 /// </summary>
                 [Validate]
-                public TransferTypeRetentionOptions Upload { get; init; } = new TransferTypeRetentionOptions();
+                public UploadRetentionOptions Upload { get; init; } = new UploadRetentionOptions();
 
                 /// <summary>
                 ///     Gets download retention options.
                 /// </summary>
                 [Validate]
-                public TransferTypeRetentionOptions Download { get; init; } = new TransferTypeRetentionOptions();
+                public DownloadRetentionOptions Download { get; init; } = new DownloadRetentionOptions();
 
                 /// <summary>
-                ///     Transfer retention options.
+                ///     Upload retention options: their own class, as upload and download options set
+                ///     from the environment need names of their own.
                 /// </summary>
-                public class TransferTypeRetentionOptions
+                public class UploadRetentionOptions
                 {
                     /// <summary>
-                    ///     Gets the time to retain successful transfers, in minutes.
+                    ///     Gets the time to retain successful uploads, in minutes.
                     /// </summary>
+                    [Argument(default, "retention-upload-succeeded")]
+                    [EnvironmentVariable("RETENTION_UPLOAD_SUCCEEDED")]
+                    [Description("minutes a succeeded upload is kept in the list before it is removed")]
                     [Range(5, maximum: int.MaxValue)]
                     public int? Succeeded { get; init; } = null;
 
                     /// <summary>
-                    ///     Gets the time to retain errored transfers, in minutes.
+                    ///     Gets the time to retain errored uploads, in minutes.
                     /// </summary>
+                    [Argument(default, "retention-upload-errored")]
+                    [EnvironmentVariable("RETENTION_UPLOAD_ERRORED")]
+                    [Description("minutes a errored upload is kept in the list before it is removed")]
                     [Range(5, maximum: int.MaxValue)]
                     public int? Errored { get; init; } = null;
 
                     /// <summary>
-                    ///     Gets the time to retain cancelled transfers, in minutes.
+                    ///     Gets the time to retain cancelled uploads, in minutes.
                     /// </summary>
+                    [Argument(default, "retention-upload-cancelled")]
+                    [EnvironmentVariable("RETENTION_UPLOAD_CANCELLED")]
+                    [Description("minutes a cancelled upload is kept in the list before it is removed")]
                     [Range(5, maximum: int.MaxValue)]
                     public int? Cancelled { get; init; } = null;
 
                     /// <summary>
-                    ///     Gets the time to retain unsuccessful (including errored and cancelled) transfers, in minutes.
+                    ///     Gets the time to retain unsuccessful (including errored and cancelled) uploads, in minutes.
                     /// </summary>
+                    [Argument(default, "retention-upload-failed")]
+                    [EnvironmentVariable("RETENTION_UPLOAD_FAILED")]
+                    [Description("minutes a failed upload is kept in the list before it is removed")]
+                    [Range(5, maximum: int.MaxValue)]
+                    public int? Failed { get; init; } = null;
+                }
+
+                /// <summary>
+                ///     Download retention options: their own class, as upload and download options set
+                ///     from the environment need names of their own.
+                /// </summary>
+                public class DownloadRetentionOptions
+                {
+                    /// <summary>
+                    ///     Gets the time to retain successful downloads, in minutes.
+                    /// </summary>
+                    [Argument(default, "retention-download-succeeded")]
+                    [EnvironmentVariable("RETENTION_DOWNLOAD_SUCCEEDED")]
+                    [Description("minutes a succeeded download is kept in the list before it is removed")]
+                    [Range(5, maximum: int.MaxValue)]
+                    public int? Succeeded { get; init; } = null;
+
+                    /// <summary>
+                    ///     Gets the time to retain errored downloads, in minutes.
+                    /// </summary>
+                    [Argument(default, "retention-download-errored")]
+                    [EnvironmentVariable("RETENTION_DOWNLOAD_ERRORED")]
+                    [Description("minutes a errored download is kept in the list before it is removed")]
+                    [Range(5, maximum: int.MaxValue)]
+                    public int? Errored { get; init; } = null;
+
+                    /// <summary>
+                    ///     Gets the time to retain cancelled downloads, in minutes.
+                    /// </summary>
+                    [Argument(default, "retention-download-cancelled")]
+                    [EnvironmentVariable("RETENTION_DOWNLOAD_CANCELLED")]
+                    [Description("minutes a cancelled download is kept in the list before it is removed")]
+                    [Range(5, maximum: int.MaxValue)]
+                    public int? Cancelled { get; init; } = null;
+
+                    /// <summary>
+                    ///     Gets the time to retain unsuccessful (including errored and cancelled) downloads, in minutes.
+                    /// </summary>
+                    [Argument(default, "retention-download-failed")]
+                    [EnvironmentVariable("RETENTION_DOWNLOAD_FAILED")]
+                    [Description("minutes a failed download is kept in the list before it is removed")]
                     [Range(5, maximum: int.MaxValue)]
                     public int? Failed { get; init; } = null;
                 }
