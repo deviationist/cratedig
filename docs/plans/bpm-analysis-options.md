@@ -1,8 +1,10 @@
 # Measuring a track's BPM inside cratedig: options
 
-Status: **exploration, written 2026-12-03, revised three times the same day.
-Nothing here is built.** One question: how can cratedig measure a track's tempo
-itself.
+Status: **decided 2026-12-03; the cratedig side is planned in
+`docs/plans/bpm-helper.md`.** The helper (`tools/rbx-analyze`,
+`scripts/build-helper.sh`, `docs/helper.md` in rbx-sdk) and the calibration
+are done. This page keeps the comparison and the reasons. One question: how
+can cratedig measure a track's tempo itself.
 
 **Decided (operator, 2026-12-03):**
 
@@ -14,6 +16,44 @@ itself.
    planned. Windows (`x86_64-pc-windows-msvc`, static CRT) comes when the
    Windows port starts: the helper stays free of platform-specific code, and no
    Windows CI job is added yet.
+3. **Built in cratedig's own CI** on the `macos-15` runner the Mac release
+   uses, from a pinned rbx-sdk tag, by running rbx-sdk's
+   `scripts/build-helper.sh`; not downloaded as an artifact. While rbx-sdk is
+   private the checkout uses the Actions secret `RBX_SDK_DEPLOY_KEY` (a
+   read-only deploy key on rbx-sdk); without it the workflow fails with one
+   clear message. The upstream crates come from a public repository over HTTPS
+   and need no credential.
+4. **The tempo goes inside the built-in analyser's answer**: an optional
+   `tempo` block in the contract (additive, still contract 1). The built-in
+   analyser answers as `cratedig`, with a two-part version label worked out
+   at startup: `cratedig-v1` without a working helper, `cratedig-v1+t1` when
+   the helper passes a one-time `--version` check (2026-12-04). New quality
+   rules raise `v`, changed tempo expectations raise `t`. No alias for the
+   old `slskd-v1`: every install analyses its downloads again once, lazily,
+   as rows are shown.
+5. **Measured only as part of the quality analysis**, with no setting or
+   trigger of its own. A missing, slow or failing helper leaves `tempo` out
+   and the rest of the answer stands.
+6. **Preset `rekordbox`, step `bpm` only**: the BPM, whether the tempo is
+   constant, the confidence and the segments. No beat grid, no key.
+7. **Out of scope**: writing BPM tags to files, half/double-time (octave)
+   correction, the player's tempo control (a later round), Windows.
+8. **Calibrated** (2026-12-03): 40 random analysed tracks from a Rekordbox
+   library, measured with rb-cli 0.4.0 (the same upstream code, v1.11.0, as
+   the helper). 38 of the 39 music tracks agree with Rekordbox within 0.05
+   BPM; the 39th, drum & bass, is exactly double (Rekordbox 86, measured 172),
+   an octave choice rather than a measurement error; one sound effect has no
+   tempo. The measurement is trusted.
+9. **A tempo that failed on one file** leaves an answer stored like any other;
+   a helper broken for the whole install fails the startup check and counts
+   as no helper (2026-12-04).
+10. **The Docker image stays without tempo**, on `cratedig-v1`; giving it a
+    helper later changes only its own answers (2026-12-04).
+11. **The helper's source is attached to every release that carries it**: an
+    archive of rbx-sdk at the pinned tag with its Rust dependencies vendored,
+    the lock file, and the build script and its notes; `SOURCE.txt` and the
+    About line point at it. rbx-sdk stays private; the archive can go once it
+    is public (2026-12-04).
 
 The rest of this page keeps the comparison that led here.
 
@@ -38,7 +78,7 @@ cratedig is a Mac app (Windows planned) that other people install. So:
 
 ## What exists today
 
-### The Mac app (branch `feature/desktop-app`, read only)
+### The Mac app (on `main`)
 
 - A Swift shell around a web view; it starts the server as a child process
   and gives it its settings as `SLSKD_*` environment variables.
@@ -67,18 +107,19 @@ cratedig is a Mac app (Windows planned) that other people install. So:
 ### The analyser, the contract, the store
 
 - `src/slskd/Player/Builtin`: one ffmpeg decode per file through `Measurer`;
-  measures **quality, not tempo**. Version `slskd-v1`.
+  measures **quality, not tempo**. Name `slskd`, version `slskd-v1` (becoming
+  `cratedig` and `cratedig-v1` / `cratedig-v1+t1`: decided list, item 4).
 - Contract (`docs/player-analysis-provider.md`): findings, lanes, verdict,
   summary; contract 1; **no tempo field**; unknown fields are ignored.
 - Storage: kept per download for good; an answer whose `provider.version`
   differs drops everything kept under the old one.
-- The player's tempo control waits in cratedig's `TODO.md`.
+- The player's tempo control is a later round.
 
 ### rbx-sdk, checked on 2026-12-03
 
-- Version 0.4.0, pinned to rbxport v1.11.0 through the private mirror
-  (`ssh://git@github.com/deviationist/rbxport-mirror.git`), toolchain Rust
-  1.99.0 (`rust-toolchain.toml`).
+- Version 0.4.1, pinned to rbxport v1.11.0 from upstream's public repository
+  over HTTPS (no key; the mirror only detects a moved tag and is not a build
+  source), toolchain Rust 1.99.0 (`rust-toolchain.toml`).
 - **The analysis is in the default feature set.** `default = []`; `rekordbox`
   (SQLCipher with vendored OpenSSL, `rbl-db`, `rbl-index`, `lofty`) and `write`
   are opt-in, and `scripts/check-default-tree.sh` fails the merge gate if the
@@ -95,18 +136,23 @@ cratedig is a Mac app (Windows planned) that other people install. So:
   unconditionally (an MP3 re-encode for Rekordbox compatibility), and it is not
   on the tempo path. Licence: the two Rust crates are LGPL-3.0, LAME is LGPL.
   It costs a C compiler at build time (`cc`) and a licence line to ship. It is
-  a candidate for an upstream feature gate; until then it is simply linked in.
+  linked in as it is.
 - JSON output has a stable shape (`docs/json-shape.md`, `schema_version: 1`,
   `provenance` with `sdk_version` and `upstream_tag`). A 30 s generated 128 BPM
   click track through the installed `rb` took 63 ms and gave 128.0.
 - Accuracy: rbxport's own run matched Rekordbox's BPM on 155 of 155 tracks
   within 0.05 BPM, no octave folding, about 460 ms a track. Those were its
-  tracks, not ours; the calibration run (step 2 below) measures ours.
-- Licence: GPL-2.0-or-later in `Cargo.toml` (its `LICENSE` file is the plain
-  GPL-2.0 text and should say "or later"). Every rbxport crate on the path is
-  GPL-2.0-or-later. `unsafe_code = "deny"` in the workspace lints.
-- **No CI of its own** ("there is no CI", README); the merge gate is `make
-  check`, run by the author.
+  tracks, not ours; the calibration (decided list, item 8) measured ours.
+- Licence: GPL-2.0-or-later (`Cargo.toml`; `COPYRIGHT` holds the notice,
+  `LICENSE` the GPL-2.0 text). Every rbxport crate on the path is
+  GPL-2.0-or-later. A built binary links LAME through `mp3lame-sys`
+  (LGPL-3.0), which combines with GPL version 3 only, so **the helper binary
+  is distributed under GPL-3.0-or-later** (`COPYRIGHT`). `unsafe_code =
+  "deny"` in the workspace lints.
+- **One CI job**, `.github/workflows/helper.yml`: on `macos-15` it builds and
+  checks the helper with `scripts/build-helper.sh` and uploads it, on pull
+  requests that touch the helper, the SDK, the lock file or the toolchain. It
+  needs no secret. The merge gate is still `make check`, run by the author.
 
 ## The two ways to ship the Rust core inside cratedig
 
@@ -116,8 +162,9 @@ an installed tool.
 **Helper executable.** A tiny `rbx-analyze` binary: file path in, the
 SDK's analysis JSON out (steps `bpm` only, preset `rekordbox`), non-zero exit
 and a reason on stderr for a file it cannot decode. It lives **in the rbx-sdk
-repo** (a new workspace member beside `tools/rbx-golden`), so the tag that the
-canary tested is the tag that is built, and its output shape is the SDK's.
+repo** as `tools/rbx-analyze`, beside `tools/rbx-golden` (contract: rbx-sdk
+`docs/helper.md`), so the tag that the canary tested is the tag that is
+built, and its output shape is the SDK's.
 Shipped the way ffmpeg is: `Resources/rbx/rbx-analyze`, signed in the same
 list, located in `Settings.swift`, passed to the server as a new setting
 (`player.analysis.builtin.tempo_tool`, env `SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL`).
@@ -188,38 +235,38 @@ What is **automatic (A)**, what needs **a person (P)**:
    `--accept-changes`: **this is the judgement step** (did the BPM numbers
    change for the better?). It commits and never pushes; the person opens the
    PR, merges and tags the SDK (`v0.x.y`). Everything else is scripted.
-4. **A build per platform.** (A) In cratedig's CI: a scheduled workflow looks
-   for a newer rbx-sdk tag and opens a PR that changes one pin (a version file,
-   read by the helper crate's `Cargo.toml` or a `--tag` argument). The release
-   workflow builds `rbx-analyze` for osx-arm64 (and osx-x64, win-x64) from that
-   tag on GitHub runners. rb-cli and media-bridge bump their own pins the same
-   way; each is its own PR in its own repo.
+4. **A build per platform.** (A) rbx-sdk's `scripts/bump-consumers.sh` (rbx-sdk
+   `docs/plans/consumer-bump.md`) opens a PR in cratedig that changes one pin,
+   `RBX_SDK_TAG=` in `rbx-sdk.env`, declared in `rbx-sdk.consumer`; that PR's
+   CI is its gate. The release workflow builds `rbx-analyze` for osx-arm64
+   from that tag on the `macos-15` runner. rb-cli is bumped by the same
+   script; media-bridge joins when it pins a tag.
 5. **cratedig's own guard.** (A) A test runs the freshly built helper over
    cratedig's **fixture audio** (generated click tracks at many tempos, drum &
    bass, a tempo change, silence, short files, in WAV, AIFF, FLAC, MP3 and
    M4A, made with ffmpeg at test time or committed small) and compares to
    `expected-tempo.json` committed in cratedig. The expectations are made by
    the SDK at the pinned tag with one script. **A change to the expected JSON
-   shows in the PR diff; CI fails if it changed and the analyser version
-   (`slskd-vN`) did not.** That is the point where a number that moved is
+   shows in the PR diff; CI fails if it changed and the tempo part of the
+   analyser's version (`+tN`) did not.** That is the point where a number that moved is
    noticed before any user sees it. The SDK's own golden compare guards the
    upstream step (it uses real audio cratedig does not hold); cratedig's
    fixtures guard the **helper, its JSON shape and the app's reading of it**.
 6. **Release.** (P) Review and merge the PR, cut the app release; Sparkle
    updates the Mac app, the Windows app follows its own channel. A changed
-   answer needs `slskd-vN+1`, which re-analyses stored downloads once.
+   answer needs a raised `v` (quality) or `t` (tempo) in the version label,
+   which re-analyses stored downloads once.
 
 What is not automatic: deciding a CHANGED verdict is acceptable, merging, and
-tagging the SDK. What would be worth automating next: step 4 as a bot PR, and an
-SDK release workflow that publishes the per-platform helper builds, so cratedig
-downloads a signed-off artifact instead of compiling Rust in its own CI (see
-question 2).
+tagging the SDK. Step 4 is scripted on the rbx-sdk side (`bump-consumers.sh`);
+cratedig builds the helper itself rather than downloading an artifact
+(decided list, item 3).
 
-Two practical snags for step 4: the SDK depends on the private mirror through
-`ssh://git@github.com/...`, so cratedig's CI needs a **read-only deploy key**
-for the mirror and for rbx-sdk (or a vendored `cargo vendor` tree in a build
-artifact); and the toolchain is pinned (1.99.0), which `rustup` fetches on the
-runner on first use, so the first run is slow and later ones are cached.
+Two practical points for step 4: while rbx-sdk is private, cratedig's CI reads
+it with one **read-only deploy key** (the secret `RBX_SDK_DEPLOY_KEY`; the
+upstream crates are public over HTTPS); and the toolchain is pinned (1.99.0),
+which `rustup` fetches on the runner on first use, so the first run is slow
+and later ones are cached.
 
 ## Licence
 
@@ -230,6 +277,8 @@ This is a reading of the texts, not legal advice.
   `serde`), MPL-2.0 (`symphonia`, file level) and LGPL (`mp3lame-*`, LAME).
   The BPM path derives from no other project that the repository names
   (Essentia is named only for key detection, which is not on the path).
+  Because `mp3lame-sys` is LGPL-3.0, a built helper binary is distributed
+  under GPL-3.0-or-later (rbx-sdk `COPYRIGHT`).
   "Or later" is what makes it usable with AGPL-3.0: a GPL-2.0-or-later work is
   taken under GPL-3.0, and GPLv3 and AGPLv3 may be combined (§13 of each).
 - **A separate executable (the helper).** cratedig's code is not a derivative
@@ -239,9 +288,10 @@ This is a reading of the texts, not legal advice.
   binary, so they must be offered the helper's **complete corresponding
   source**: rbx-sdk at the pinned tag, rbxport at its pinned tag, the Cargo
   lock file and the build scripts, with the same offer as the app's own
-  source. Practical form: the licence files and a source pointer in
-  `Resources/`, as for ffmpeg, with the pinned tags named. Ship the LGPL, MPL,
-  MIT and Apache notices in a third-party file.
+  source. Practical form (decided list, item 11): the licence files and a
+  source pointer in `Resources/`, as for ffmpeg, and the source itself as an
+  archive attached to every release that carries the helper. Ship the LGPL,
+  MPL, MIT and Apache notices in a third-party file.
 - **A native library.** Loaded into the server's own process, it makes **one
   running program of AGPL-3.0 code and GPL-2.0-or-later code**. That is
   allowed under the combination above, but then slskd's Additional Terms and the
@@ -249,8 +299,9 @@ This is a reading of the texts, not legal advice.
   thing the source offer describes. The boundary is arguable rather than
   clean, which is a second reason for the helper.
 - Either way, the same source duty reaches **every recipient** on macOS and
-  Windows: the repositories are private today, so "who gets cratedig builds"
-  decides whether the source must be handed over (question 1).
+  Windows. For the helper it is met by the release asset (decided list,
+  item 11); since releases are public, that makes rbx-sdk's code at the
+  pinned tag public too.
 - LAME's LGPL: a statically linked LGPL library inside a GPL program is fine;
   the notice and the source pointer cover it. If upstream gates the encoder
   behind a feature the question disappears.
@@ -262,17 +313,18 @@ This is a reading of the texts, not legal advice.
    absent when nothing was measured. A finding is a problem; a tempo is a
    fact. Documented in `player-analysis-provider.md` and the schema first;
    media-bridge can send the same block from the same SDK.
-2. **The built-in analyser** runs the helper after its own decode (or in
-   parallel: the helper reads the file itself), puts the result in the
+2. **The built-in analyser** runs the helper after its own decode, at the
+   lowest priority, with a 60 s timeout, puts the result in the
    document, and leaves `tempo` out on any failure without touching the rest.
    The helper only receives a path the analyser has already checked inside the
    downloads root, as ffmpeg does; it opens no network and no URLs.
-3. **Version.** Adding the field changes answers, so `slskd-v1` becomes
-   `slskd-v2` and every download is analysed again once. Alternative: measure
-   tempo apart and lazily under its own `tempo-vN` in its own table keyed by
-   the audio checksum, so the quality answers are not dropped. The version is
-   **bumped only when the fixture expectations change**, not on every SDK tag.
-4. The player's tempo control (cratedig `TODO.md`) reads `tempo.bpm` from the
+3. **Version.** Adding the field changes answers, so `slskd-v1` gives way to
+   a two-part label, `cratedig-v1` or `cratedig-v1+t1` (decided list, item 4;
+   a separate tempo store was the alternative), and every download is
+   analysed again once. The `t` part is **raised only when the fixture
+   expectations change** (a new upstream tag counts as a change), not on every
+   SDK tag.
+4. The player's tempo control (a later round) reads `tempo.bpm` from the
    stored analysis; a tag's BPM comes first where there is one; half and
    double time are not the same tempo for Match.
 5. Out of scope: writing a BPM tag to files.
@@ -288,42 +340,30 @@ cratedig.
 
 ### First steps
 
-1. **The helper and its CI job, in rbx-sdk:** a workspace member `rbx-analyze`
-   (default features only, JSON out, exit codes, no platform-specific code),
-   added to the canary's build and golden run and to `check-default-tree.sh`,
-   plus a CI job on the macOS runner that builds it for
-   `aarch64-apple-darwin` and runs it on a fixture track (a generated click
-   track), checking the BPM.
-2. **Calibrate** on the operator's own tracks against Rekordbox's BPM
-   (`rb analyze` is enough for this one run): agreement, octave errors by
-   genre, time per track. If the numbers are not good enough, stop.
-3. **Contract first:** the `tempo` block in doc and schema, with a fixture
-   response test.
-4. **Analyser plumbing:** the setting, the spawn with a timeout, parsing, the
-   unknown-`schema_version` rule; fixtures and `expected-tempo.json`; the CI
-   check that ties expectation changes to the version.
-5. **Mac packaging:** build the helper on the `macos-15` runner in `macos.yml`
-   (arm64 only), copy it into the bundle, add it to the signing list and the
-   strict checks, set its path in `Settings.swift`; add the About line and
-   third-party notices.
-6. **Pipeline:** the deploy key, the scheduled bump workflow, rb-cli and
-   media-bridge pins brought onto the same cadence.
+1. **Done**: the helper and its CI job in rbx-sdk (`tools/rbx-analyze`,
+   `scripts/build-helper.sh`, `.github/workflows/helper.yml`,
+   `docs/helper.md`).
+2. **Done**: calibration (decided list, item 8).
+3. to 5. **Planned in `docs/plans/bpm-helper.md`**: the contract first, the
+   analyser plumbing, the fixtures and the guard, the Mac packaging, the
+   notices and the About line.
+6. **Pipeline**: the deploy key exists (`RBX_SDK_DEPLOY_KEY`); the scheduled
+   bump workflow is replaced by rbx-sdk's `bump-consumers.sh` with cratedig's
+   `rbx-sdk.consumer` and one registry line in rbx-sdk; media-bridge joins
+   when it pins a tag.
 7. **Then** the player's tempo control. Windows follows the same steps when its
    port starts (an `x86_64-pc-windows-msvc` job with a static CRT).
 
 ## Open questions for the operator
 
-1. **Who receives cratedig builds?** That fixes the source duty for the helper
-   and for the rest (all repositories are private today).
-2. **Build the helper in cratedig's CI, or publish per-platform artifacts from
-   rbx-sdk's own release?** The first needs deploy keys and a Rust toolchain in
-   cratedig; the second gives rbx-sdk (which has no CI today) a release
-   workflow, and cratedig only downloads a checksummed file.
-3. **Rekordbox parity, or a reasonable BPM?** The SDK gives parity; if a
-   reasonable BPM is enough the question of which preset and calibration
-   disappears.
-4. **One BPM per track, or sections and a beat grid too?** The SDK gives all;
-   the player needs only the BPM today.
-5. **Re-analyse everything once (`slskd-v2`), or tempo in its own store?**
-6. **Tempo with the quality analysis off?** It is off by default today.
-7. **Gate the LAME encoder upstream,** or live with it linked in?
+Answered on 2026-12-03 (decided list): 2 (built in cratedig's CI, item 3),
+3 (Rekordbox parity: item 6 and the calibration), 4 (BPM, constancy,
+confidence and segments; no grid: item 6), 5 (a two-part version label:
+item 4), 6 (only as part of the quality analysis: item 5), and on 2026-12-04
+1 for the helper (its source is attached to every release: item 11).
+
+Still open: whether that public archive is intended while rbx-sdk stays
+private (`docs/plans/bpm-helper.md`, *Open question*).
+
+LAME (old question 7) stays linked in: it makes the helper binary
+GPL-3.0-or-later, which the plan ships with the notices.
