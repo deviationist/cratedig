@@ -264,6 +264,100 @@ public sealed class AnalysisStoreTests : IDisposable
         Assert.Equal(0, Store().Count);
     }
 
+    [Fact]
+    public void A_listing_gets_the_tempo_of_each_download_that_has_one()
+    {
+        var steady = Download();
+        var changing = Download();
+        var store = Store();
+        store.Save(steady, Document("abc-v5", "analysis-v5", tempo: new { bpm = 128.0, constant = true, segments = new[] { new { from = 0.0, to = 30.0, bpm = 128.0 } } }));
+        store.Save(changing, Document("def-v5", "analysis-v5", tempo: new { bpm = 126.5, constant = false, segments = new[] { new { from = 0.0, to = 10.0, bpm = 126.5 }, new { from = 10.0, to = 30.0, bpm = 140.0 } } }));
+
+        var tempos = store.TempoOf([steady, changing]);
+
+        Assert.Equal(new AnalysisTempo(128.0), tempos[steady]);
+        Assert.Equal(new AnalysisTempo(126.5, 126.5, 140.0), tempos[changing]);
+    }
+
+    [Fact]
+    public void A_tempo_is_sent_with_its_segment_range_only_where_it_says_it_changes()
+    {
+        var flagged = Download();
+        var single = Download();
+        var store = Store();
+
+        // the helper flags a drift of a thousandth: the range is sent as it is, and the page judges it
+        store.Save(flagged, Document("abc-v5", "analysis-v5", tempo: new { bpm = 128.0, constant = false, segments = new[] { new { from = 0.0, to = 10.0, bpm = 128.0 }, new { from = 10.0, to = 20.0, bpm = 128.001 } } }));
+        store.Save(single, Document("def-v5", "analysis-v5", tempo: new { bpm = 128.0, constant = false, segments = new[] { new { from = 0.0, to = 10.0, bpm = 128.0 } } }));
+
+        var tempos = store.TempoOf([flagged, single]);
+
+        Assert.Equal(new AnalysisTempo(128.0, 128.0, 128.001), tempos[flagged]);
+        Assert.Equal(new AnalysisTempo(128.0), tempos[single]);
+    }
+
+    [Fact]
+    public void A_download_with_no_analysis_or_no_tempo_has_none()
+    {
+        var withoutTempo = Download();
+        var broken = Download();
+        var zero = Download();
+        var store = Store();
+        store.Save(withoutTempo, Document("abc-v5", "analysis-v5"));
+        store.Save(broken, Document("def-v5", "analysis-v5", tempo: new { bpm = "fast" }));
+        store.Save(zero, Document("ghi-v5", "analysis-v5", tempo: new { bpm = 0.0, constant = true }));
+
+        Assert.Empty(store.TempoOf([withoutTempo, broken, zero, Guid.NewGuid()]));
+        Assert.Empty(store.TempoOf([]));
+    }
+
+    [Fact]
+    public void Two_downloads_of_the_same_audio_share_one_tempo_and_a_new_answer_is_seen()
+    {
+        var first = Download();
+        var second = Download();
+        var store = Store();
+        store.Save(first, Document("same-v5", "analysis-v5", tempo: new { bpm = 100.0, constant = true }));
+        store.Save(second, Document("same-v5", "analysis-v5", tempo: new { bpm = 100.0, constant = true }));
+        Assert.Equal(2, store.TempoOf([first, second]).Count);
+
+        // re-analysed under a new id: the next listing reads the new document, not what it remembered
+        store.Save(first, Document("new-v5", "analysis-v5", tempo: new { bpm = 90.0, constant = true }));
+
+        var tempos = store.TempoOf([first, second]);
+        Assert.Equal(90.0, tempos[first].Bpm);
+        Assert.Equal(100.0, tempos[second].Bpm);
+    }
+
+    [Fact]
+    public void Listing_tempos_never_runs_the_helper()
+    {
+        var calls = new List<string>();
+        var helper = new FakeTempoTool(calls) { IsAvailable = true, Tempo = new Tempo(140.0, true, 0.9, []) };
+        var download = Download();
+        var store = Store(source: "builtin", tempo: helper);
+        store.Save(download, Document("abc-cratedig-v1+t1", "cratedig-v1+t1", tempo: new { bpm = 128.0, constant = true }));
+
+        // an analysed download, one never analysed, and a repeat: only what is stored is read
+        Assert.Equal(128.0, store.TempoOf([download, Download()])[download].Bpm);
+        Assert.Single(store.TempoOf([download]));
+        Assert.Empty(calls);
+    }
+
+    [Fact]
+    public void A_removed_download_has_no_tempo_after_the_sweep()
+    {
+        var removed = Download();
+        var store = Store();
+        store.Save(removed, Document("abc-v5", "analysis-v5", tempo: new { bpm = 128.0, constant = true }));
+        Assert.Single(store.TempoOf([removed]));
+
+        Remove(removed);
+        store.Sweep();
+
+        Assert.Empty(store.TempoOf([removed]));
+    }
+
     private Guid Download()
     {
         using var context = new TransfersDbContext(dbOptions);
@@ -287,7 +381,7 @@ public sealed class AnalysisStoreTests : IDisposable
         context.Transfers.Where(t => downloads.Contains(t.Id)).ExecuteUpdate(t => t.SetProperty(x => x.Removed, true));
     }
 
-    private static JsonElement Document(string id, string version, string level = "ok", string headline = "Fine")
+    private static JsonElement Document(string id, string version, string level = "ok", string headline = "Fine", object tempo = null)
     {
         var json = JsonSerializer.Serialize(new Dictionary<string, object>
         {
@@ -296,6 +390,11 @@ public sealed class AnalysisStoreTests : IDisposable
             ["provider"] = new { name = "t", version },
             ["verdict"] = new { level, headline },
         });
+
+        if (tempo is not null)
+        {
+            json = json[..^1] +",\"tempo\":" + JsonSerializer.Serialize(tempo) + "}";
+        }
 
         if (id is null)
         {

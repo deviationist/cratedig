@@ -114,6 +114,14 @@ public class DownloadAnalysis
 public record AnalysisVerdict(string Level, string Headline);
 
 /// <summary>
+///     The tempo a row's BPM column shows.
+/// </summary>
+/// <param name="Bpm">The tempo at the start of the track, as the measurer found it.</param>
+/// <param name="Low">The lowest tempo among the segments, or null where the tempo is constant or has fewer than two segments.</param>
+/// <param name="High">The highest tempo among the segments, or null where <paramref name="Low"/> is.</param>
+public record AnalysisTempo(double Bpm, double? Low = null, double? High = null);
+
+/// <summary>
 ///     Every analysis made of a download, by slskd's own analyser or a provider, stored for good in the Transfers
 ///     database.
 /// </summary>
@@ -207,6 +215,11 @@ public class AnalysisStore
         ? Builtin?.Version ?? slskd.Player.Builtin.BuiltinAnalyser.Label(tempo: false)
         : null;
 
+    // each analysis's tempo, by analysis id, so a list served every second reads a document once rather than on every
+    // poll. an id names one document for good, so an entry never goes stale; it is emptied whenever documents come or
+    // go, to stay as small as the store. a null value is "no tempo in that analysis". used under the lock
+    private Dictionary<string, AnalysisTempo> Tempos { get; } = new();
+
     private ILogger Log { get; } = Serilog.Log.ForContext<AnalysisStore>();
     private object Lock { get; } = new();
 
@@ -243,6 +256,57 @@ public class AnalysisStore
                 .Join(context.Analyses, d => d.AnalysisId, a => a.Id, (d, a) => new { d.TransferId, a.Level, a.Headline })
                 .AsEnumerable()
                 .ToDictionary(r => r.TransferId, r => new AnalysisVerdict(r.Level, r.Headline));
+        }
+    }
+
+    /// <summary>
+    ///     The measured tempo of each of <paramref name="downloads"/> whose stored analysis has one.
+    /// </summary>
+    /// <remarks>
+    ///     Reads what is stored and nothing else: it never starts an analysis or the tempo helper. One query finds
+    ///     the analyses the downloads use, one more reads the documents not seen before, and the tempo is taken from
+    ///     each document once.
+    /// </remarks>
+    /// <param name="downloads">The downloads' ids.</param>
+    /// <returns>The tempos, by download. A download with no analysis, or an analysis with no tempo, is left out.</returns>
+    public IReadOnlyDictionary<Guid, AnalysisTempo> TempoOf(IEnumerable<Guid> downloads)
+    {
+        var ids = downloads.ToList();
+        var found = new Dictionary<Guid, AnalysisTempo>();
+
+        if (ids.Count == 0)
+        {
+            return found;
+        }
+
+        lock (Lock)
+        {
+            using var context = Open();
+
+            var links = context.DownloadAnalyses
+                .Where(d => ids.Contains(d.TransferId))
+                .Select(d => new { d.TransferId, d.AnalysisId })
+                .ToList();
+
+            var unseen = links.Select(l => l.AnalysisId).Distinct().Where(a => !Tempos.ContainsKey(a)).ToList();
+
+            if (unseen.Count > 0)
+            {
+                foreach (var row in context.Analyses.Where(a => unseen.Contains(a.Id)).Select(a => new { a.Id, a.Document }).ToList())
+                {
+                    Tempos[row.Id] = TempoIn(row.Document);
+                }
+            }
+
+            foreach (var link in links)
+            {
+                if (Tempos.TryGetValue(link.AnalysisId, out var tempo) && tempo is not null)
+                {
+                    found[link.TransferId] = tempo;
+                }
+            }
+
+            return found;
         }
     }
 
@@ -311,6 +375,8 @@ public class AnalysisStore
                     Document = document.GetRawText(),
                     StoredAt = DateTime.UtcNow,
                 });
+
+                Tempos.Clear();
             }
 
             var link = context.DownloadAnalyses.FirstOrDefault(d => d.TransferId == download);
@@ -342,6 +408,7 @@ public class AnalysisStore
             context.Analyses.ExecuteDelete();
 
             Version = null;
+            Tempos.Clear();
 
             Log.Information("Deleted the stored analyses: {Count} downloads will be analysed again when next shown", count);
             return count;
@@ -358,6 +425,7 @@ public class AnalysisStore
         {
             LastSwept = DateTime.UtcNow;
             Swept = true;
+            Tempos.Clear();
 
             using var context = ContextFactory.CreateDbContext();
 
@@ -375,6 +443,49 @@ public class AnalysisStore
             }
 
             return dropped;
+        }
+    }
+
+    // the tempo of a stored document, or null where it has none a column could show: no block, or a bpm that is not a
+    // number above 0 (the contract's rule, held here too because a provider's document is only as good as its maker)
+    private static AnalysisTempo TempoIn(string document)
+    {
+        try
+        {
+            using var parsed = JsonDocument.Parse(document);
+
+            if (parsed.RootElement.ValueKind != JsonValueKind.Object
+                || !parsed.RootElement.TryGetProperty("tempo", out var tempo)
+                || tempo.ValueKind != JsonValueKind.Object
+                || !tempo.TryGetProperty("bpm", out var bpm)
+                || bpm.ValueKind != JsonValueKind.Number
+                || !bpm.TryGetDouble(out var value)
+                || !double.IsFinite(value)
+                || value <= 0)
+            {
+                return null;
+            }
+
+            // the range of the segments, for a tempo that says it changes and has at least two. Whether that range
+            // is a change anyone would see (the helper flags tiny drifts) is for the page to judge
+            var constant = !tempo.TryGetProperty("constant", out var flag) || flag.ValueKind != JsonValueKind.False;
+
+            if (constant || !tempo.TryGetProperty("segments", out var segments) || segments.ValueKind != JsonValueKind.Array)
+            {
+                return new AnalysisTempo(value);
+            }
+
+            var tempos = segments.EnumerateArray()
+                .Select(s => s.ValueKind == JsonValueKind.Object && s.TryGetProperty("bpm", out var b) && b.ValueKind == JsonValueKind.Number && b.TryGetDouble(out var d) && double.IsFinite(d) ? (double?)d : null)
+                .Where(d => d.HasValue)
+                .Select(d => d.Value)
+                .ToList();
+
+            return tempos.Count < 2 ? new AnalysisTempo(value) : new AnalysisTempo(value, tempos.Min(), tempos.Max());
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 
@@ -403,6 +514,7 @@ public class AnalysisStore
 
         context.DownloadAnalyses.Where(d => stale.Contains(d.AnalysisId)).ExecuteDelete();
         context.Analyses.Where(a => stale.Contains(a.Id)).ExecuteDelete();
+        Tempos.Clear();
 
         Log.Information("Analyses are now made by {Version}; deleted {Count} made by another", version, stale.Count);
     }

@@ -19,7 +19,8 @@ adds* have the detail, branch by branch; the options are in
   reorderable columns, filters, selection and bulk actions.
 - **Downloads:** remove with the file, download a finished file to the browser,
   select everything one search produced, a mark on a download whose file has
-  moved away, and a length column.
+  moved away, a length column, and a BPM column (also in a row's details) from
+  the analysis.
 - **A player** built into the page, with a waveform, previous and next, a
   tempo control (behind a player setting, off by default), and optional
   analysis of what is wrong with a track (built in or an external service).
@@ -234,6 +235,7 @@ design rather than a gap. Fold Results is hidden in table view for that reason.
 | `feature/builtin-analysis` | slskd's own analyser, so analysis no longer needs an outside service: `player.analysis.source` is `off` (the default), `builtin` or `provider`. Eight checks over streamed FFT spectra, ported from the provider it replaces and then independent of it. A provider is still possible, under the same contract. | Ours. |
 | `feat/bpm-rbx-analyze` | The built-in analyser measures a download's **tempo** with a helper program, `rbx-analyze`, where `player.analysis.builtin.tempo_tool` names one, and the findings sheet shows it (`Tempo: 128.00 BPM`). The Mac app carries the helper and sets it; the Docker image has none, and measures no tempo. The analyser now answers as `cratedig` (`cratedig-v1`, `cratedig-v1+t1` with the helper), so each install analyses its downloads once more. The helper is GPL-3.0-or-later and built from a separate repository, so releases leave it out until its source can go with them. See `docs/tempo-helper.md`. | Ours. |
 | `feat/player-tempo` | A **tempo control** for the player, behind its own setting ("Tempo control", off by default): a fader of ±8% or ±16% with Reset, and Master Tempo, which keeps the key (`preservesPitch`). The tempo belongs to the track it was set on: a new track, or going back to an earlier one, starts at 0%, and a reload brings the track back at its tempo. Where the analysis measured the track's BPM, the readout gives the BPM it plays at (`128.00 → 133.12 BPM`). In the Mac app the same control drives AVPlayer's rate, which keeps playback paused when set while paused, and Now Playing reports the real rate. The player's sheets get a 44px close. | Ours; the control first appeared in a sibling project's player. |
+| `feat/bpm-column` | A **BPM** column in the Downloads table, shown by default beside Length, and a Tempo line in a row's details popup: the tempo the analysis measured (`128.00`; a tempo that really changes gets `~` and, in the popup, its range, by the findings sheet's rule). A listing reads it from the stored analysis in one query and never starts an analysis; a download not yet analysed, or without the tempo helper, is blank and sorts last both ways. | Ours. |
 | `feature/analysis-cache`, `feature/analysis-cache-sweep`, `feature/analysis-sweep-daily`, `fix/compare-hold-briefly` | A finished analysis is **stored**, in the transfers database by download (`Analyses`, `DownloadAnalyses`), and its verdict travels with the downloads list, so a restart no longer draws the page as a column of spinners. A removed download's analysis is swept daily. Nothing but a five-minute hold for a row still waiting is kept in memory. | Ours. |
 | `feature/player-cache-cleanup` | Deleting a download's file drops its waveform and transcodes with it, and a transcode unused for `player.cache.ttl` days (30) expires. | Ours. |
 

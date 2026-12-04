@@ -1205,6 +1205,7 @@ describe('the transfers table sorts', () => {
       'user',
       'state',
       'size',
+      'bpm',
     ]);
   });
 });
@@ -1653,5 +1654,75 @@ describe('the length column', () => {
 
     expect(order('asc').slice(0, 2)).toEqual(['short', 'long']);
     expect(order('desc').slice(0, 2)).toEqual(['long', 'short']);
+  });
+});
+
+describe('the BPM column', () => {
+  it('is shown by default, and sits beside Length', () => {
+    const keys = transfers.TRANSFER_COLUMNS.map((c) => c.key);
+    const bpm = transfers.TRANSFER_COLUMNS.find((c) => c.key === 'bpm');
+
+    expect(bpm).toEqual(expect.objectContaining({ label: 'BPM' }));
+    expect(bpm.optional).toBeFalsy();
+    expect(keys.indexOf('bpm')).toBe(keys.indexOf('length') + 1);
+  });
+
+  it('shows the tempo in hundredths, as the findings sheet does', () => {
+    expect(transfers.bpmText({ bpm: 128 })).toBe('128.00');
+    expect(transfers.bpmText({ bpm: 86.456 })).toBe('86.46');
+    expect(transfers.bpmText({ bpm: 128 })).toBe('128.00');
+  });
+
+  it('marks a tempo that changes, keeping the one at the start', () => {
+    expect(transfers.bpmText({ bpm: 126.5, bpmLow: 126.5, bpmHigh: 140 })).toBe(
+      '126.50 ~',
+    );
+  });
+
+  it('does not mark a drift that is the same at two decimals', () => {
+    expect(
+      transfers.bpmText({ bpm: 128, bpmLow: 128.001, bpmHigh: 127.999 }),
+    ).toBe('128.00');
+    expect(transfers.bpmText({ bpm: 128, bpmLow: 128, bpmHigh: 128 })).toBe(
+      '128.00',
+    );
+    expect(transfers.bpmText({ bpm: 128, bpmLow: 128, bpmHigh: 128.01 })).toBe(
+      '128.00 ~',
+    );
+  });
+
+  it('is blank where there is no tempo to show', () => {
+    expect(transfers.bpmText({})).toBe('');
+    expect(transfers.bpmText({ bpm: null })).toBe('');
+    expect(transfers.bpmText({ bpm: 0 })).toBe('');
+    expect(transfers.bpmText({ bpm: -3 })).toBe('');
+    expect(transfers.bpmText({ bpm: '128' })).toBe('');
+    expect(transfers.bpmText({ bpm: Number.NaN })).toBe('');
+  });
+
+  it('sorts as a number, with rows without a tempo last either way', () => {
+    const rows = [
+      { id: 'none', bpm: null },
+      { id: 'fast', bpm: 174 },
+      { id: 'absent' },
+      { id: 'slow', bpm: 98.5 },
+      { id: 'mid', bpm: 128, bpmLow: 127, bpmHigh: 130 },
+    ];
+
+    const order = (direction) =>
+      tables
+        .sortRows({
+          column: 'bpm',
+          columns: transfers.TRANSFER_SORT_COLUMNS,
+          direction,
+          rows,
+        })
+        .map((r) => r.id);
+
+    // 98.5 before 128 before 174: as text, "174" would precede "98.5"
+    expect(order('asc').slice(0, 3)).toEqual(['slow', 'mid', 'fast']);
+    expect(order('desc').slice(0, 3)).toEqual(['fast', 'mid', 'slow']);
+    expect(order('asc').slice(3).sort()).toEqual(['absent', 'none']);
+    expect(order('desc').slice(3).sort()).toEqual(['absent', 'none']);
   });
 });

@@ -20,6 +20,7 @@ builds it for Intel Macs and Windows: see *Targets*.
 |---|---|
 | Server: the version check, the invocation, the mapping, the label, the store | Done (`src/slskd/Player/Builtin/TempoTool.cs`) |
 | The web player: the tempo line in the findings | Done (`src/web/src/lib/player/tempo.js`) |
+| The Downloads table: a BPM column, sortable, read from the stored analysis when the list is served (`AnalysisStore.TempoOf`; it never runs the helper) | Done |
 | `bin/build-rbx-analyze`: `--print-tag`, `--prebuilt`, a build from source, `--verify`, `--target` | Done |
 | The Mac app: bundled, signed, checked, handed to the server, About line | Done, for builds of one's own |
 | `THIRD-PARTY.txt`, the source archive and `--check-source` | Not yet |

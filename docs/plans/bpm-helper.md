@@ -108,10 +108,13 @@ tempo. Conclusion: the measurement is trusted.
 This plan measures the tempo and stores it. Three features build on it, each
 a round of its own once this plan is done:
 
-1. **A BPM column in the downloads table**, read from the stored answer's
-   `tempo.bpm`.
-2. **Tempo control in the player**, reading the same value. Half and double
-   time are not the same tempo for matching.
+1. ~~**A BPM column in the downloads table**~~ Done (2026-12-04): a listing
+   carries each download's `bpm`, `bpmLow` and `bpmHigh` from the stored
+   answer (`AnalysisStore.TempoOf`, one query for a listing), shown and sorted
+   as a number, blanks last; the row's details popup shows it too.
+2. ~~**Tempo control in the player**~~ Done (2026-12-04, pull request 239): a
+   fader with Master Tempo, and the BPM it plays at from the same value. Half
+   and double time are not the same tempo for matching.
 3. **The BPM written to the downloaded file's tag**, on rules any other BPM
    writer on the same files can share:
    - only where the file has no BPM tag; a tag that is there is never

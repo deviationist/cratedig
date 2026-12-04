@@ -809,6 +809,10 @@ html.cratedig-header .ui.sidebar.navigation:not([data-fit='icons']) .item {
     width: 65px;
 }
 
+.flatlist-bpm {
+    width: 80px;
+}
+
 .flatlist-speed {
     width: 100px;
 }
@@ -1058,6 +1062,7 @@ time {
     .flatlist-queue,
     .flatlist-slot,
     .flatlist-length,
+    .flatlist-bpm,
     .flatlist-ext,
     .flatlist-search,
     .flatlist-attributes,
