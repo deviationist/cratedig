@@ -735,6 +735,8 @@ final class SettingsWindow {
             "tabs": tabs.tabViewItems.map(\.label),
             "size": [Double(window.frame.width), Double(window.frame.height)],
             "png": window.contentView.flatMap(Snapshot.png(of:))?.base64EncodedString() ?? "",
+            // the frame around the content: the title bar and the toolbar's tabs
+            "frame": window.contentView?.superview.flatMap(Snapshot.png(of:))?.base64EncodedString() ?? "",
         ]
     }
 }
@@ -742,6 +744,18 @@ final class SettingsWindow {
 /// The tab controller, telling which tab is open as it changes.
 private final class SettingsTabs: NSTabViewController {
     var onSelect: ((SettingsTab) -> Void)?
+
+    /// Every tab as wide as the widest: the toolbar sizes an item for the longest label it may show, so each is given
+    /// all of them. Sized to its own label, each was a different width, and the row looked uneven.
+    override func toolbar(
+        _ toolbar: NSToolbar,
+        itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
+        let item = super.toolbar(toolbar, itemForItemIdentifier: itemIdentifier, willBeInsertedIntoToolbar: flag)
+        item?.possibleLabels = Set(SettingsTab.allCases.map(\.title))
+        return item
+    }
 
     override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
         super.tabView(tabView, didSelect: tabViewItem)
