@@ -67,6 +67,22 @@ Linux ([musl libc](https://wiki.musl-libc.org/projects-using-musl) distros like 
 
 If your platform is missing, review the automated build configuration in the `.github` directory for more info.
 
+## The Mac app
+
+The Mac app (`macos/`) is built from the same server and web UI, by scripts in `bin/` that only run on a Mac (Apple silicon):
+
+| Script | What it does |
+| ------ | ------------ |
+| `bin/build-ffmpeg-macos` | Builds the LGPL-only `ffmpeg` and `ffprobe` the app carries |
+| `bin/publish-macos` | Builds the server for `osx-arm64` with the web UI, with the desktop's runtime settings (`-p:CratedigDesktop=true`), into `dist/macos` |
+| `bin/build-macos` | Puts `dist/macos/cratedig.app` together from the shell, the server and ffmpeg, and signs it |
+| `bin/check-macos` | Runs the app's own checks (`macos/Checks`) |
+| `bin/dmg-macos` | Packs the app into a `.dmg` |
+| `bin/release-macos` | Makes a release: the signed app, its `.dmg` and the update feed. The `Mac app` workflow runs it on a `desktop-v<version>` tag |
+| `bin/make-release-keys-macos`, `bin/sparkle-tools-macos` | One-off signing and update keys; the update tools, pinned |
+
+What the app is and how it is put together is in [desktop-app-plan.md](desktop-app-plan.md). Each script's header says what it needs and what it makes.
+
 ## Hard Way
 
 Your best bet will be to review the scripts in the `/bin` directory, but if your goal is to do this the hard way you've probably seen those and don't trust them for some reason.

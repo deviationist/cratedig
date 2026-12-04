@@ -10,7 +10,11 @@ Please do not report problems with cratedig to the slskd project. They are this 
 
 ## Running it
 
-No images or binaries of cratedig are published. Build the image from this repository:
+There are two ways to run cratedig: as a server in Docker, and as a Mac app.
+
+### As a server
+
+No Docker image of cratedig is published. Build the image from this repository:
 
 ```shell
 docker build --build-arg VERSION=<upstream version>.65534-fork -t cratedig:local .
@@ -34,9 +38,15 @@ Once it is running, log in to the web UI with the default username `slskd` and p
 
 Configuration keys, environment variables (`SLSKD_*`) and the configuration file (`slskd.yml`) keep slskd's names for the same reason.
 
+To build from source without Docker, see [`docs/build.md`](docs/build.md).
+
+### As a Mac app
+
+cratedig also runs as an app on an Apple silicon Mac, for people who want no terminal and no configuration file. It starts the server as a child process under `--profile desktop`, shows the web UI in its own window, and updates itself. A workflow builds a signed `.dmg` and an update feed from tags named `desktop-v<version>`, as releases of this repository; none has been published yet. It is not notarized by Apple, so the first launch needs *Open Anyway* in System Settings. What it is and how it is built: [FORK.md](FORK.md#the-mac-app) and [`docs/desktop-app-plan.md`](docs/desktop-app-plan.md).
+
 ## Configuration
 
-[`docs/config.md`](docs/config.md) is the reference: slskd's own options, plus the ones this fork adds. [`config/slskd.example.yml`](config/slskd.example.yml) is an example configuration file, and [`docs/reverse_proxy.md`](docs/reverse_proxy.md) covers running behind a reverse proxy.
+[`docs/README.md`](docs/README.md) lists all the documentation. [`docs/config.md`](docs/config.md) is the reference: slskd's own options, plus the ones this fork adds. [`config/slskd.example.yml`](config/slskd.example.yml) is an example configuration file, and [`docs/reverse_proxy.md`](docs/reverse_proxy.md) covers running behind a reverse proxy.
 
 ## License
 

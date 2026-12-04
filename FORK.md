@@ -6,6 +6,37 @@ view, search watches, a built-in player, share links, notifications, a phone
 layout and a long list of fixes. Fixes and features that could stand on their
 own upstream are kept on branches that can be sent there as they are.
 
+## At a glance
+
+What cratedig adds over slskd, in one list. The sections under *What this fork
+adds* have the detail, branch by branch; the options are in
+[`docs/config.md`](docs/config.md).
+
+- **Searches:** results show while a search runs; Search Again can re-run a
+  search in place; search watches re-run a search on a schedule and report (and
+  optionally download) what is new; limits on how much one search keeps.
+- **Table views** of search results, downloads and uploads, with sortable,
+  reorderable columns, filters, selection and bulk actions.
+- **Downloads:** remove with the file, download a finished file to the browser,
+  select everything one search produced, a mark on a download whose file has
+  moved away, and a length column.
+- **A player** built into the page, with a waveform, previous and next, and
+  optional analysis of what is wrong with a track (built in or an external
+  service).
+- **Compare** says which finished downloads are the same recording, from the
+  audio (built in or an external service).
+- **Audio conversion** with ffmpeg, to a format or for a named DJ player, on
+  demand or as a download finishes. Off by default.
+- **Share links** let people without an account download copies of finished
+  downloads, until the link expires; links can be mailed.
+- **Mail and notifications** (ntfy, Pushbullet and mail) by event, plus
+  OneTagger integration.
+- **A phone layout** and an installable web app (manifest, offline page,
+  update prompt, pull to refresh, bottom navigation).
+- **A Mac app**, which runs the server as its child process under a `desktop`
+  profile: see [The Mac app](#the-mac-app).
+- **Its own identity**, as slskd's licence requires: see *Name and identity*.
+
 ## Name and identity
 
 slskd's licence carries Additional Terms that bind every modified version, and
@@ -302,6 +333,7 @@ These make the UI a phone app, and installable as one.
 | Branch | What it does | Upstream |
 |---|---|---|
 | `merge/upstream-2026-11-09` | This fork's endpoints follow the access levels upstream gave its own in #1911: anything that acts (file or network I/O, a change of state) needs `ReadWrite`, and configuration-like or sensitive endpoints `Administrator` -- here the mail and notification tests, the room simulation, and all of share link management, which publishes files and holds other people's addresses. Plain reads stay open to `ReadOnly`. `EndpointRoleTests` holds the rule for every controller, upstream's included. | Ours, applying upstream's rule. |
+| `fix/missing-files` | A finished download whose file has been moved or deleted is marked, from what the listing already carries (no extra request); its play button says why it is off; and removing it with its file counts a missing file or folder as already deleted rather than failing. | Ours. |
 | `feature/downloads-length-column` | How long a finished download plays for, as a Downloads column: an edit and an extended mix of the same title differ by minutes, and a truncated file by whatever it is missing. | Ours -- the table is this fork's. |
 | `feature/select-from-same-search` | Select every download a row's search produced, from that row, in place of the selection there was -- the cleanup after auditioning a few candidates. Searches whose text differs only by invisible format characters, as a title copied off a store page carries, are grouped as one. | Ours. |
 | `feature/search-again-in-place` | `searches.search_again: rerun` makes a search's Search Again run *that* search again in place -- same id, same row, its results replaced -- instead of starting a new one beside it, so the list keeps one row per search. Built on the in-place re-run watches already used, now behind `POST /searches/{id}/rerun`; keeping the id keeps a watch and the downloads that name the search attached. Pressed during a run, it stops the search, waits for that run to save, and starts it over (`fix/search-again-while-running`); `StartAsync` itself refuses to replace a search whose run still holds its id, which closes a window where the old run's last save could land on the new run's row. The default, `new`, is upstream's behaviour. | Ours: in place exists because of this fork's watches. |
@@ -313,9 +345,34 @@ These make the UI a phone app, and installable as one.
 | `pr/fix-dark-checkbox-hover`, `pr/fix-dark-form-labels` | Two more dark-theme gaps in upstream's theme patch: a checkbox's label vanished under the pointer and its box turned white once focused, and form labels and a selection dropdown's value were black on a near-black modal. | Fixes upstream behaviour; each diff is exactly that. |
 | `fix/sweep-composites-alpha`, `fix/sweep-waits-for-live-pages` | The dark-theme contrast sweep composites translucent backgrounds before judging a contrast, and no longer stops at the pages that hold a live connection open. | Ours. |
 
+### The Mac app
+
+cratedig also runs as an app on an Apple silicon Mac, for people who use
+SoulseekQt or Nicotine+ today and want no terminal and no configuration file.
+It is a Swift shell (`macos/`, AppKit, no third-party UI) around the same
+server and web UI the Docker image runs. At launch the shell starts the server
+as its own child process with `--profile desktop`, waits for it, logs the window
+in itself and shows the web UI in a web view. No code path is Mac-only: the
+profile is a set of option values (a preset beneath what the user sets, and
+locks above it that keep off what only works on an always-on machine), so a
+server that names no profile behaves as before. The profile is documented in
+[`docs/config.md`](docs/config.md#profiles).
+
+What the app adds around the page: first-run setup (an account, or one read
+from Nicotine+; which folders to share), Settings in tabs, port mapping, the
+web UI's menu as the window's title bar, a menu bar item, Find, Show in Finder
+on finished downloads, native notifications, a Dock badge for unread private
+messages, keeping the Mac awake while files move, and updates through Sparkle.
+It is built with `bin/build-macos` and released as a signed `.dmg` by the
+`Mac app` workflow on a `desktop-v<version>` tag; it is not notarized by Apple.
+The scripts are listed in [`docs/build.md`](docs/build.md#the-mac-app), and the
+design, the phases and what is still open are in
+[`docs/desktop-app-plan.md`](docs/desktop-app-plan.md), which is the one home
+for them.
+
 ## Building it
 
-The `Dockerfile` is upstream's, with `ffmpeg` added for the player, the test
+The `Dockerfile` is upstream's, with `ffmpeg` added for the player and for audio conversion, the test
 fixtures the web stage's tests read, and labels naming this fork:
 
 ```sh

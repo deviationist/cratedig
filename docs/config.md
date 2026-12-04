@@ -112,6 +112,9 @@ The **preset** holds defaults suited to the desktop. Each is an ordinary option,
 | `web.always_wide`                               | `true`                               | The window is the app, not a page beside others in a browser |
 | `web.hide_log_out`                              | `true`                               | The app logs its window in; logging out would strand it at a login page |
 | `web.default_table_view`                        | `true`                               | Results and transfers start in the Table View               |
+| `searches.search_again`                         | `rerun`                              | Search Again runs the search in place: one row per search   |
+| `player.analysis.source`                        | `builtin`                            | Track analysis with the ffmpeg the app carries; it needs nothing else |
+| `transfers.conversion.enabled`                  | `true`                               | The app is for DJs: Convert is offered (nothing converts by itself; `on_completion` stays off) |
 | `player.originals`                              | `flac,wav,mp3,ogg,opus,aiff,aif,m4a` | The Mac's web view plays AIFF and M4A as they are           |
 | `metrics.runtime_stats`                         | `false`                              | Nothing scrapes Prometheus on a desktop                     |
 
@@ -125,6 +128,7 @@ other source, the run-time overlay included, so nothing switches them back on:
 | `metrics.enabled`                                       | Prometheus pulls from an address it can always reach                 |
 | `integrations.vpn.enabled`                              | The Gluetun integration is a container beside a container            |
 | `integrations.notifications.events.connection_lost.enabled` | A laptop closing its lid or changing network is not news         |
+| `remote_file_retrieval`                                 | Handing a file to the browser copies it from this Mac to itself; the app shows it in Finder |
 
 The garbage collector and thread pool settings the desktop also wants are runtime settings, not options. The Mac app's build (`bin/publish-macos`) builds
 them into its server with `-p:CratedigDesktop=true`; no other build does.
@@ -1270,7 +1274,7 @@ An address and port must also be specified if the proxy is enabled.
 
 | Command-Line            | Environment Variable        | Description                              |
 | ----------------------- | --------------------------- | ---------------------------------------- |
-| `--slsk-proxy`          | `SLSKD_SLSK_PROXY`          | Determines whether a proxy is to be used |
+| `--slsk-proxy`          | `SLSKD_SLSK_PROXY_ENABLED`  | Determines whether a proxy is to be used |
 | `--slsk-proxy-address`  | `SLSKD_SLSK_PROXY_ADDRESS`  | The proxy address                        |
 | `--slsk-proxy-port`     | `SLSKD_SLSK_PROXY_PORT`     | The proxy port                           |
 | `--slsk-proxy-username` | `SLSKD_SLSK_PROXY_USERNAME` | The proxy username, if applicable        |
@@ -1697,6 +1701,15 @@ been bouncing says so rather than appearing to have found nothing.
 
 A watched search is **never** pruned by `retention.search`, however long ago it last ran.
 
+| Command-Line               | Environment Variable           | Description                                                              |
+| -------------------------- | ------------------------------ | ------------------------------------------------------------------------ |
+| `--watches`                | `SLSKD_WATCHES`                | Run search watches (default true)                                        |
+| `--watch-minimum-interval` | `SLSKD_WATCH_MINIMUM_INTERVAL` | The shortest interval a watch may recur at, in minutes (5 or more; default 60) |
+| `--watch-gap`              | `SLSKD_WATCH_GAP`              | The quiet time between one watch's search and the next, in seconds (0-3600; default 10) |
+| `--watch-limit`            | `SLSKD_WATCH_LIMIT`            | The most watches that may be enabled at once (1-1000; default 25)        |
+| `--watch-download-limit`   | `SLSKD_WATCH_DOWNLOAD_LIMIT`   | The most files one watch run may queue for download (1-1000; default 5)  |
+| `--watch-timezone`         | `SLSKD_WATCH_TIMEZONE`         | The default IANA time zone a watch's schedule is read in (default `Etc/UTC`) |
+
 #### **YAML**
 ```yaml
 searches:
@@ -1705,6 +1718,7 @@ searches:
     minimum_interval: 60
     gap: 10
     limit: 25
+    download_limit: 5
     timezone: Etc/UTC
 ```
 
@@ -1737,6 +1751,25 @@ themselves and none of them are improved by paraphrasing.
 
 The SMTP password and the Brevo API key are secrets, and are redacted wherever options are displayed or served.
 
+`format` is the layout of a watch mail's HTML body: `table` (the default) or `list`.
+
+| Command-Line        | Environment Variable    | Description                                                  |
+| ------------------- | ----------------------- | ------------------------------------------------------------ |
+| `--mail`            | `SLSKD_MAIL`            | Enable outgoing mail (default false)                         |
+| `--mail-adapter`    | `SLSKD_MAIL_ADAPTER`    | How mail leaves: `smtp` (default), `brevo` or `sendmail`     |
+| `--mail-from`       | `SLSKD_MAIL_FROM`       | The sender address; required                                 |
+| `--mail-to`         | `SLSKD_MAIL_TO`         | The recipient used when a sender names none                  |
+| `--mail-base-url`   | `SLSKD_MAIL_BASE_URL`   | The address the application is reached at from outside       |
+| `--mail-format`     | `SLSKD_MAIL_FORMAT`     | The layout of a watch mail's HTML body: `table` or `list`    |
+| `--smtp-host`       | `SLSKD_SMTP_HOST`       | The SMTP server                                              |
+| `--smtp-port`       | `SLSKD_SMTP_PORT`       | The SMTP port (default 587)                                  |
+| `--smtp-encryption` | `SLSKD_SMTP_ENCRYPTION` | `none`, `starttls` (default) or `tls`                        |
+| `--smtp-username`   | `SLSKD_SMTP_USERNAME`   | The SMTP username; authentication is attempted only when set |
+| `--smtp-password`   | `SLSKD_SMTP_PASSWORD`   | The SMTP password (secret)                                   |
+| `--smtp-timeout`    | `SLSKD_SMTP_TIMEOUT`    | The SMTP timeout, in milliseconds (default 30000)            |
+| `--brevo-api-key`   | `SLSKD_BREVO_API_KEY`   | The Brevo API key (secret)                                   |
+| `--sendmail-path`   | `SLSKD_SENDMAIL_PATH`   | The sendmail binary (default `/usr/sbin/sendmail`)           |
+
 #### **YAML**
 ```yaml
 integrations:
@@ -1746,6 +1779,7 @@ integrations:
     from: ~
     to: ~
     base_url: ~
+    format: table
     smtp:
       host: ~
       port: 587
@@ -1955,7 +1989,7 @@ The data associated with the event that's invoking your script is stringified to
 
 #### **YAML**
 ```yaml
-integration:
+integrations:
   scripts:
     my_post_download_script:
       on:
@@ -2015,7 +2049,7 @@ If the VPN is enabled, exactly one VPN client must be configured.
 
 #### **YAML****
 ```yaml
-integration:
+integrations:
   vpn:
     enabled: false
     port_forwarding: false
@@ -2052,7 +2086,7 @@ Uploads are attempted up to the maximum configured retry count and then discarde
 
 #### **YAML**
 ```yaml
-integration:
+integrations:
   ftp:
     enabled: false
     address: ~
@@ -2081,7 +2115,7 @@ Notification API calls are made up to the maximum configured retry count and the
 | ------------------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | `--pushbullet`                        | `SLSKD_PUSHBULLET`                           | Determines whether Pushbullet integration is enabled                                               |
 | `--pushbullet-token`                  | `SLSKD_PUSHBULLET_ACCESS_TOKEN`              | The Pushbullet API access token                                                                    |
-| `--pushbullet-prefix`                 | `PUSHBULLET_NOTIFICATION_PREFIX`             | The prefix for notification titles                                                                 |
+| `--pushbullet-prefix`                 | `SLSKD_PUSHBULLET_NOTIFICATION_PREFIX`       | The prefix for notification titles                                                                 |
 | `--pushbullet-notify-on-pm`           | `SLSKD_PUSHBULLET_NOTIFY_ON_PRIVATE_MESSAGE` | Determines whether to send a notification when a private message is received                       |
 | `--pushbullet-notify-on-room-mention` | `SLSKD_PUSHBULLET_NOTIFY_ON_ROOM_MENTION`    | Determines whether to send a notification when the current user's name is mentioned in a chat room |
 | `--pushbullet-retry-attempts`         | `SLSKD_PUSHBULLET_RETRY_ATTEMPTS`            | The number of times failing API calls will be retried                                              |
@@ -2089,11 +2123,11 @@ Notification API calls are made up to the maximum configured retry count and the
 
 #### **YAML**
 ```yaml
-integration:
+integrations:
   pushbullet:
     enabled: false
     access_token: ~
-    notification_prefix: "From slskd:"
+    notification_prefix: "From cratedig:"
     notify_on_private_message: true
     notify_on_room_mention: true
     retry_attempts: 3
