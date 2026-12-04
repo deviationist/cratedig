@@ -33,8 +33,9 @@ From 2026-12-03:
 5. Preset `rekordbox` (the SDK default), step `bpm` only. Kept: the BPM,
    whether the tempo is constant, the confidence and the segments. No beat
    grid, no key.
-6. Out of scope: writing BPM tags to files; half/double-time (octave)
-   correction; the player's tempo control UI (a later round); Windows.
+6. Out of scope for this plan: half/double-time (octave) correction;
+   Windows. Writing BPM tags to files, a BPM column in the downloads table and
+   the player's tempo control are the next rounds (*What the tempo is for*).
 
 From 2026-12-04:
 
@@ -91,7 +92,7 @@ tempo. Conclusion: the measurement is trusted.
 
 ## Non-goals
 
-- Anything in decision 6.
+- The out-of-scope items in decision 6 (octave correction, Windows).
 - A setting that turns tempo on or off. The new setting only says where the
   helper is, as `player.ffmpeg` says where ffmpeg is.
 - Any change to the summary line, findings, verdict or lanes. The tempo is
@@ -101,6 +102,31 @@ tempo. Conclusion: the measurement is trusted.
   is under *Outside this repository*.
 - Tempo in the Docker image (decision 9).
 - A JSON Schema validator in the tests.
+
+## What the tempo is for: the next rounds
+
+This plan measures the tempo and stores it. Three features build on it, each
+a round of its own once this plan is done:
+
+1. **A BPM column in the downloads table**, read from the stored answer's
+   `tempo.bpm`.
+2. **Tempo control in the player**, reading the same value. Half and double
+   time are not the same tempo for matching.
+3. **The BPM written to the downloaded file's tag**, on rules any other BPM
+   writer on the same files can share:
+   - only where the file has no BPM tag; a tag that is there is never
+     replaced by a measurement;
+   - whole beats, since ID3 `TBPM` and MP4 `tmpo` hold integers;
+   - in place, never copy-and-rename, because another tool may have
+     hard-linked the file and a rename would split the links;
+   - a marker frame beside it (`TXXX:BPM_MEASURED`, holding the value
+     measured), so a reader can tell a measured tag from one a tag store
+     supplied; once something else writes a different BPM the marker no
+     longer matches and nothing has to clear it.
+   A library that reads the file's tag where it has no tempo of its own then
+   gets the measured BPM too.
+
+All three see a tempo only where the quality analysis ran (decision 4).
 
 ## What exists (the facts the slices rely on)
 
