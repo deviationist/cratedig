@@ -103,7 +103,7 @@ public class AnalysisContractTests
     [DocFact]
     public void The_schema_requires_exactly_the_four_tempo_keys()
     {
-        using var schema = JsonDocument.Parse(File.ReadAllText(Path.Combine(DocsDirectory()!, "player-analysis-provider.schema.json")));
+        using var schema = JsonDocument.Parse(File.ReadAllText(DocFile("player-analysis-provider.schema.json")));
         var tempo = schema.RootElement.GetProperty("properties").GetProperty("tempo");
 
         var required = tempo.GetProperty("required").EnumerateArray().Select(e => e.GetString()).OrderBy(k => k, StringComparer.Ordinal);
@@ -121,7 +121,7 @@ public class AnalysisContractTests
         {
             if (DocsDirectory() is null)
             {
-                Skip = "docs/ is not next to tests/ (the Docker build copies tests/ only); this check runs in the repository";
+                Skip = "the docs folder is not next to tests/ (the Docker build copies tests/ only); this check runs in the repository";
             }
         }
     }
@@ -131,7 +131,17 @@ public class AnalysisContractTests
         var root = RepositoryRoot();
         var docs = root is null ? null : Path.Combine(root, "docs");
 
-        return docs is not null && File.Exists(Path.Combine(docs, "player-analysis-provider.md")) ? docs : null;
+        // only a missing docs folder (the Docker build) skips; a missing file inside it must fail the tests
+        return docs is not null && Directory.Exists(docs) ? docs : null;
+    }
+
+    private static string DocFile(string name)
+    {
+        var path = Path.Combine(DocsDirectory()!, name);
+
+        Assert.True(File.Exists(path), $"docs/{name} is missing: the tempo doc checks need it (renamed or moved?)");
+
+        return path;
     }
 
     private static string RepositoryRoot()
@@ -149,7 +159,7 @@ public class AnalysisContractTests
 
     private static string FirstFenceAfter(string heading)
     {
-        var text = File.ReadAllText(Path.Combine(DocsDirectory()!, "player-analysis-provider.md"));
+        var text = File.ReadAllText(DocFile("player-analysis-provider.md"));
         var start = text.IndexOf("\n" + heading + "\n", StringComparison.Ordinal);
 
         Assert.True(start >= 0, $"the doc has no '{heading}' heading");
