@@ -7,24 +7,31 @@
 
 ## Quick Start
 
-### [System Requirements](https://github.com/slskd/slskd/blob/master/docs/system_requirements.md)
-### [Known Issues](https://github.com/slskd/slskd/blob/master/docs/known_issues.md)
+### [System Requirements](system_requirements.md)
+### [Known Issues](known_issues.md)
 
 ## Configuring slskd
 
-### [Application Configuration](https://github.com/slskd/slskd/blob/master/docs/config.md)
+### [Application Configuration](config.md)
+
+## What this fork adds
+
+### [Audio Conversion](audio-conversion.md)
+### [Player Analysis Provider](player-analysis-provider.md)
+### [Transfers Compare Provider](transfers-compare-provider.md)
+### [The Mac App (plan and status)](desktop-app-plan.md)
 
 ## Running slskd
 
-### [In Docker](https://github.com/slskd/slskd/blob/master/docs/docker.md)
-### [With a VPN](https://github.com/slskd/slskd/blob/master/docs/vpn.md)
-### [Behind a Reverse Proxy](https://github.com/slskd/slskd/blob/master/docs/reverse_proxy.md)
-### [In Relay Mode](https://github.com/slskd/slskd/blob/master/docs/relay.md)
+### [In Docker](docker.md)
+### [With a VPN](vpn.md)
+### [Behind a Reverse Proxy](reverse_proxy.md)
+### [In Relay Mode](relay.md)
 
 ## Building slskd from Source
 
-### [Build](https://github.com/slskd/slskd/blob/master/docs/build.md)
+### [Build](build.md)
 
 ## Troubleshooting
 
-### [Migrations](https://github.com/slskd/slskd/blob/master/docs/migrations.md)
+### [Migrations](migrations.md)
