@@ -1,0 +1,336 @@
+# Tempo: the `rbx-analyze` helper
+
+cratedig's built-in analyser can put a track's tempo into its answer. The
+measuring is done by a small executable, `rbx-analyze`, built from rbx-sdk at a
+pinned tag and run as a child process, one file at a time. This page is the
+single home for how that works: names, setting, pin, invocation, mapping,
+build script, bundle, CI, fixtures, guard and licence. Other docs point here.
+
+The answer's `tempo` block itself is part of the analysis contract:
+[player-analysis-provider.md](player-analysis-provider.md#tempo). The setting
+is in [config.md](config.md#audio-analysis).
+
+Only the Apple Silicon Mac app (`aarch64-apple-darwin`) carries the helper. The
+Docker image has none and answers on the quality-only label.
+
+## Names and the version label
+
+- `provider.name` is `cratedig`.
+- `provider.version` is `cratedig-v<Q>` without a working helper and
+  `cratedig-v<Q>+t<T>` with one. `Q` is the version of the quality rules
+  (`BuiltinAnalyser.QualityVersion`, starting at 1). `T` is the version of the
+  tempo expectations (`TempoTool.Version`, starting at 1). The answer's id stays
+  `<audio checksum>-<label>`.
+- A **working helper**: the setting names an executable, and
+  `<helper> --version` exits 0 within 10 seconds with one line matching
+  `^rbx-analyze \S+ \(rbx-sdk \S+, upstream \S+\)$`. This is checked once while
+  the server starts, and again when the setting changes. The line is logged. A
+  helper that fails the check is no helper: one warning in the log, and the
+  label has no `+t`.
+- A new quality rule raises `Q`. A changed `expected-tempo.json` raises `T` (see
+  *The guard*). An SDK bump that moves no number and keeps the upstream tag
+  raises nothing.
+- There is no alias for the old `slskd-v1`. On the first start with this change
+  the store drops every `slskd-v1` answer, and downloads are analysed again as
+  their rows are shown, as after any version change.
+
+## The setting
+
+`player.analysis.builtin.tempo_tool`, `--player-analysis-tempo-tool`,
+`SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL`: the `rbx-analyze` executable, by name on the
+`PATH` or by absolute path.
+
+- **Default empty: no tempo, label `cratedig-v<Q>`.**
+- Read only when `player.analysis.source` is `builtin`.
+- Not validated as an option. The check above decides whether it is a helper.
+- There is no switch that turns tempo on or off apart from this path. The tempo
+  is measured only as part of the quality analysis.
+
+## The pin
+
+`rbx-sdk.env`, at the repository root, holds the rbx-sdk release the helper is
+built from:
+
+```
+RBX_SDK_TAG=v0.4.1
+```
+
+- Exactly one line contains the marker `RBX_SDK_TAG=`, holding exactly one tag
+  `v<N>.<N>.<N>[-<pre>]`. Comments never contain the marker.
+- The file is **never sourced by a shell**. `bin/build-rbx-analyze` reads it
+  with the fixed pattern `^RBX_SDK_TAG=(v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?)$`
+  and fails unless exactly one line matches. Workflows ask the script
+  (`--print-tag`) rather than parse the file themselves.
+- The pinned tag must contain `tools/rbx-analyze` and `scripts/build-helper.sh`.
+  `v0.4.1` does.
+
+`rbx-sdk.consumer`, also at the root, declares the pin to rbx-sdk's consumer
+bump (`scripts/bump-consumers.sh`, format version 1):
+
+```
+version 1
+pin rbx-sdk.env 1 RBX_SDK_TAG=
+gate none
+```
+
+`gate none`: the gate needs an Apple Silicon Mac, so the bump's pull request
+runs the `tempo.yml` workflow, which is the gate. There are no `lock` or `copy`
+lines: cratedig has no Cargo manifest, and the toolchain comes with the rbx-sdk
+checkout.
+
+The pin moves by the consumer bump, or by hand in a pull request of its own
+that changes `rbx-sdk.env` and nothing else.
+
+## The invocation
+
+The one definition, used by the server and by the expectations script:
+
+```
+<helper> --steps bpm --preset rekordbox -- <absolute path>
+```
+
+- One file per run, at the lowest CPU priority, started **after** the ffmpeg
+  decode has finished.
+- The step and the preset are named even though they are the defaults, so a
+  later SDK default cannot move the numbers unnoticed. `--` keeps a path that
+  starts with `-` a path.
+- Kept from the answer: the BPM, whether the tempo is constant, the confidence
+  and the segments. No beat grid, no key.
+- **Timeout: a fixed 60 seconds from the helper's start.** It starts after the
+  decode, so the file has just been read and is warm in the page cache. The
+  helper decodes it again itself and analyses the head: well under a second for
+  a track and a few seconds for a long mix, even at idle priority. Sixty
+  seconds leaves a wide margin and caps what a stuck helper can add to an
+  answer at one minute.
+
+| Exit | Means | `tempo` | Logged |
+|---|---|---|---|
+| 0 | analysed | from the line, if it passes the mapping below | a rejected line: warning |
+| 1 | the file could not be decoded (a `failed` line) | none | debug, with `error.kind` |
+| 2 | usage error (a bug on cratedig's side) | none | warning |
+| 3 | output failure | none | warning |
+| other, killed, timeout, cannot start | | none | warning |
+
+If the helper is missing, times out or fails, `tempo` is left out and the rest
+of the answer stands. A tempo that failed on one file leaves an answer that is
+stored like any other.
+
+## From the helper's line to the `tempo` block
+
+The same rule in C# and in the expectations script. The block is filled **only**
+from exit 0 with exactly one line, `schema_version` 1, `status` `analyzed` and
+`bpm.status` `ok`. Any missing or out-of-range field means no tempo. The echoed
+`path` is not compared: one file per run makes it redundant, and it is lossy
+UTF-8, so a file name that is not valid UTF-8 would lose its tempo for nothing.
+
+| Contract field | From the helper's `bpm` step |
+|---|---|
+| `bpm` | `bpm_x100 / 100` (Rekordbox's own precision); `bpm_x100` must be above 0 |
+| `constant` | `constant_tempo` |
+| `confidence` | `round(confidence * 100) / 100`; must be within 0 to 1 |
+| `segments[].from`, `.to` | `round(from_ms) / 1000`, `round(to_ms) / 1000`; `from <= to` |
+| `segments[].bpm` | `round(bpm * 100) / 100`; above 0 |
+
+`round` is round-half-to-even on the scaled value (Python's `round`, C#'s
+`Math.Round(x, MidpointRounding.ToEven)`), then one division. Results are
+compared as numbers (parsed doubles), never as text. `first_beat_ms` and `beats`
+are not carried. There is no octave correction: a track Rekordbox shows at 86
+may be measured at 172, and both are recorded as measured.
+
+## The build script
+
+`bin/build-rbx-analyze`, one script for a person and for CI.
+
+| Mode | What it does |
+|---|---|
+| `--print-tag` | Prints the pinned tag and nothing else. |
+| `[--source DIR] [--output OUT]` | Builds. With `--source` it uses that rbx-sdk checkout (CI: checked out by `actions/checkout`). Without it, it clones rbx-sdk at the tag from `RBX_SDK_URL` into `dist/.build/rbx-sdk/<tag>`, with the person's own access. Either way it refuses a checkout whose `HEAD` is not the tag's commit or whose `[workspace.package] version` is not the tag without the `v`. Then it installs the toolchain there with `rustup`, runs rbx-sdk's `scripts/build-helper.sh --out <work>` (host target; on macOS with `MACOSX_DEPLOYMENT_TARGET` set to the app's minimum, 13.0), checks the `.sha256` with `shasum -a 256 -c` (or `sha256sum -c`), and checks that the version line names `rbx-sdk <tag without v>`. It writes `OUT/` and `OUT.source/` (below) and `OUT.built-by` (the SHA-256 of `rbx-sdk.env` and the script). Default `OUT`: `dist/rbx-analyze`. |
+| `--verify OUT` | Checks a prebuilt `OUT/` (a downloaded artifact): every file below present, `rbx-analyze.sha256` matches, `VERSION` and the binary's own `--version` agree and name the pinned SDK version. |
+| `--check-source ARCHIVE` | Unpacks the source archive into a temporary folder and builds `rbx-analyze` from it offline (`cargo build --release --locked --offline`, with an empty temporary `CARGO_HOME`), then checks that this build's `--version` equals the shipped one. Proves the archive is complete. |
+
+Any failure prints one `build-rbx-analyze:` line and exits 1. The script never
+reads a secret.
+
+### The bundle
+
+`OUT/`, and `Contents/Resources/rbx/` in the app:
+
+| File | What |
+|---|---|
+| `rbx-analyze`, `rbx-analyze.sha256` | the helper and its checksum |
+| `VERSION` | its `--version` line |
+| `COPYRIGHT` | rbx-sdk's notice, unchanged |
+| `LICENSE.GPL-2.0` | rbx-sdk's `LICENSE` |
+| `LICENSE.GPL-3.0` | the GPL-3.0 text (the binary's licence), from rbx-sdk's `licenses/` |
+| `Cargo.lock` | rbx-sdk's, at the tag: every dependency and version built |
+| `THIRD-PARTY.txt` | every crate linked into the helper: name, version, licence, repository, and its licence files |
+| `SOURCE.txt` | the source pointer, below |
+
+`SOURCE.txt` names: the helper version; the rbx-sdk tag and commit; the rbxport
+tag and repository (unmodified); the toolchain; `scripts/build-helper.sh` at that
+tag, run by `bin/build-rbx-analyze` in cratedig; that the binary is
+GPL-3.0-or-later and why (see *Licence*); and that the complete source is the
+asset `rbx-analyze-source-<tag>.tar.gz` attached to the cratedig release the app
+came from.
+
+### The source archive
+
+`OUT.source/` holds `rbx-analyze-source-<tag>.tar.gz` and its `.sha256`. It is
+never copied into the app. It contains:
+
+- rbx-sdk at the tag (`git archive` of the checkout);
+- `vendor/`, from `cargo vendor --locked`: every Rust dependency, rbxport's
+  crates included;
+- the cargo configuration that points the build at `vendor/`;
+- rbx-sdk's `Cargo.lock` and `rust-toolchain.toml`;
+- cratedig's `bin/build-rbx-analyze` and this page;
+- `BUILD.txt` with the offline build command.
+
+The release workflow attaches this archive to every release that carries the
+helper. `SOURCE.txt` and the app's About line point at that release asset.
+
+### In the Mac app
+
+The app copies the helper into `Contents/Resources/rbx/`, signs it one binary at
+a time innermost first (as it does ffmpeg), then the app, and checks the app
+strictly, also inside the `.dmg`. `Settings.swift` locates it, and the server
+gets `SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL=<app>/Contents/Resources/rbx/rbx-analyze`.
+The About line names the helper, its licence and the source.
+
+## CI
+
+- **`.github/workflows/rbx-analyze.yml`**: reusable (`workflow_call`, input
+  `check-source`, the one secret passed explicitly) and `workflow_dispatch`. One
+  job, `helper`, on `macos-15`, with `permissions: contents: read`, holding
+  **only** `RBX_SDK_DEPLOY_KEY`:
+  1. check out cratedig (`persist-credentials: false`);
+  2. if the secret is empty, fail with `::error::RBX_SDK_DEPLOY_KEY is not set.
+     The tempo helper is built from rbx-sdk, which needs a read-only deploy key:
+     see docs/tempo-helper.md` and exit 1;
+  3. `bin/build-rbx-analyze --print-tag`;
+  4. `actions/checkout` of rbx-sdk at that tag with
+     `ssh-key: ${{ secrets.RBX_SDK_DEPLOY_KEY }}`, `persist-credentials: false`,
+     `path: dist/.build/rbx-sdk`. The key is gone when the step ends, before cargo
+     runs;
+  5. `bin/build-rbx-analyze --source dist/.build/rbx-sdk --output dist/rbx-analyze`,
+     with no secret in its environment;
+  6. with `check-source`: `bin/build-rbx-analyze --check-source …`;
+  7. upload `dist/rbx-analyze` and `dist/rbx-analyze.source` as the artifact
+     `rbx-analyze`.
+- **`macos.yml`**: its `helper` job calls the reusable workflow with
+  `check-source: true`. The `release` job has `needs: helper`, downloads the
+  artifact and passes the directory down (`bin/release-macos … --rbx-analyze
+  DIR`), where `publish-macos` runs `--verify` on it. The release job holds the
+  signing and update keys and never the deploy key; the helper job holds the
+  deploy key and never the others. **No cargo build runs with a signing key,
+  keychain or update key in its environment.**
+- **`tempo.yml`**: on pull requests to `main` and `workflow_dispatch`, with a
+  path filter: `rbx-sdk.env`, `bin/build-rbx-analyze`, `bin/tempo-expectations`,
+  `bin/check-tempo-version`, `tests/fixtures/tempo/**`,
+  `src/slskd/Player/Builtin/Tempo*`, `src/slskd/Player/Builtin/Report.cs`,
+  `tests/slskd.Tests.Unit/Player/Tempo*`, `.github/workflows/tempo.yml` and
+  `.github/workflows/rbx-analyze.yml`. Jobs: `helper` (the reusable one),
+  `expectations` (`macos-15`, `needs: helper`, no secret) and `guard`
+  (`ubuntu-latest`, no secret).
+- **`player.yml`**: on pull requests to `main` touching `src/slskd/Player/**` or
+  `tests/slskd.Tests.Unit/Player/**`: the Player unit tests on `ubuntu-latest`,
+  no secret.
+
+**The secret.** `RBX_SDK_DEPLOY_KEY` is the private half of a read-only deploy
+key on rbx-sdk, stored as an Actions secret on this repository. It is used for
+the rbx-sdk checkout and nothing else. rbx-sdk's own dependencies (rbxport's
+crates) come from a public repository over HTTPS and need no credential. A fork,
+or a pull request from a fork, gets no secrets: the helper job then fails with
+the message above, and nothing else in the build depends on it.
+
+## Fixtures and the expectations
+
+`tests/fixtures/tempo/generate.py <dir>` (run with `python3 -I`, standard
+library only, no randomness) writes WAV files at 44.1 kHz, 16-bit, stereo. The
+click is a decaying 60 Hz thump on every beat, as in rbx-sdk's own build check.
+
+| Name | How |
+|---|---|
+| `click-86.wav`, `click-100.wav`, `click-128.wav`, `click-140.wav`, `click-174.wav` | Python, 30 s at that tempo |
+| `click-128.aiff`, `click-128.aif` | Python, with its own AIFF writer (the `aifc` module is gone since Python 3.13) |
+| `change-120-126.wav` | Python, 30 s at 120, then 30 s at 126 |
+| `silence-10s.wav`, `short-2s.wav`, `empty.wav`, `not-audio.mp3` | Python: silence; 2 s at 128; 0 bytes; a line of text |
+| `click-128.flac`, `click-128-alac.m4a` | any ffmpeg on the `PATH`, from `click-128.wav`. Lossless, so the decoded audio, and the numbers, do not depend on which ffmpeg |
+| `click-128-10s.mp3`, `click-128-10s-aac.m4a` | **committed** in `tests/fixtures/tempo/`, about 10 s each, made once with the commands below. A lossy encode depends on its encoder, so these are never made again in CI; replacing one is a deliberate change |
+
+The two lossy files are made once from the generated `click-128.wav`, cut to 10
+seconds:
+
+```
+ffmpeg -i click-128.wav -t 10 -c:a libmp3lame -b:a 192k click-128-10s.mp3
+ffmpeg -i click-128.wav -t 10 -c:a aac -b:a 192k click-128-10s-aac.m4a
+```
+
+`tests/fixtures/tempo/expected-tempo.json`:
+
+```json
+{
+  "target": "aarch64-apple-darwin",
+  "upstream": "v1.11.0",
+  "invocation": "--steps bpm --preset rekordbox",
+  "fixtures": {
+    "click-128.wav": { "exit": 0, "schema_version": 1, "status": "analyzed", "bpm": "ok",
+                       "tempo": { "bpm": 128.0, "constant": true, "confidence": 0.97,
+                                  "segments": [ { "from": 0.0, "to": 30.0, "bpm": 128.0 } ] } },
+    "silence-10s.wav": { "exit": 0, "schema_version": 1, "status": "analyzed", "bpm": "not_found", "tempo": null },
+    "not-audio.mp3": { "exit": 1, "schema_version": 1, "status": "failed", "bpm": null, "tempo": null }
+  }
+}
+```
+
+The values above are illustrative. `upstream` is the `upstream <tag>` of the
+helper's `--version`: a new upstream release changes the file even when every
+number stays, and so raises `T`. The SDK's own version, timings and paths are not
+recorded: an SDK-only bump with the same numbers changes nothing. Keys are
+sorted, with a two-space indent and a newline at the end. `tempo` is exactly
+what the server answers.
+
+`bin/tempo-expectations --helper PATH (--check | --write) [--keep DIR] [--any-target]`
+generates the fixtures, runs the helper on each with the invocation above, maps
+each result by the mapping above, applies the sanity rules, then compares with
+or writes the file.
+
+- `--check` compares parsed values (numbers as doubles), prints a readable diff
+  and exits 1 on any difference. It refuses a helper whose target differs from
+  the file's `target` unless `--any-target` is given.
+- `--keep` leaves the fixtures in `DIR` for the .NET tests.
+- It takes ffmpeg from the `PATH`; only the two lossless encodes need it.
+
+**Sanity rules**, in `--check` and `--write` alike: a `click-<n>` fixture with a
+tempo measures within 0.05 of `n`, `2n` or `n/2` (the octave choice is recorded,
+not judged); `silence-10s`, `empty` and `not-audio` have no tempo. A failure
+there means the helper is wrong, not the expectations: exit 1 with that message.
+
+**Regenerating.** Take the `expectations` job's output from the `tempo.yml` run,
+or run `bin/tempo-expectations --helper <helper> --write` on an Apple Silicon
+Mac with a helper built by `bin/build-rbx-analyze`. Then raise `T`.
+
+## The guard
+
+`bin/check-tempo-version [--base REF]` (default `origin/main`): when
+`expected-tempo.json` exists at the base and differs at `HEAD` (or is gone), the
+line `public const int Version = <T>;` in `src/slskd/Player/Builtin/TempoTool.cs`
+must hold a higher `T` at `HEAD`. Otherwise it exits 1 with "the tempo
+expectations changed: raise TempoTool.Version". The file appearing for the first
+time passes. A raise without an expectations change passes.
+
+## Test variables
+
+`CRATEDIG_TEST_TEMPO_TOOL` (a helper) and `CRATEDIG_TEST_TEMPO_FIXTURES` (a
+`--keep` directory). Without both, or before `expected-tempo.json` exists, the
+tests that need a real helper return early, as the ffmpeg tests do. Automated
+tests never need the deploy key.
+
+## Licence
+
+rbx-sdk's source is GPL-2.0-or-later. **A built `rbx-analyze` is
+GPL-3.0-or-later**, because LAME comes in through `mp3lame-sys` (LGPL-3.0). The
+rbx-sdk `LICENSE` holds the GPL-2.0 text only, which is why the bundle also
+carries `LICENSE.GPL-3.0`. The helper runs as a separate process and is shipped
+with its notices (`COPYRIGHT`, `THIRD-PARTY.txt`), a source pointer
+(`SOURCE.txt`) and, per release, the source archive described above.
