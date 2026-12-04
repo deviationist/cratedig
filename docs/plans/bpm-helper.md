@@ -56,7 +56,6 @@ From 2026-12-04:
     release workflow attaches an archive of rbx-sdk at the pinned tag with its
     Rust dependencies vendored, the lock file, and the build script and its
     notes. `SOURCE.txt` and the About line point at that release asset.
-    rbx-sdk stays private; the archive can go once rbx-sdk is public.
 11. **The macOS helper job runs on pull requests**, with a narrow path filter.
 
 **Calibration (done 2026-12-03).** 40 random analysed tracks from a Rekordbox
@@ -717,8 +716,7 @@ tag are gone.
 - **Later, in rbx-sdk**: the licence inventory belongs in its
   `scripts/build-helper.sh`, beside the binary it describes; a Windows build
   will need it too. When rbx-sdk takes it over, `bin/build-rbx-analyze` copies
-  its output instead of making it. When rbx-sdk is public, the source archive
-  can go and `SOURCE.txt` and the About line point at the public tag.
+  its output instead of making it.
 - **Later, the Docker image** (decision 9): a build stage that runs
   `bin/build-rbx-analyze` with the key as a BuildKit secret, and the setting
   in the image. Its answers then move to `cratedig-v1+t1` on their own; no
@@ -758,30 +756,17 @@ Risks for review:
 6. **The re-analysis after the upgrade**: every install, the Docker image
    included, drops its `slskd-v1` answers on the first start and analyses
    rows again as they are shown, one at a time on the desktop.
-7. **The source archive is public with each release.** Releases of this
-   repository are public, so each one makes rbx-sdk's source at the pinned
-   tag public, although the repository stays private. That is what the GPL
-   asks for; it is stated here so it surprises nobody. See *Open question*.
-8. **Archive size and completeness**: `cargo vendor` brings every Rust
+7. **Archive size and completeness**: `cargo vendor` brings every Rust
    dependency into the archive; `--check-source` on every release proves it
    builds offline, and its size shows in the release log.
-9. **The credential**: read-only, referenced only in the helper job's secret
+8. **The credential**: read-only, referenced only in the helper job's secret
    check and its checkout step, removed when that step ends; the release job
    never sees it. Forks and pull requests from forks get no secrets: their
    `helper` job fails with the clear message, which is intended; `guard` and
    `player.yml` still run.
-10. **The tempo-change fixture may come out constant**: expectations record
+9. **The tempo-change fixture may come out constant**: expectations record
     behaviour, not correctness; only the sanity rules judge.
 
-## Open question
+## Open questions
 
-1. **Is a public source archive per release intended, given that rbx-sdk
-   stays private?** Decision 10 attaches it to every release that carries the
-   helper, and this repository's releases are public, so rbx-sdk's code at the
-   pinned tag becomes public with the first such release. The GPL leaves no
-   way to give the binary to everyone and the source to no one: a written
-   offer instead of the archive would still oblige handing the source to
-   anyone who asks. **Recommendation: yes, go ahead as decided**, and treat
-   the first release with the helper as the point where rbx-sdk's code at that
-   tag is public; making the repository itself public then costs nothing more
-   and lets the archive go.
+None.

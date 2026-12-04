@@ -52,8 +52,7 @@ can cratedig measure a track's tempo itself.
 11. **The helper's source is attached to every release that carries it**: an
     archive of rbx-sdk at the pinned tag with its Rust dependencies vendored,
     the lock file, and the build script and its notes; `SOURCE.txt` and the
-    About line point at it. rbx-sdk stays private; the archive can go once it
-    is public (2026-12-04).
+    About line point at it (2026-12-04).
 
 The rest of this page keeps the comparison that led here.
 
@@ -300,8 +299,7 @@ This is a reading of the texts, not legal advice.
   clean, which is a second reason for the helper.
 - Either way, the same source duty reaches **every recipient** on macOS and
   Windows. For the helper it is met by the release asset (decided list,
-  item 11); since releases are public, that makes rbx-sdk's code at the
-  pinned tag public too.
+  item 11).
 - LAME's LGPL: a statically linked LGPL library inside a GPL program is fine;
   the notice and the source pointer cover it. If upstream gates the encoder
   behind a feature the question disappears.
@@ -361,9 +359,6 @@ Answered on 2026-12-03 (decided list): 2 (built in cratedig's CI, item 3),
 confidence and segments; no grid: item 6), 5 (a two-part version label:
 item 4), 6 (only as part of the quality analysis: item 5), and on 2026-12-04
 1 for the helper (its source is attached to every release: item 11).
-
-Still open: whether that public archive is intended while rbx-sdk stays
-private (`docs/plans/bpm-helper.md`, *Open question*).
 
 LAME (old question 7) stays linked in: it makes the helper binary
 GPL-3.0-or-later, which the plan ships with the notices.
