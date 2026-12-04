@@ -42,6 +42,7 @@ describe('the remembered track', () => {
     writeLast(
       {
         at: 42,
+        bpmTag: 124,
         file: '/downloads/x.flac',
         format: 'flac',
         id: ID,
@@ -53,6 +54,7 @@ describe('the remembered track', () => {
     );
     expect(readLast(storage)).toEqual({
       at: 42,
+      bpmTag: 124,
       file: '/downloads/x.flac',
       format: 'flac',
       id: ID,

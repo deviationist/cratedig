@@ -59,6 +59,7 @@ describe('previous and next', () => {
     expect.hasAssertions();
     expect(neighbours(list, 'a.flac').next).toStrictEqual({
       artist: null,
+      bpmTag: null,
       file: null,
       format: 'mp3',
       id: 'd.mp3',

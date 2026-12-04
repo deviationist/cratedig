@@ -60,6 +60,8 @@ export const readLast = (storage = store('sessionStorage')) => {
 
     return {
       at: Number.isFinite(value.at) && value.at > 0 ? value.at : 0,
+      bpmTag:
+        Number.isFinite(value.bpmTag) && value.bpmTag > 0 ? value.bpmTag : null,
       id: value.id,
       format: typeof value.format === 'string' ? value.format : '',
       file:

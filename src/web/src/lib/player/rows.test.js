@@ -35,6 +35,7 @@ describe('which rows play', () => {
   it('holds the row by its id, titled by its file name', () => {
     expect(trackOf(row())).toEqual({
       artist: null,
+      bpmTag: null,
       file: null,
       // so the player can ask the browser whether it plays the file as it is
       format: 'aiff',
@@ -42,5 +43,11 @@ describe('which rows play', () => {
       title: '01 Track.aiff',
       username: 'somebody',
     });
+  });
+
+  it('carries the file’s own BPM tag, for the tempo control where nothing was measured', () => {
+    expect(trackOf({ ...row(), bpmTag: 124 }).bpmTag).toBe(124);
+    expect(trackOf({ ...row(), bpmTag: 0 }).bpmTag).toBeNull();
+    expect(trackOf({ ...row(), bpmTag: 'x' }).bpmTag).toBeNull();
   });
 });

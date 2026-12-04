@@ -1,3 +1,4 @@
+import { tagBpmText } from '../../lib/player/tempo';
 import {
   bpmAt,
   clampPct,
@@ -104,9 +105,44 @@ const useHoldRepeat = (onStep, disabled) => {
 
 export const PANEL_ID = 'player-tempo-panel';
 
+// the BPM the change is from: the measured one, or the file's own tag, which
+// says so, since a tag is only what someone typed in
+const FromBpm = ({ bpm, changes, from }) => {
+  if (!bpm) {
+    return null;
+  }
+
+  const tag = from === 'tag';
+  const title = tag
+    ? 'The file’s own BPM tag: no tempo was measured'
+    : changes
+      ? 'The measured tempo at the start: this track’s tempo changes'
+      : 'The measured tempo';
+
+  return (
+    <span
+      className="player-tempo-from"
+      title={title}
+    >
+      {tag
+        ? `from ${tagBpmText(bpm)}, the file’s tag`
+        : `from ${bpm.toFixed(2)}`}
+    </span>
+  );
+};
+
 export const TempoControl = ({ changes, onOpen, open, player, shape }) => {
-  const { bpm, fader, masterTempo, match, matchBpm, measuring, pct, range } =
-    player.tempo;
+  const {
+    bpm,
+    bpmFrom,
+    fader,
+    masterTempo,
+    match,
+    matchBpm,
+    measuring,
+    pct,
+    range,
+  } = player.tempo;
   const matching = match !== null;
   const way = direction(pct);
   const change = signed(pct, range);
@@ -288,23 +324,17 @@ export const TempoControl = ({ changes, onOpen, open, player, shape }) => {
             />
             <span className="player-tempo-unit">BPM</span>
           </div>
-          {/* the change, and -- smaller -- the measured BPM it is from */}
+          {/* the change, and -- smaller -- the BPM it is from: the measured
+              one, else the file's own tag, which says so */}
           <div className="player-tempo-sub">
             <span className={`player-tempo-change player-tempo-${way}`}>
               {change}
             </span>
-            {bpm ? (
-              <span
-                className="player-tempo-from"
-                title={
-                  changes
-                    ? 'The measured tempo at the start: this track’s tempo changes'
-                    : 'The measured tempo'
-                }
-              >
-                from {bpm.toFixed(2)}
-              </span>
-            ) : null}
+            <FromBpm
+              bpm={bpm}
+              changes={changes}
+              from={bpmFrom}
+            />
           </div>
           <div className="player-tempo-row">
             <button
