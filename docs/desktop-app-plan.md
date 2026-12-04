@@ -850,13 +850,16 @@ install.
   fader moved while the track plays changes only how fast it plays. Now Playing
   reports the real rate, a new page resets the tempo, and the debug bridge's
   state shows `rate`, `defaultRate`, `keepsPitch`, `varispeedRate`,
-  `timePitchRate`, `readsDownload` and `engineRunning`. With the Signalsmith
-  player on (the default), a moved tempo is heard through Signalsmith Stretch in
-  the page's Web Audio instead, the app's player kept in time and silenced
-  through its volume. That adds no second Now Playing row: WebKit gives an
-  AudioContext one only when `navigator.audioSession.type` is `playback`, which
-  the page sets only in browsers. WIDE's bottom, −100%, reaches the app as a
-  pause, never a rate of 0.
+  `timePitchRate`, `readsDownload` and `engineRunning`. Every tempo is the
+  app's: the browsers' Signalsmith player (`lib/player/stretch.js`) is not used
+  in the app, and its setting is not shown there. For a day it was, heard in
+  place of the app's player whenever the tempo was off 0%; the two handed the
+  sound over at each pass through 0% (the app's player switched at once, a
+  stretcher's fade, up to 100 ms apart), the track was fetched and decoded
+  whole in the page rather than read from disk, and AVAudioEngine had already
+  made the tempo gapless. The tag `pre-app-without-signalsmith` is that state,
+  to compare. WIDE's bottom, −100%, reaches the app as a pause, never a rate
+  of 0.
 - **A debug bridge** (`DebugBridge.swift`), only when the app is started with
   `CRATEDIG_DEBUG_PORT`: a local port with a token file (0600 in the app's
   folder) that runs JavaScript in the page (`POST /eval`), sends media commands

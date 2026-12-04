@@ -1,11 +1,12 @@
 /*
  * The tempo control's sound through Signalsmith Stretch, in place of the
- * player's own time-stretch. An experimental player setting, off by default
- * (stretchSetting.js).
+ * browser's own time-stretch. A player setting, on by default
+ * (stretchSetting.js); a browser's only, as the Mac app plays every tempo
+ * itself (NativeAudio.swift, AVAudioEngine), without a gap.
  *
  * Why. Changing an element's rate on Apple's media stack drops the sound for
- * half a second to two seconds each time (Safari, and the Mac app's player);
- * Chromium does better but not cleanly. Signalsmith Stretch is built for
+ * half a second to two seconds each time (Safari); Chromium does better but
+ * not cleanly, and its own stretch, built for speech, smears music. Signalsmith Stretch is built for
  * music and takes a new rate in its next block, with no gap. The library is
  * `signalsmith-stretch` 1.3.2 on npm: MIT, published by its author, the same
  * four files as the web release in the author's own repository, no
@@ -15,9 +16,7 @@
  * track, previous and next, and Media Session are still the element's,
  * exactly as before; it keeps playing at the tempo, silenced. The stretcher
  * stands in for its sound only: it follows the element (where it is, whether
- * it plays, how fast) and is put back in step if the two drift apart. In the
- * Mac app the element is the app's player in the shape of one
- * (nativeAudio.js).
+ * it plays, how fast) and is put back in step if the two drift apart.
  *
  * The whole track at once. The element's own address is fetched and decoded
  * whole, at the context's rate, and handed to the stretcher in one piece: no
@@ -41,10 +40,9 @@
  *
  * On Apple's players the stretcher keeps time instead (`leads`). A WebKit
  * element fed to Web Audio stops at any rate but 1: measured in headless
- * WebKit, its clock stood still for as long as the rate was off 1, and the
- * Mac app's player drops its sound at each change. Followed, the stretcher
- * would stop or jump back with it. So there the element is put where the
- * stretcher is whenever the two drift apart, silenced as before: the bar,
+ * WebKit, its clock stood still for as long as the rate was off 1. Followed,
+ * the stretcher would stop or jump back with it. So there the element is put
+ * where the stretcher is whenever the two drift apart, silenced as before: the bar,
  * the waveform, Media Session and the end of the track still read the
  * element, and the element's own stalls are not heard.
  *
@@ -94,8 +92,7 @@ export const UPDATE_S = 0.05;
 export const TICK_MS = 250;
 
 // how near the element must land to where it was put for its seek to count
-// as that one: the Mac app's player reports where it landed, which can be a
-// little off
+// as that one: an element reports where it landed, which can be a little off
 export const PLACED_S = 0.05;
 
 // the longest track decoded whole: about 350 MB at 48 kHz. a longer one (a

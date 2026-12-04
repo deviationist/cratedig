@@ -520,9 +520,8 @@ describe('following the element', () => {
 });
 
 describe('keeping time, on Apple’s players', () => {
-  // a WebKit element fed to Web Audio stands still at any rate but 1, and the
-  // Mac app's player drops its sound at each change: there the stretcher
-  // keeps time, and the element is put where it is
+  // a WebKit element fed to Web Audio stands still at any rate but 1 (Safari):
+  // there the stretcher keeps time, and the element is put where it is
 
   afterEach(() => {
     jest.useRealTimers();

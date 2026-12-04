@@ -1,5 +1,6 @@
 import * as api from '../../lib/player/api';
 import { liveGraph } from '../../lib/player/audioGraph';
+import { resetNativeAudio } from '../../lib/player/nativeAudio';
 import {
   MASTER_TEMPO_KEY,
   settingOn,
@@ -7,7 +8,7 @@ import {
   TEMPO_KEY,
 } from '../../lib/player/remember';
 import { trackOf } from '../../lib/player/rows';
-import { STRETCH_KEY } from '../../lib/player/stretchSetting';
+import { STRETCH_KEY, STRETCH_SETTING } from '../../lib/player/stretchSetting';
 import { PlayerProvider, usePlayer } from './PlayerContext';
 import { changeSetting } from './settings';
 import { resetStretch } from './useStretch';
@@ -94,6 +95,113 @@ describe('the time-stretch setting', () => {
     changeSetting(STRETCH_KEY, false);
 
     expect(settingOn(STRETCH_KEY)).toBe(false);
+  });
+
+  it('is shown in a browser only: the Mac app plays every tempo itself', () => {
+    expect(STRETCH_SETTING.shown()).toBe(true);
+
+    window.webkit = { messageHandlers: { cratedig: { postMessage() {} } } };
+    window.cratedigNativeAudio = true;
+
+    try {
+      expect(STRETCH_SETTING.shown()).toBe(false);
+    } finally {
+      delete window.webkit;
+      delete window.cratedigNativeAudio;
+    }
+  });
+});
+
+// the Mac app plays the track and every tempo itself (NativeAudio.swift,
+// AVAudioEngine): Signalsmith is never built there, the setting on or off, and
+// the tempo goes to the app as a rate
+describe('the player in the Mac app', () => {
+  let container;
+  let player;
+  let postMessage;
+
+  const moveTo = async (pct) => {
+    await act(async () => {
+      player.setTempo(pct);
+    });
+    await flush();
+  };
+
+  const Probe = () => {
+    player = usePlayer();
+    return null;
+  };
+
+  beforeEach(async () => {
+    localStorage.clear();
+    resetStretch();
+    resetNativeAudio();
+    localStorage.setItem(TEMPO_KEY, 'on');
+    localStorage.setItem(MASTER_TEMPO_KEY, 'on');
+    localStorage.setItem(STRETCH_KEY, 'on');
+    postMessage = jest.fn();
+    window.webkit = { messageHandlers: { cratedig: { postMessage } } };
+    window.cratedigNativeAudio = true;
+    api.getTags.mockResolvedValue({});
+    api.getTicket.mockResolvedValue({ analysis: false, ticket: 't' });
+    // a graph that is there, so only the app's own rule keeps Signalsmith out
+    liveGraph.mockReturnValue({
+      context: { createGain: gainNode, currentTime: 0 },
+      taps: { bus: {}, element: { gain: new Param() } },
+    });
+    window.fetch = () => {};
+    jest.spyOn(window, 'fetch');
+    SignalsmithStretch.mockResolvedValue(fakeNode());
+
+    container = document.createElement('div');
+    document.body.append(container);
+
+    await act(async () => {
+      ReactDOM.render(
+        <PlayerProvider>
+          <Probe />
+        </PlayerProvider>,
+        container,
+      );
+    });
+
+    await act(async () => {
+      player.toggle(trackOf(row));
+    });
+  });
+
+  afterEach(() => {
+    ReactDOM.unmountComponentAtNode(container);
+    container.remove();
+    resetStretch();
+    resetNativeAudio();
+    jest.restoreAllMocks();
+    delete window.fetch;
+    delete window.webkit;
+    delete window.cratedigNativeAudio;
+  });
+
+  it('never builds Signalsmith, and sends the tempo to the app as a rate', async () => {
+    expect.hasAssertions();
+
+    await moveTo(4);
+    await moveTo(-3);
+    await moveTo(0);
+    await moveTo(8);
+
+    expect(SignalsmithStretch).not.toHaveBeenCalled();
+    expect(window.fetch).not.toHaveBeenCalled();
+
+    const sent = postMessage.mock.calls.map(([message]) => message);
+    const rates = sent
+      .filter((message) => message.op === 'rate')
+      .map((message) => message.value);
+
+    expect(rates.at(-1)).toBeCloseTo(1.08);
+    // and the app's player is never silenced for it
+    expect(sent).not.toContainEqual(
+      expect.objectContaining({ op: 'volume', value: 0 }),
+    );
   });
 });
 
