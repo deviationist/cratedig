@@ -233,12 +233,14 @@ export const PlayerSettings = ({ onClose }) => (
   >
     <Modal.Header>Player settings</Modal.Header>
     <Modal.Content>
-      {SETTINGS.map((setting) => (
-        <SettingRow
-          key={setting.key}
-          setting={setting}
-        />
-      ))}
+      {SETTINGS.filter((setting) => setting.shown?.() ?? true).map(
+        (setting) => (
+          <SettingRow
+            key={setting.key}
+            setting={setting}
+          />
+        ),
+      )}
       <p className="player-settings-note">Stored in this browser only.</p>
     </Modal.Content>
   </Modal>

@@ -3,6 +3,7 @@ import {
   liveGraph,
   onLive,
 } from '../../lib/player/audioGraph';
+import { hasNativeAudio } from '../../lib/player/nativeAudio';
 import { standsIn, StretchEngine } from '../../lib/player/stretch';
 import { STRETCH_KEY } from '../../lib/player/stretchSetting';
 import { useSetting } from './settings';
@@ -58,7 +59,11 @@ export const useStretch = (audio, { keepPitch, key, moved }) => {
     [],
   );
 
-  const wanted = standsIn({ keepPitch, moved, on }, elementBendsBadly());
+  // a browser's only: the Mac app plays every tempo itself, gaplessly, from the
+  // file on disk (NativeAudio.swift), so there nothing of this is built
+  const wanted =
+    !hasNativeAudio() &&
+    standsIn({ keepPitch, moved, on }, elementBendsBadly());
 
   useEffect(() => {
     const element = audio.current;
