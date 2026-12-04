@@ -1,220 +1,70 @@
 name: CI
+
+# Checks every pull request to main, and main after a merge: the web app's lint and tests, and the server's unit tests.
+# Builds nothing to keep or publish: the Mac app's releases are macos.yml's, and the tempo helper's own tests
+# tempo.yml's. Needs no secret, so a pull request from a fork is checked the same.
+
 on:
-  push:
-    branches: [ master ]
-    tags: "[0-9]+.[0-9]+.[0-9]+"
   pull_request:
-    branches: [ master ]
+    branches: [main]
+  push:
+    branches: [main]
   workflow_dispatch:
 
-env:
-  DOTNET_VERSION: '10'
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  build:
-    name: Build and Test
+  web:
+    name: "Web: lint and tests"
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: src/web
+
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Set up .NET
-        uses: actions/setup-dotnet@v4
+      - uses: actions/setup-node@v7
         with:
-          dotnet-version: ${{ env.DOTNET_VERSION }}
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: src/web/package-lock.json
 
-      - name: Set Environment Variables
-        run: |
-          echo "VERSION=$(git describe --tags --abbrev=0).$([[ $GITHUB_REF = refs/tags/* ]] && echo 0 || echo 65534)+$(git rev-parse --short HEAD)" >> $GITHUB_ENV
+      - run: npm ci --no-audit --no-fund
 
-      - name: Web
-        run: ./bin/build --web-only
+      - name: Lint
+        run: ./node_modules/.bin/eslint src
 
-      - name: Dotnet
-        run: ./bin/build --dotnet-only --version ${{ env.VERSION }}
-
-      - name: Upload Static Web Content
-        if: github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/')
-        uses: actions/upload-artifact@v4
-        with:
-          name: web-${{ env.VERSION }}
-          path: src/web/build
-  
-  publish:
-    name: Publish
-    runs-on: ubuntu-latest
-    needs: build
-    if: github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/')
-    strategy:
-      matrix:
-        runtime:
-          - "win-x64"
-          - "win-arm64"
-          - "linux-x64"
-          - "linux-arm"
-          - "linux-arm64"
-          - "linux-musl-x64"
-          - "linux-musl-arm"
-          - "linux-musl-arm64"
-          - "osx-x64"
-          - "osx-arm64"
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Set up .NET
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: ${{ env.DOTNET_VERSION }}
-
-      - name: Set Environment Variables
-        run: |
-          echo "VERSION=$(git describe --tags --abbrev=0).$([[ $GITHUB_REF = refs/tags/* ]] && echo 0 || echo 65534)+$(git rev-parse --short HEAD)" >> $GITHUB_ENV
-
-      - name: Download Static Web Content
-        uses: actions/download-artifact@v4
-        with:
-          name: web-${{ env.VERSION }}
-          path: src/slskd/wwwroot
-
-      - name: Build ${{ matrix.runtime }}
-        run: bin/publish --no-prebuild --runtime ${{ matrix.runtime }} --version ${{ env.VERSION }}
-
-      - name: Upload Binaries
-        uses: actions/upload-artifact@v4
-        with:
-          name: slskd-${{ env.VERSION }}-${{ matrix.runtime }}
-          path: dist/${{ matrix.runtime }}
-  
-  docker:
-    name: Build Docker Image
-    runs-on: ubuntu-latest
-    needs: build
-    if: github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/')
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      # docker tags aren't compatible with semver, therefore + can't be used to delimit the version and SHA
-      # https://github.com/opencontainers/distribution-spec/issues/154
-      # CONTAINER_VERSION is used in Docker tags and must use a hyphen (-) delimiter between the tag and SHA
-      # APP_VERSION is passed as a Docker build arg and used to publish the app and must use a plus (+) delimiter between the tag and SHA
-      - name: Set Environment Variables
-        run: |
-          echo "TAG=$(git describe --tags --abbrev=0)" >> $GITHUB_ENV
-          echo "CONTAINER_VERSION=$(git describe --tags --abbrev=0).$([[ $GITHUB_REF = refs/tags/* ]] && echo 0 || echo 65534)-$(git rev-parse --short HEAD)" >> $GITHUB_ENV
-          echo "APP_VERSION=$(git describe --tags --abbrev=0).$([[ $GITHUB_REF = refs/tags/* ]] && echo 0 || echo 65534)+$(git rev-parse --short HEAD)" >> $GITHUB_ENV
-          echo "REVISION=$(git rev-parse --short HEAD)" >> $GITHUB_ENV
-          echo "BUILD_DATE=$(date --iso-8601=s)" >> $GITHUB_ENV
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Login to DockerHub
-        uses: docker/login-action@v3
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_PASSWORD }}
-
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ secrets.GHCR_USERNAME }}
-          password: ${{ secrets.GHCR_PAT }}
-
-      - name: Build and push Canary
-        if: "!startsWith(github.ref, 'refs/tags/')"
-        uses: docker/build-push-action@v6
-        with:
-          platforms: linux/amd64,linux/arm64,linux/arm/v7
-          push: true
-          build-args: |
-            TAG=${{ env.TAG }}
-            VERSION=${{ env.APP_VERSION }}
-            REVISION=${{ env.REVISION }}
-            BUILD_DATE=${{ env.BUILD_DATE }}
-          tags: |
-            slskd/slskd:${{ env.CONTAINER_VERSION }}
-            slskd/slskd:canary
-            ghcr.io/slskd/slskd:${{ env.CONTAINER_VERSION }}
-            ghcr.io/slskd/slskd:canary
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Build and push Release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: docker/build-push-action@v6
-        with:
-          platforms: linux/amd64,linux/arm64,linux/arm/v7
-          push: true
-          build-args: |
-            VERSION=${{ env.APP_VERSION }}
-          tags: |
-            slskd/slskd:${{ env.CONTAINER_VERSION }}
-            slskd/slskd:${{ env.TAG }}
-            slskd/slskd:canary
-            slskd/slskd:latest
-            ghcr.io/slskd/slskd:${{ env.CONTAINER_VERSION }}
-            ghcr.io/slskd/slskd:${{ env.TAG }}
-            ghcr.io/slskd/slskd:canary
-            ghcr.io/slskd/slskd:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-  release:
-    name: Create Release
-    runs-on: ubuntu-latest
-    needs: [publish, docker]
-    if: startsWith(github.ref, 'refs/tags/')
-    strategy:
-      matrix:
-        runtime:
-          - "win-x64"
-          - "win-arm64"
-          - "linux-x64"
-          - "linux-arm"
-          - "linux-arm64"
-          - "linux-musl-x64"
-          - "linux-musl-arm"
-          - "linux-musl-arm64"
-          - "osx-x64"
-          - "osx-arm64"
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Set Environment Variables
-        run: |
-          echo "TAG=$(git describe --tags --abbrev=0)" >> $GITHUB_ENV
-          echo "VERSION=$(git describe --tags --abbrev=0).$([[ $GITHUB_REF = refs/tags/* ]] && echo 0 || echo 65534)+$(git rev-parse --short HEAD)" >> $GITHUB_ENV
-      - name: Download ${{ matrix.runtime }} Binaries
-        uses: actions/download-artifact@v4
-        with:
-          name: slskd-${{ env.VERSION }}-${{ matrix.runtime }}
-          path: dist/${{ matrix.runtime }}
-      - name: Zip ${{ matrix.runtime }} Binaries
-        run: |
-          cd dist/${{ matrix.runtime }}
-          if [ -f "slskd" ]; then
-            chmod +x slskd
-          fi
-          zip -r ../../slskd-${{ env.TAG }}-${{ matrix.runtime }}.zip .
-      - name: Create Release
-        uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
-        with:
-          files: |
-            slskd-${{ env.TAG }}-${{ matrix.runtime }}.zip
+      - name: Tests
+        run: npx craco test --watchAll=false
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CI: true
+
+  server:
+    name: "Server: unit tests"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10'
+
+      # the player's, conversion's and tags' tests make their audio with ffmpeg, and read it back with ffprobe
+      - name: ffmpeg
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
+
+      - name: Tests
+        run: dotnet test tests/slskd.Tests.Unit
