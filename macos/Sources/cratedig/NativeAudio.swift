@@ -413,13 +413,28 @@ final class NativeAudio {
                     .measure(UnsafeMutableAudioBufferListPointer(buffers), frames: Int(framesOut.pointee))
             })
 
-        var tap: MTAudioProcessingTap?
-        guard MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PostEffects,
-                                         &tap) == noErr, let tap else {
+        guard let tap = createdTap({
+            MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PostEffects, $0)
+        }) else {
             Unmanaged<LevelMeter>.fromOpaque(client).release()
             NativeAudio.log.error("no level tap: the meter stays at rest")
             return nil
         }
         return tap
     }
+}
+
+// `MTAudioProcessingTapCreate` hands its tap back retained, and how that reads in Swift changed between SDKs: macOS 26's
+// gives a managed tap, earlier ones an `Unmanaged` one to take ownership of. One helper for each, and the compiler takes
+// the one this SDK's declaration fits, so the app builds with either: the release runner's Xcode has the earlier SDK.
+private func createdTap(_ create: (UnsafeMutablePointer<MTAudioProcessingTap?>) -> OSStatus) -> MTAudioProcessingTap? {
+    var tap: MTAudioProcessingTap?
+    return create(&tap) == noErr ? tap : nil
+}
+
+private func createdTap(
+    _ create: (UnsafeMutablePointer<Unmanaged<MTAudioProcessingTap>?>) -> OSStatus
+) -> MTAudioProcessingTap? {
+    var tap: Unmanaged<MTAudioProcessingTap>?
+    return create(&tap) == noErr ? tap?.takeRetainedValue() : nil
 }
