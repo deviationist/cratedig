@@ -48,6 +48,42 @@
         }
       }
     },
+    "tempo": {
+      "description": "Optional. The track's tempo as a measurer found it; left out when none was measured. No octave correction.",
+      "type": "object",
+      "required": ["bpm", "constant", "confidence", "segments"],
+      "properties": {
+        "bpm": {
+          "description": "The tempo at the start of the track, hundredths at most.",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "constant": {
+          "description": "True when the tempo does not change (one segment).",
+          "type": "boolean"
+        },
+        "confidence": {
+          "description": "The measurer's own, hundredths.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "segments": {
+          "description": "In order, covering the part of the track that was measured. from and to are seconds from the start, milliseconds at most.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["from", "to", "bpm"],
+            "properties": {
+              "from": { "type": "number", "minimum": 0 },
+              "to": { "type": "number", "minimum": 0 },
+              "bpm": { "type": "number", "exclusiveMinimum": 0 }
+            }
+          }
+        }
+      }
+    },
     "lanes": {
       "description": "Where a finding sits in the track: weights 0..100 in equal buckets across the decoded length. Never sent empty. Label and level come from the finding it names.",
       "type": "array",

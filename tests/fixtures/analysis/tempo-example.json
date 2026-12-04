@@ -1,0 +1,8 @@
+{
+  "bpm": 128.0,
+  "constant": true,
+  "confidence": 0.97,
+  "segments": [
+    { "from": 0.0, "to": 30.0, "bpm": 128.0 }
+  ]
+}

@@ -562,6 +562,17 @@ namespace slskd
                 /// </summary>
                 [Range(1, 16)]
                 public int Concurrency { get; init; } = 1;
+
+                /// <summary>
+                ///     Gets the rbx-analyze executable that measures a track's tempo, by name on the PATH or by absolute
+                ///     path. Null, empty and whitespace all mean no helper (the default).
+                ///     Read only when the analysis source is <c>builtin</c>. Not validated: a helper that does not answer its
+                ///     version check is treated as absent. See docs/tempo-helper.md.
+                /// </summary>
+                [Argument(default, "player-analysis-tempo-tool")]
+                [EnvironmentVariable("PLAYER_ANALYSIS_TEMPO_TOOL")]
+                [Description("the rbx-analyze executable that measures a track's tempo")]
+                public string TempoTool { get; init; } = string.Empty;
             }
 
             /// <summary>
