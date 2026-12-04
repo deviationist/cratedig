@@ -313,11 +313,33 @@ public sealed class TempoToolTests : IDisposable
         Assert.Equal(128.0, tempo.Bpm);
         Assert.Equal(["--steps", "bpm", "--preset", "rekordbox", "--", file], File.ReadAllLines(Path.Combine(Temp, "args")));
 
-        // nice is used where it exists, at a fixed path; without it the process is lowered once started
-        if (File.Exists("/usr/bin/nice") || File.Exists("/bin/nice"))
+        // nice is used where it exists, at a fixed path; without it the process is lowered once started. nice -n 19
+        // lowers it by 19 from where this process runs, as far as the system's lowest (19, or 20 on macOS): 19 where
+        // the tests run at 0, but 9 on a CI runner that runs them at -10. Either way, 19 below the server
+        var nice = new[] { "/usr/bin/nice", "/bin/nice" }.FirstOrDefault(File.Exists);
+        if (nice is not null)
         {
-            Assert.Equal("19", File.ReadAllText(Path.Combine(Temp, "nice")).Trim());
+            var own = NicenessOf(Environment.ProcessId);
+            var helper = int.Parse(File.ReadAllText(Path.Combine(Temp, "nice")).Trim());
+            Assert.True(helper >= Math.Min(own + 19, 19), $"the helper ran at niceness {helper}, from {own}");
         }
+    }
+
+    /// <summary>
+    ///     The niceness process <paramref name="id"/> runs at, read as the fake helper reads its own (ps).
+    /// </summary>
+    private static int NicenessOf(int id)
+    {
+        var info = new ProcessStartInfo("ps") { RedirectStandardOutput = true, UseShellExecute = false };
+        foreach (var argument in new[] { "-o", "nice=", "-p", id.ToString(System.Globalization.CultureInfo.InvariantCulture) })
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        using var process = Process.Start(info);
+        var printed = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        return int.Parse(printed.Trim(), System.Globalization.CultureInfo.InvariantCulture);
     }
 
     [Fact]
