@@ -1,3 +1,5 @@
+import { isFileMissing } from './transfers';
+
 /**
  * What the page can ask of the Mac app it runs in.
  *
@@ -260,4 +262,54 @@ export const focusWhenThere = (selector, frames = 30) => {
   if (frames > 0) {
     requestAnimationFrame(() => focusWhenThere(selector, frames - 1));
   }
+};
+
+/*
+ * Dragging a finished download out of the Mac app to Finder
+ * (macos/Sources/cratedig/FileDrag.swift). A drag has to begin on a real
+ * mouse event in the app, so the page only says which file a press is on,
+ * and the app starts the drag if the mouse moves while still down. The app
+ * checks the path itself: only a file in its downloads folder is carried.
+ */
+
+/**
+ * What marks a download's name as draggable to Finder: its file's path, in
+ * the Mac app, for a finished download whose file is there.
+ * @param {object} file - The transfer.
+ * @returns {object} Attributes for the element holding the name.
+ */
+export const fileDragProps = (file) =>
+  inMacApp() && hasFileToShow(file) && !isFileMissing(file)
+    ? { 'data-drag-file': file.localFilename }
+    : {};
+
+/**
+ * A press on a marked name: the app is told which file it is on.
+ * @param {MouseEvent} event - The press.
+ */
+const pressOnFileName = (event) => {
+  const name =
+    event.button === 0 && event.target instanceof Element
+      ? event.target.closest('[data-drag-file]')
+      : null;
+  if (!name) {
+    return;
+  }
+
+  // nothing selected and no drag of the page's own: the press may become
+  // the app's drag of the file
+  event.preventDefault();
+  channel()?.postMessage({
+    action: 'dragFile',
+    path: name.dataset.dragFile,
+  });
+};
+
+/**
+ * Tells the app which file a press is on, when it is on a marked name.
+ * @returns {Function} What stops it.
+ */
+export const listenForFileDrags = () => {
+  document.addEventListener('mousedown', pressOnFileName);
+  return () => document.removeEventListener('mousedown', pressOnFileName);
 };

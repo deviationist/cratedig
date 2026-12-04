@@ -1,5 +1,6 @@
 import { urlBase } from '../../config';
 import * as conversion from '../../lib/conversion';
+import { fileDragProps } from '../../lib/desktopApp';
 import * as shareLinks from '../../lib/shareLinks';
 import {
   describeEmpty,
@@ -681,7 +682,12 @@ const FlatTransferList = ({
           >
             <div className="flatlist-cell">
               <RowPlay file={row} />
-              <span className="flatlist-name">{getFileName(row.filename)}</span>
+              <span
+                className="flatlist-name"
+                {...fileDragProps(row)}
+              >
+                {getFileName(row.filename)}
+              </span>
               <RowBadge file={row} />
               <MissingFileMark file={row} />
             </div>

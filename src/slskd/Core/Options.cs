@@ -1783,6 +1783,9 @@ namespace slskd
                     /// <summary>
                     ///     Gets the maximum number of times to retry a failed transfer.
                     /// </summary>
+                    [Argument(default, "download-retry-attempts")]
+                    [EnvironmentVariable("DOWNLOAD_RETRY_ATTEMPTS")]
+                    [Description("the most times a failed download is tried again")]
                     [Range(1, int.MaxValue)]
                     public int Attempts { get; init; } = 3;
 

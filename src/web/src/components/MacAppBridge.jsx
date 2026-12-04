@@ -47,6 +47,12 @@ const MacAppBridge = ({ options }) => {
     });
   }, [history]);
 
+  // a download's name dragged out to Finder (lib/desktopApp)
+  useEffect(
+    () => (desktopApp.inMacApp() ? desktopApp.listenForFileDrags() : undefined),
+    [],
+  );
+
   // the menu as the window's title bar: its height, and presses on its empty
   // space (lib/desktopApp); rendered beside the menu, so the menu is there
   useEffect(() => {

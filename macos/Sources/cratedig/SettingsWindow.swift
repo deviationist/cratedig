@@ -30,6 +30,7 @@
 
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Settings (Command-comma): the account, what is shared, where downloads go, conversion and the network, a tab each
 /// (`SettingsTab`). The same choices the first-run setup makes, and more, to change later; one set of changes across the
@@ -56,6 +57,20 @@ final class SettingsModel: ObservableObject {
     /// Conversion, as the Conversion tab edits it, and the DJ players the server knows to offer there.
     @Published var conversion: DesktopSettings.Conversion
     @Published var profiles: [ConversionProfile] = []
+
+    /// Searching, downloads, the profile and rooms, as their tabs edit them (`DesktopSettings`).
+    @Published var helpOthersSearch: Bool
+    @Published var limitDownloadSlots: Bool
+    @Published var downloadSlots: Int
+    @Published var deleteFileOnRemoval: Bool
+    @Published var downloadRetries: Int
+    @Published var profileDescription: String
+    @Published var profilePicture: String?
+    @Published var rooms: [String]
+    @Published var newRoom = ""
+
+    /// The settings shown here that `slskd.yml` overrides, with the value the server has: keyed by setting.
+    @Published var overrides: [String: String] = [:]
 
     /// Applied as it is chosen, not with Apply: it changes how the app looks, and nothing the server does.
     @Published var appearance: DesktopSettings.Appearance {
@@ -101,6 +116,14 @@ final class SettingsModel: ObservableObject {
         downloadLimit = settings.downloadSpeedLimit ?? 5000
         openPort = settings.openPort
         conversion = settings.conversion
+        helpOthersSearch = settings.helpOthersSearch
+        limitDownloadSlots = settings.downloadSlots != nil
+        downloadSlots = settings.downloadSlots ?? 3
+        deleteFileOnRemoval = settings.deleteFileOnRemoval
+        downloadRetries = settings.downloadRetries ?? 3
+        profileDescription = settings.profileDescription ?? ""
+        profilePicture = settings.profilePicture
+        rooms = settings.rooms
         appearance = settings.appearance
         self.appearanceChanged = appearanceChanged
         self.openAdvanced = openAdvanced
@@ -116,10 +139,14 @@ final class SettingsModel: ObservableObject {
         account = AccountSignIn(server: server, paths: paths, settings: settings)
         account.username = ""
 
-        // the players from the server, which keeps the list: one place to add one
+        // the players from the server, which keeps the list: one place to add one; and what the server has now, to say
+        // where slskd.yml overrides a setting shown here
         Task { [weak self] in
             let profiles = await server.conversionProfiles()
             self?.profiles = profiles
+            if let options = await server.currentOptions(), let self {
+                overrides = saved.overridden(by: options)
+            }
         }
 
         // signing in here is choosing to run the app without the setup: it is not asked for again
@@ -151,15 +178,51 @@ final class SettingsModel: ObservableObject {
         settings.downloadSpeedLimit = limitDownloads ? max(downloadLimit, 1) : nil
         settings.openPort = openPort
         settings.conversion = conversion
+        settings.helpOthersSearch = helpOthersSearch
+        settings.downloadSlots = limitDownloadSlots ? max(downloadSlots, 1) : nil
+        settings.deleteFileOnRemoval = deleteFileOnRemoval
+        settings.downloadRetries = downloadRetries == 3 ? nil : downloadRetries
+        let description = profileDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        settings.profileDescription = description.isEmpty ? nil : description
+        settings.profilePicture = profilePicture
+        settings.rooms = rooms
         return settings
     }
 
     var changed: Bool {
-        let now = edited
-        return now.shares != saved.shares || now.shareDownloads != saved.shareDownloads
-            || now.downloadsFolder != saved.downloadsFolder || now.uploadSlots != saved.uploadSlots
-            || now.uploadSpeedLimit != saved.uploadSpeedLimit || now.downloadSpeedLimit != saved.downloadSpeedLimit
-            || now.openPort != saved.openPort || now.conversion != saved.conversion
+        edited != saved
+    }
+
+    /// What `slskd.yml` has for `setting`, where it overrides what is shown here.
+    func override(_ setting: String) -> String? {
+        overrides[setting]
+    }
+
+    /// A picture for the profile, copied into the app's folder: the original can then move or go.
+    func chooseProfilePicture() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [.jpeg, .png, .gif]
+        panel.prompt = "Use as Picture"
+        panel.message = "Choose the picture other Soulseek users see on your profile."
+
+        guard panel.runModal() == .OK, let picture = panel.url else { return }
+
+        let copy = paths.home.appendingPathComponent("profile-picture.\(picture.pathExtension.lowercased())")
+        let fileManager = FileManager.default
+        for old in ["jpg", "jpeg", "png", "gif"].map({ paths.home.appendingPathComponent("profile-picture.\($0)") }) {
+            try? fileManager.removeItem(at: old)
+        }
+        guard (try? fileManager.copyItem(at: picture, to: copy)) != nil else { return }
+        profilePicture = copy.path
+    }
+
+    func addRoom() {
+        let room = newRoom.trimmingCharacters(in: .whitespaces)
+        guard !room.isEmpty, !room.contains(";"), !rooms.contains(room) else { return }
+        rooms.append(room)
+        newRoom = ""
     }
 
     func chooseDownloads() {
@@ -236,6 +299,15 @@ final class SettingsModel: ObservableObject {
         downloadLimit = saved.downloadSpeedLimit ?? 5000
         openPort = saved.openPort
         conversion = saved.conversion
+        helpOthersSearch = saved.helpOthersSearch
+        limitDownloadSlots = saved.downloadSlots != nil
+        downloadSlots = saved.downloadSlots ?? 3
+        deleteFileOnRemoval = saved.deleteFileOnRemoval
+        downloadRetries = saved.downloadRetries ?? 3
+        profileDescription = saved.profileDescription ?? ""
+        profilePicture = saved.profilePicture
+        rooms = saved.rooms
+        newRoom = ""
         notice = nil
         downloadsNotice = nil
     }
@@ -324,6 +396,22 @@ private struct Explanation: View {
     }
 }
 
+/// Under a setting `slskd.yml` overrides: what the server has instead, and that it wins. Nothing otherwise.
+private struct OverrideNote: View {
+    @ObservedObject var model: SettingsModel
+    let setting: String
+
+    var body: some View {
+        if let value = model.override(setting) {
+            Label("slskd.yml sets this to \(value), and that wins over the setting here. Change it there, in Advanced, or remove it from the file.",
+                  systemImage: "exclamationmark.triangle.fill")
+                .font(.callout)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 /// The page for `tab`.
 @MainActor @ViewBuilder
 func settingsPage(_ tab: SettingsTab, model: SettingsModel) -> some View {
@@ -349,6 +437,23 @@ private struct GeneralSettings: View {
                     Text("Dark").tag(DesktopSettings.Appearance.dark)
                 }
                 .pickerStyle(.segmented)
+            }
+
+            // whether they show, and how, is the Mac's to say: its own page for the app, a click away
+            Section("Notifications") {
+                HStack {
+                    Text("Downloads that finish, messages, and being signed out of Soulseek, while the window is closed or in the background.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Notification Settings\u{2026}") {
+                        let id = Bundle.main.bundleIdentifier ?? ""
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(id)") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                }
             }
 
             // the server's own settings page, for troubleshooting: what the menu called System before Settings was
@@ -393,6 +498,57 @@ private struct AccountSettings: View {
                         Button("Log Out…") { model.logOut() }
                     }
                 }
+            }
+
+            Section("Your profile") {
+                LabeledContent("Description") {
+                    TextField("cratedig\u{2019}s own, when left empty", text: $model.profileDescription, axis: .vertical)
+                        .lineLimit(3...6)
+                        .multilineTextAlignment(.leading)
+                }
+                OverrideNote(model: model, setting: "profileDescription")
+
+                LabeledContent("Picture") {
+                    HStack {
+                        if let path = model.profilePicture, let image = NSImage(contentsOfFile: path) {
+                            Image(nsImage: image)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 40, height: 40)
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                            Button("Remove") { model.profilePicture = nil }
+                        } else {
+                            Text("None").foregroundStyle(.secondary)
+                        }
+                        Button("Choose\u{2026}") { model.chooseProfilePicture() }
+                    }
+                }
+                Explanation("What other Soulseek users see when they look at your profile. A small picture is best: it is sent to everyone who looks.")
+            }
+
+            Section("Rooms") {
+                ForEach(model.rooms, id: \.self) { room in
+                    HStack {
+                        Image(systemName: "bubble.left.and.bubble.right").foregroundStyle(.secondary)
+                        Text(room)
+                        Spacer()
+                        Button {
+                            model.rooms.removeAll { $0 == room }
+                        } label: {
+                            Image(systemName: "minus.circle")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Stop joining this room")
+                    }
+                }
+                HStack {
+                    TextField("Room name", text: $model.newRoom)
+                        .onSubmit { model.addRoom() }
+                    Button("Add") { model.addRoom() }
+                        .disabled(model.newRoom.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                OverrideNote(model: model, setting: "rooms")
+                Explanation("Chat rooms joined each time cratedig starts.")
             }
         }
     }
@@ -473,6 +629,27 @@ private struct DownloadsSettings: View {
                     Explanation("New downloads go to the new folder. Downloads already finished stay where they are.")
                 }
             }
+
+            Section("Removing downloads") {
+                Toggle("Delete the file when a download is removed", isOn: $model.deleteFileOnRemoval)
+                OverrideNote(model: model, setting: "deleteFileOnRemoval")
+                Explanation(model.deleteFileOnRemoval
+                    ? "Removing a download from the list deletes its file from your downloads folder too, after asking, naming the files. A file you moved elsewhere is not touched."
+                    : "Removing a download only takes it off the list: its file stays where it is.")
+            }
+
+            Section("When a download fails") {
+                LabeledContent("Try again up to") {
+                    HStack(spacing: 6) {
+                        Text(model.downloadRetries == 1 ? "1 time" : "\(model.downloadRetries) times")
+                            .monospacedDigit()
+                        Stepper("Try again up to", value: $model.downloadRetries, in: 1...10)
+                            .labelsHidden()
+                    }
+                }
+                OverrideNote(model: model, setting: "downloadRetries")
+                Explanation("A download that fails, because the other user went away or the connection dropped, is tried again, waiting longer each time.")
+            }
         }
     }
 }
@@ -488,6 +665,7 @@ private struct ConversionSettings: View {
         SettingsPage(model: model) {
             Section {
                 Toggle("Offer to convert finished downloads", isOn: $model.conversion.enabled)
+                OverrideNote(model: model, setting: "conversionEnabled")
                 Explanation("Convert, on a finished download or a selection, makes a copy in another format, or in one a DJ player plays, and never a better one than the file it comes from: a lossy file never becomes lossless, and nothing is raised above its source.")
             }
 
@@ -527,6 +705,7 @@ private struct ConversionSettings: View {
                 }
 
                 Toggle("Convert each download as it finishes", isOn: $model.conversion.onCompletion)
+                OverrideNote(model: model, setting: "conversionOnCompletion")
                 Explanation("The Convert dialog starts with this choice, and each conversion can make its own.")
             }
             .disabled(!choice.enabled)
@@ -588,6 +767,12 @@ private struct NetworkSettings: View {
                 Explanation("Other people connect to you on port \(model.listenPort). With it open, you find more and more people can download from you. cratedig asks the router with UPnP, NAT-PMP or PCP, and closes the port again when it quits.")
             }
 
+            Section("Searching") {
+                Toggle("Help other users search", isOn: $model.helpOthersSearch)
+                OverrideNote(model: model, setting: "helpOthersSearch")
+                Explanation("Passes other users\u{2019} searches on to people connected through you, as Soulseek asks of every app. It costs a laptop some battery and traffic; off, your own files are still searched by everyone.")
+            }
+
             Section("Speed") {
                 // the number beside its stepper, both at the right, as System Settings has them: inside the
                 // stepper's label it followed the label's text instead, far from the arrows that change it
@@ -600,15 +785,33 @@ private struct NetworkSettings: View {
                     }
                 }
 
+                OverrideNote(model: model, setting: "uploadSlots")
+
+                Toggle("Limit downloads at once", isOn: $model.limitDownloadSlots)
+                if model.limitDownloadSlots {
+                    LabeledContent("Download at most") {
+                        HStack(spacing: 6) {
+                            Text("\(model.downloadSlots) at once")
+                                .monospacedDigit()
+                            Stepper("Download at most", value: $model.downloadSlots, in: 1...30)
+                                .labelsHidden()
+                        }
+                    }
+                }
+                OverrideNote(model: model, setting: "downloadSlots")
+
                 Toggle("Limit upload speed", isOn: $model.limitUploads)
                 if model.limitUploads {
                     SpeedField(title: "Upload at most", kib: $model.uploadLimit)
                 }
 
+                OverrideNote(model: model, setting: "uploadSpeedLimit")
+
                 Toggle("Limit download speed", isOn: $model.limitDownloads)
                 if model.limitDownloads {
                     SpeedField(title: "Download at most", kib: $model.downloadLimit)
                 }
+                OverrideNote(model: model, setting: "downloadSpeedLimit")
 
                 Explanation("Sharing generously keeps Soulseek working, and many people only let you download if you do. Limit uploads only if they slow your connection down.")
             }

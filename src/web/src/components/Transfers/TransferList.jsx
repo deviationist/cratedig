@@ -409,7 +409,9 @@ class TransferList extends Component {
                       </Table.Cell>
                       <Table.Cell className="transferlist-filename">
                         <RowPlay file={f} />
-                        {getFileName(f.filename)}
+                        <span {...desktopApp.fileDragProps(f)}>
+                          {getFileName(f.filename)}
+                        </span>
                         <RowBadge file={f} />
                         <MissingFileMark file={f} />
                       </Table.Cell>
