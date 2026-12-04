@@ -182,6 +182,9 @@ final class ServerController {
         }
 
         // how much the user gives and takes; the server's own defaults where they set nothing
+        // conversion: on in the desktop preset, and the choices Settings made (DesktopSettings.Conversion)
+        environment.merge(settings.conversion.environment) { _, chosen in chosen }
+
         if let slots = settings.uploadSlots {
             environment["SLSKD_UPLOAD_SLOTS"] = String(slots)
         }
@@ -346,6 +349,14 @@ final class ServerController {
             refusalReason: server["refusalReason"] as? String,
             username: user?["username"] as? String,
             unreadMessages: DockBadge.unread(json))
+    }
+
+    /// The DJ players a download can be converted for, as the server knows them (`GET /api/v0/conversions/profiles`,
+    /// answered whether conversion is on or not): empty when it cannot be asked.
+    func conversionProfiles() async -> [ConversionProfile] {
+        guard let body = try? await authorized("api/v0/conversions/profiles", method: "GET"),
+              let list = try? JSONSerialization.jsonObject(with: body) as? [[String: Any]] else { return [] }
+        return list.compactMap(ConversionProfile.init)
     }
 
     /// What is transferring, as the server's metrics say (`KeepAwake.moving`); nil when it cannot be asked.

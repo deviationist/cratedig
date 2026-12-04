@@ -686,20 +686,26 @@ enum Snapshot {
     /// `view` as drawn, over its window's background, to `file`, after `delay` seconds.
     static func write(_ view: NSView, to file: String, after delay: TimeInterval) {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak view] in
-            guard let view, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
-
-            // the window draws the background, not the view: put it in, in the window's own appearance
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
-            view.effectiveAppearance.performAsCurrentDrawingAppearance {
-                NSColor.windowBackgroundColor.setFill()
-                view.bounds.fill()
-            }
-            NSGraphicsContext.restoreGraphicsState()
-
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file))
+            guard let view else { return }
+            try? png(of: view)?.write(to: URL(fileURLWithPath: file))
         }
+    }
+
+    /// `view` as drawn, over its window's background, as PNG: drawn by the app itself, so no screen recording.
+    static func png(of view: NSView) -> Data? {
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+
+        // the window draws the background, not the view: put it in, in the window's own appearance
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        view.effectiveAppearance.performAsCurrentDrawingAppearance {
+            NSColor.windowBackgroundColor.setFill()
+            view.bounds.fill()
+        }
+        NSGraphicsContext.restoreGraphicsState()
+
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        return bitmap.representation(using: .png, properties: [:])
     }
 }
 

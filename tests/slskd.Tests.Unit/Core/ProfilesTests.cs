@@ -220,6 +220,8 @@ public class ProfilesTests
         Assert.Equal("audio/mp4", Codecs.OriginalType(".m4a", options.Player.Originals));
         Assert.True(options.Player.Analysis.UsesBuiltin);
         Assert.Equal(1, options.Player.Analysis.Builtin.Concurrency);
+        Assert.True(options.Transfers.Conversion.Enabled);
+        Assert.False(options.Transfers.Conversion.OnCompletion);
     }
 
     [Fact]

@@ -818,6 +818,13 @@ automatic rule converts for, and where the dialog starts. Every option, the devi
 | `--conversion`                | `SLSKD_CONVERSION`                | Allow finished downloads to be converted         |
 | `--conversion-on-completion`  | `SLSKD_CONVERSION_ON_COMPLETION`  | Convert each download as it finishes             |
 | `--conversion-target`         | `SLSKD_CONVERSION_TARGET`         | `custom`, or the device profile to convert for   |
+| `--conversion-format`         | `SLSKD_CONVERSION_FORMAT`         | The format a copy is written in, for `custom`    |
+| `--conversion-bitrate`        | `SLSKD_CONVERSION_BITRATE`        | Highest bitrate of an MP3 or AAC copy, in kbps   |
+| `--conversion-tags`           | `SLSKD_CONVERSION_TAGS`           | Carry the source's tags over to a copy           |
+| `--conversion-artwork`        | `SLSKD_CONVERSION_ARTWORK`        | Carry the source's cover over to a copy          |
+| `--conversion-destination`    | `SLSKD_CONVERSION_DESTINATION`    | Where a copy goes: `beside` or `folder`          |
+| `--conversion-dir`            | `SLSKD_CONVERSION_DIR`            | The folder copies go to with `folder`            |
+| `--conversion-original`       | `SLSKD_CONVERSION_ORIGINAL`       | The original once copied: `keep`, `replace`, `remove` |
 
 #### **YAML**
 ```yaml

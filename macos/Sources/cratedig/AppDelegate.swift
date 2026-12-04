@@ -229,7 +229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             statusLine.title = "Not signed in to Soulseek"
             window.setBanner(
                 Banner(symbol: "person.crop.circle.badge.questionmark", message: "You are not signed in to Soulseek, so you cannot search or download.", action: "Sign In…"),
-                action: { [weak self] in self?.showSettings(nil) })
+                action: { [weak self] in self?.showSettings(tab: .account) })
             trouble = true
         } else if status.refusal == "kicked" {
             statusLine.title = "Signed out: \(name) signed in elsewhere"
@@ -247,7 +247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             statusLine.title = "Signed out: Soulseek refused \(name)"
             window.setBanner(
                 Banner(symbol: "key.slash", message: "Soulseek no longer accepts the password for \(name). Sign in again in Settings.", action: "Open Settings"),
-                action: { [weak self] in self?.showSettings(nil) })
+                action: { [weak self] in self?.showSettings(tab: .account) })
             trouble = true
         } else if status.loggedIn {
             statusLine.title = "Signed in as \(name)"
@@ -347,6 +347,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Settings
 
     @objc func showSettings(_ sender: Any?) {
+        showSettings(tab: nil)
+    }
+
+    /// Settings, on `tab`, or the tab it was last left on.
+    func showSettings(tab: SettingsTab?) {
         guard let server else { return }
 
         // Settings is the way out of the setup as much as Not Now is: it can sign in and choose shares itself
@@ -367,13 +372,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             logOut: { [weak self] in self?.confirmLogOut() })
 
         settingsModel = model
-        settingsWindow.show(model: model)
+        settingsWindow.show(model: model, tab: tab)
     }
 
     /// Settings, with the account's choice open (I have an account, or create one): from the banner shown when the
     /// account signed in somewhere else.
     private func useAnotherAccount() {
-        showSettings(nil)
+        showSettings(tab: .account)
         settingsModel?.changingAccount = true
     }
 
@@ -605,6 +610,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// - `POST /media`, `play`, `pause`, `toggle` or `seek 42` as the body: passed to the player as macOS would.
     /// - `GET /nowplaying`: what the app last told macOS's Now Playing.
     /// - `GET /window`: the window's title bar and its buttons, as `WindowHeader` placed them.
+    /// - `POST /settings`, a tab's name as the body: Settings opened on it; its title, tabs and that page as PNG. Not
+    ///   the Account tab, which shows the account.
     private func debugRequest(_ request: DebugBridge.Request, _ respond: @escaping DebugBridge.Respond) {
         let body = String(decoding: request.body, as: UTF8.self)
 
@@ -634,6 +641,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             respond(200, nowPlaying.published.merging(["audio": window.audioState]) { current, _ in current })
         case ("GET", "/window"):
             respond(200, window.headerState)
+        case ("POST", "/settings"):
+            guard let tab = SettingsTab(rawValue: body.trimmingCharacters(in: .whitespacesAndNewlines)), tab != .account else {
+                respond(400, ["error": "a tab other than account: general, sharing, downloads, conversion or network"])
+                return
+            }
+            showSettings(tab: tab)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                respond(200, self?.settingsWindow.state ?? [:])
+            }
         default:
             respond(404, ["error": "unknown: \(request.method) \(request.path)"])
         }

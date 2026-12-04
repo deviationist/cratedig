@@ -7,7 +7,12 @@ the operator names what the files must play on, and only what that device
 cannot play is converted, to the best it can use.
 
 Off by default. With the defaults a server converts nothing, draws no control,
-and answers the API with 404.
+and answers the API with 404. The Mac app's desktop preset turns `enabled` on
+(on demand only; `on_completion` stays off), and its Settings has a Conversion
+tab for the rest: whether Convert is offered, converting each download as it
+finishes, what for (a DJ player or a format, with its bitrate), where copies
+go, what becomes of the original, tags and cover. The app hands only the
+choices that differ from the defaults to the server, as environment variables.
 
 Status: built -- options, profiles, decision rule, service, API with a target
 per request, the Convert dialog with choices remembered per file extension, and
@@ -27,16 +32,16 @@ applies to the next conversion without a restart.
 | `enabled` | `false` | bool | Offer conversion. Off: no control, API 404. CLI `--conversion`, env `SLSKD_CONVERSION`. |
 | `on_completion` | `false` | bool | Also queue each download as it finishes. Needs `enabled`. CLI `--conversion-on-completion`, env `SLSKD_CONVERSION_ON_COMPLETION`. |
 | `target` | `custom` | `custom` or a profile name | What files are converted for. CLI `--conversion-target`, env `SLSKD_CONVERSION_TARGET`. |
-| `custom.format` | `aiff` | `aiff`, `wav`, `flac`, `alac`, `mp3`, `aac` | The format a copy is written in, for `custom`. |
+| `custom.format` | `aiff` | `aiff`, `wav`, `flac`, `alac`, `mp3`, `aac` | The format a copy is written in, for `custom`. CLI `--conversion-format`, env `SLSKD_CONVERSION_FORMAT`. |
 | `custom.from` | `[flac]` | any of `aiff wav flac alac mp3 aac ogg opus wma ape wv` | The source formats `custom` applies to; anything else is left alone. |
 | `custom.sample_rate` | unset | 32000, 44100, 48000, 88200, 96000, 176400, 192000 (MP3: up to 48000) | A ceiling: a source above it comes down to it, one at or below it keeps its own. Unset keeps the source's. Never raises anything (see *Never upwards*). |
 | `custom.bit_depth` | unset | 16, 24, 32 (FLAC, ALAC: 16, 24); lossless formats only | A ceiling, as `sample_rate`: a deeper source comes down to it, a shallower one keeps its own. Unset keeps the source's. |
-| `bitrate` | `320` | 96 to 320 | The highest bitrate of an MP3 or AAC copy, in kbps. For a lossy source, also never above the source's own. |
-| `tags` | `true` | bool | Carry the source's tags over. |
-| `artwork` | `true` | bool | Carry the cover over, where the copy's format holds one (WAV does not). |
-| `destination` | `beside` | `beside`, `folder` | Write the copy beside the original, or under `directory` in the same subfolders the original has under the downloads directory. |
-| `directory` | unset | absolute path | Where copies go with `destination: folder`. Required then. |
-| `original` | `keep` | `keep`, `replace`, `remove` | Once the copy is checked: keep the original; `replace` it (delete it, give the copy its name where only the extension differed, and record the copy as the download's file); or `remove` it (delete it, leave the download's record as it was). `replace` needs `destination: beside`, because slskd serves, plays and deletes only files inside its downloads directory. |
+| `bitrate` | `320` | 96 to 320 | The highest bitrate of an MP3 or AAC copy, in kbps. For a lossy source, also never above the source's own. CLI `--conversion-bitrate`, env `SLSKD_CONVERSION_BITRATE`. |
+| `tags` | `true` | bool | Carry the source's tags over. CLI `--conversion-tags`, env `SLSKD_CONVERSION_TAGS`. |
+| `artwork` | `true` | bool | Carry the cover over, where the copy's format holds one (WAV does not). CLI `--conversion-artwork`, env `SLSKD_CONVERSION_ARTWORK`. |
+| `destination` | `beside` | `beside`, `folder` | Write the copy beside the original, or under `directory` in the same subfolders the original has under the downloads directory. CLI `--conversion-destination`, env `SLSKD_CONVERSION_DESTINATION`. |
+| `directory` | unset | absolute path | Where copies go with `destination: folder`. Required then. CLI `--conversion-dir`, env `SLSKD_CONVERSION_DIR`. |
+| `original` | `keep` | `keep`, `replace`, `remove` | Once the copy is checked: keep the original; `replace` it (delete it, give the copy its name where only the extension differed, and record the copy as the download's file); or `remove` it (delete it, leave the download's record as it was). `replace` needs `destination: beside`, because slskd serves, plays and deletes only files inside its downloads directory. CLI `--conversion-original`, env `SLSKD_CONVERSION_ORIGINAL`. |
 
 Validation refuses: an unknown `target`; `on_completion` without `enabled`; a
 `destination` or `original` outside its values; `folder` without an absolute

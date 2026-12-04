@@ -159,6 +159,40 @@ let base = #"{"port": 5030, "webUsername": "cratedig", "webPassword": "p", "jwtK
 check(appearance(base + "}") == .system, "settings from before appearance existed follow the Mac")
 check(appearance(base + #", "appearance": "dark"}"#) == .dark, "a chosen appearance is read")
 check(appearance(base + #", "appearance": "sepia"}"#) == .system, "an appearance this version does not know is the Mac's, and the settings still read")
+func conversion(_ json: String) -> DesktopSettings.Conversion? {
+    try? JSONDecoder().decode(DesktopSettings.self, from: Data(json.utf8)).conversion
+}
+check(conversion(base + "}") == DesktopSettings.Conversion(), "settings from before conversion existed take its defaults")
+check(conversion(base + "}")?.enabled == true, "and offer Convert, as the desktop preset does")
+check(conversion(base + #", "conversion": {"enabled": false}}"#)?.enabled == false, "turned off, it stays off")
+check(conversion(base + #", "conversion": {"format": "mp3"}}"#)?.bitrate == 320, "a field not yet written takes its default")
+
+var choice = DesktopSettings.Conversion()
+check(choice.environment.isEmpty, "the defaults send the server nothing: its own configuration has the say")
+choice.enabled = false
+choice.onCompletion = true
+check(choice.environment == ["SLSKD_CONVERSION": "false"], "off is all that is sent when Convert is off")
+choice = DesktopSettings.Conversion()
+choice.format = "mp3"
+choice.bitrate = 256
+choice.tags = false
+check(choice.environment == ["SLSKD_CONVERSION_FORMAT": "mp3", "SLSKD_CONVERSION_BITRATE": "256", "SLSKD_CONVERSION_TAGS": "false"],
+      "a choice is sent only where it differs")
+choice = DesktopSettings.Conversion()
+choice.destination = "folder"
+check(choice.environment["SLSKD_CONVERSION_DESTINATION"] == nil, "a folder of their own only once one is chosen")
+choice.folder = "/Users/me/Music/Converted"
+choice.original = "replace"
+check(choice.environment["SLSKD_CONVERSION_DIR"] == "/Users/me/Music/Converted"
+      && choice.environment["SLSKD_CONVERSION_ORIGINAL"] == nil, "replace is never sent with a folder: the server refuses it")
+choice = DesktopSettings.Conversion()
+choice.target = "pioneer-xdj-rx2"
+choice.onCompletion = true
+check(choice.environment == ["SLSKD_CONVERSION_TARGET": "pioneer-xdj-rx2", "SLSKD_CONVERSION_ON_COMPLETION": "true"],
+      "a DJ player, and each download converted as it finishes")
+check(ConversionProfile(["name": "pioneer-cdj-3000", "label": "Pioneer DJ CDJ-3000"])?.label == "Pioneer DJ CDJ-3000",
+      "a DJ player is read as the server lists it")
+check(ConversionProfile(["label": "no name"]) == nil, "and one without a name is not one")
 
 // MARK: - Now Playing, as the page reports it
 
