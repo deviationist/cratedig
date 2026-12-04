@@ -21,6 +21,7 @@ builds it for Intel Macs and Windows: see *Targets*.
 | Server: the version check, the invocation, the mapping, the label, the store | Done (`src/slskd/Player/Builtin/TempoTool.cs`) |
 | The web player: the tempo line in the findings | Done (`src/web/src/lib/player/tempo.js`) |
 | The Downloads table: a BPM column, sortable, read from the stored analysis when the list is served (`AnalysisStore.TempoOf`; it never runs the helper) | Done |
+| The file's own BPM tag: read, and shown before the measured tempo; the measured BPM written into files with none, behind `write_bpm` (*The BPM tag*) | Done |
 | `bin/build-rbx-analyze`: `--print-tag`, `--prebuilt`, a build from source, `--verify`, `--target` | Done |
 | The Mac app: bundled, signed, checked, handed to the server, About line | Done, for builds of one's own |
 | `THIRD-PARTY.txt`, the source archive and `--check-source` | Not yet |
@@ -42,6 +43,10 @@ answer under a `+t` label with no tempo (the helper failed, timed out, met an
 unknown schema version, or found no beat) says `Tempo: not measured`. An
 answer from an analyser that does not measure tempo has no line. The value is
 shown as measured: half or double time is not corrected.
+
+Where the file has a BPM tag of its own, that is the tempo shown instead, in
+the findings, the Downloads table's BPM column and the row's details:
+`Tempo: 124 BPM, from the file's tag`. See *The BPM tag*.
 
 ## Names and the version label
 
@@ -178,6 +183,139 @@ from it by rounding.
 compared as numbers (parsed doubles), never as text. `first_beat_ms` and `beats`
 are not carried. There is no octave correction: a track Rekordbox shows at 86
 may be measured at 172, and both are recorded as measured.
+
+## The BPM tag
+
+A downloaded file's own BPM tag is read and shown first; the measured BPM is
+written into a file that has none, when the setting below is on. Code:
+`src/slskd/Player/BpmTags.cs` (reading and writing a tag),
+`src/slskd/Transfers/DownloadFileBpm.cs` (what the list knows of each file's
+tag), `src/slskd/Player/BpmTagWriter.cs` (the writer and its safety).
+
+### Reading
+
+| Format | Field |
+|---|---|
+| MP3, AIFF, WAV (and any file with an ID3v2 tag) | ID3v2 `TBPM` |
+| FLAC, Ogg Vorbis, Opus | Vorbis comment `BPM`, or `TEMPO`, which some taggers use |
+| M4A (AAC or ALAC) | `tmpo` |
+| APE, WavPack, Musepack | APE `BPM` |
+| WMA | `WM/BeatsPerMinute` |
+| Matroska and the rest | whatever TagLib reads as the BPM |
+
+- A decimal point or a comma; up to two decimals are shown. A field that holds
+  no tempo (blank, `0`, words, above 999) shows nothing, and still counts as a
+  field: a measurement is never written over it.
+- Read in the background, two files at a time, when the list first shows a
+  finished download whose file is there, and kept in memory. After ten minutes
+  an answer is looked at again by the file's size and modification time alone,
+  and the tags are read again only where one of them has moved. The list never
+  waits for a read.
+- The list carries `bpmTag` (the tag's value), `bpmTagMeasured` (its marker
+  agrees with it) and `bpmFrom` (`tag` or `measured`: the one shown) beside the
+  measured `bpm`, `bpmLow` and `bpmHigh`. The analysis response carries
+  `fileTag: { bpm, measured }` beside the document, not in it.
+
+### What is shown
+
+- **The tag where the file has one, and the measured tempo only where it has
+  none.** A tag that is the measurement itself (its marker agrees with it) gives
+  way to the measured tempo it was rounded from, which has the hundredths. The
+  BPM column sorts on the tempo it shows.
+- A tag is shown with the digits it holds: `128`, `127.50`. A measured tempo
+  keeps its two decimals and its tilde where it changes.
+- **Where the tag and the measured tempo clearly disagree, both are shown.**
+  They agree where the tag is within one beat of the measured tempo, of twice it,
+  or of half it. One beat, because a tag holds whole beats and a tagger may round
+  or cut (127.98 is tagged 128 or 127); twice and half, because half and double
+  time are one tempo counted two ways. The details popup then says
+  `124 BPM, from the file's tag. Measured: 98.40 BPM, which does not match it`,
+  and the findings `Tempo: 124 BPM, from the file's tag; measured 98.40 BPM,
+  which does not match it`.
+- The player's tempo control still starts from the measured tempo.
+
+### Writing
+
+`player.analysis.builtin.write_bpm`, `--player-analysis-write-bpm`,
+`SLSKD_PLAYER_ANALYSIS_WRITE_BPM`. **Off by default**: a server writes nothing
+to anyone's files unless asked. **On in the desktop preset**, where the files are
+the user's own. Read only when `player.analysis.source` is `builtin`.
+
+| Format | BPM | Marker |
+|---|---|---|
+| MP3, AIFF, WAV | ID3v2 `TBPM` | `TXXX:BPM_MEASURED` |
+| FLAC, Ogg Vorbis, Opus | Vorbis comment `BPM` | Vorbis comment `BPM_MEASURED` |
+| M4A | `tmpo` | `----:com.apple.iTunes:BPM_MEASURED` (the freeform field MP4 taggers keep their own fields in) |
+
+The other formats are read and never written. An ID3v2 tag the file gets is
+version 2.3, which DJ software reads; one it has keeps its version, except 2.2,
+which is lifted to 2.3.
+
+The rules, which any BPM writer on the same files can share:
+
+- **Only where the file has no BPM field and no marker.** A marker with no BPM
+  beside it is a measured tag someone removed, and is left so.
+- **Only from the helper's measurement**: the built-in analyser's answer under a
+  `+t` label (the helper reported `ok`), whose id is the checksum of the audio.
+  The file is written only while its audio still has that checksum, so a file
+  another download put at the same path since is not.
+- **Whole beats**, rounded to the nearest, a half up. The marker holds the
+  measured tempo with up to two decimals (`127.98`). A marker agrees with a tag
+  where the two are no more than half a beat apart; once anything writes another
+  BPM they no longer agree, and nothing has to clear the marker.
+- **A tempo that changes is not written**, with one exception: the helper calls
+  any drift between its segments a change, so where every segment rounds to the
+  same whole beat as the tempo at the start, that whole beat is true of the whole
+  track and is written. Anything more is a tempo one number cannot hold, and a
+  library reading it would match the wrong part of the track.
+- **Once per download, ever**, recorded in the `BpmTagWrites` table of the
+  transfers database. A tag another tool writes over it later, or removes, is
+  never touched again.
+
+How it is written, and what keeps the file safe:
+
+1. **Not while the file is in use**: while it is being uploaded (from the moment
+   the upload finds it on disk to the moment the upload ends), while its
+   conversion is queued or running, and for 30 minutes after the player last
+   served it, its audio or its waveform. A file in use is tried again a minute
+   later, for as long as the server runs; the list offers it again after a
+   restart.
+2. **Two copies** in `bpm-tags` under the application's data directory: one is
+   tagged with TagLib, read back, and its audio checksummed with ffmpeg
+   (`-c copy -f hash`: the coded packets, which a tag is not part of) against the
+   analysis's; the other is the file as it was.
+3. **In place**: the file is opened exclusively, never copied over and renamed,
+   so its inode stays and a hard link another tool made sees the tag too. On
+   macOS and Linux the open takes an advisory lock that the upload's stream and
+   the player's take shared, so a file one of them has open is tried later. The
+   file must still be the size and time it was copied at. Only the bytes that
+   differ are written (for a tag that fits the room it had, a few hundred), and
+   the whole file is then compared with the tagged copy.
+4. **A write that fails leaves the file as it was**: the bytes are put back from
+   the copy, and a warning says why. A note beside the copies, kept until the
+   end, lets the next start put back a file whose write a crash interrupted;
+   one written by something else since is left, and its copy kept and named in
+   the log.
+5. TagLib 2.3.0 adds an AIFF's or WAV's `ID3 ` chunk without growing the `FORM`
+   or `RIFF` chunk around it, which leaves the tag outside the file for every
+   other reader. The container's size is fitted to its chunks after it saves.
+
+What a write changes for the rest of cratedig:
+
+- **The analysis**: kept by download, and its id is a checksum of the coded
+  audio, which a tag does not change. Nothing is analysed again, and an analysis
+  made again (after *Clear Audio Analysis*) has the same id and is not written
+  again.
+- **The player's cache** (the waveform and transcodes, keyed by path, size and
+  modification time): moved to the file's new identity, since the audio is the
+  same.
+- **Durations** (keyed by path and the download's recorded size): unchanged.
+- **Compare** and the analysis's few-minute cache (by path, size and time):
+  asked again on their next use; the stored analysis comes first.
+- **Shares**: the share index keeps the old size until the next scan. An upload
+  of the file finds the new size on disk and asks for a scan, as it does for any
+  file retagged by hand.
+- The modification time moves, so a library that watches it reads the new tag.
 
 ## The build script
 

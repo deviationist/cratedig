@@ -479,6 +479,21 @@ fromFile["transfers"] = [
 fromFile["rooms"] = ["house"]
 check(shown.overridden(by: fromFile) == ["uploadSlots": "25", "rooms": "house"], "where slskd.yml sets otherwise, it is flagged with its value")
 
+// MARK: - Writing the measured BPM into tags
+
+var bpmTags = DesktopSettings(port: 5030, webUsername: "u", webPassword: "p", jwtKey: "k")
+check(bpmTags.writeBpm && bpmTags.environment(timeZone: "")["SLSKD_PLAYER_ANALYSIS_WRITE_BPM"] == nil,
+      "writing the measured BPM is on, as the desktop preset has it, and on sends nothing")
+bpmTags.writeBpm = false
+check(bpmTags.environment(timeZone: "")["SLSKD_PLAYER_ANALYSIS_WRITE_BPM"] == "false", "switched off, the server is told")
+var savedBefore = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(bpmTags)) as! [String: Any]
+savedBefore.removeValue(forKey: "writeBpm")
+let readBack = try! JSONDecoder().decode(DesktopSettings.self, from: JSONSerialization.data(withJSONObject: savedBefore))
+check(readBack.writeBpm, "settings saved before the switch existed read as on")
+var bpmOptions = asSent
+bpmOptions["player"] = ["analysis": ["builtin": ["writeBpm": false]]]
+check(shown.overridden(by: bpmOptions) == ["writeBpm": "off"], "slskd.yml turning it off is flagged")
+
 // MARK: - How long lists keep their entries
 
 var tidy = DesktopSettings(port: 5030, webUsername: "u", webPassword: "p", jwtKey: "k")

@@ -77,6 +77,12 @@ public record AnalysisResponse
     public string Reason { get; init; }
 
     /// <summary>
+    ///     Gets the BPM the file's own tag holds, when ready and the file has one. Beside the document rather than in
+    ///     it: the document is the analyser's, and the tag is the file's.
+    /// </summary>
+    public FileTagResponse FileTag { get; init; }
+
+    /// <summary>
     ///     The response for an answer.
     /// </summary>
     /// <param name="answer">The answer.</param>
@@ -88,6 +94,22 @@ public record AnalysisResponse
         RetryAfter = answer.RetryAfter,
         Reason = answer.Reason,
     };
+}
+
+/// <summary>
+///     The BPM a file's own tag holds.
+/// </summary>
+public record FileTagResponse
+{
+    /// <summary>
+    ///     Gets the tempo the tag holds.
+    /// </summary>
+    public double Bpm { get; init; }
+
+    /// <summary>
+    ///     Gets a value indicating whether the tag is a measurement: a <c>BPM_MEASURED</c> marker beside it agrees with it.
+    /// </summary>
+    public bool Measured { get; init; }
 }
 
 /// <summary>

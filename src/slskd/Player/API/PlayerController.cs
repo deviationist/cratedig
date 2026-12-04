@@ -83,6 +83,7 @@ public class PlayerController : ControllerBase
     /// <param name="analysisStore">The analyses saved, by download.</param>
     /// <param name="tickets">The stream tickets.</param>
     /// <param name="optionsMonitor">The options monitor.</param>
+    /// <param name="fileBpm">The cache of what each file's own tags say of its tempo, sent beside an analysis.</param>
     public PlayerController(
         TransferService transferService,
         FileService fileService,
@@ -90,7 +91,8 @@ public class PlayerController : ControllerBase
         AnalysisProvider analysisProvider,
         AnalysisStore analysisStore,
         StreamTickets tickets,
-        IOptionsMonitor<Options> optionsMonitor)
+        IOptionsMonitor<Options> optionsMonitor,
+        DownloadFileBpm fileBpm = null)
     {
         Transfers = transferService;
         Files = fileService;
@@ -99,8 +101,10 @@ public class PlayerController : ControllerBase
         AnalysisStore = analysisStore;
         Tickets = tickets;
         OptionsMonitor = optionsMonitor;
+        FileBpm = fileBpm;
     }
 
+    private DownloadFileBpm FileBpm { get; }
     private TransferService Transfers { get; }
     private FileService Files { get; }
     private PlayerService Player { get; }
@@ -165,6 +169,9 @@ public class PlayerController : ControllerBase
             return refusal;
         }
 
+        // so that nothing writes into it while it plays: every range of it a player asks for comes through here
+        Player.Serving(file);
+
         // the file as it is, when the browser has said it plays it. it is the browser's word, not ours, so the player
         // falls back to `codec` if it will not play after all
         if (original && Codecs.OriginalType(file.Extension, OptionsMonitor.CurrentValue.Player.Originals) is string originalType)
@@ -219,6 +226,9 @@ public class PlayerController : ControllerBase
         {
             return refusal;
         }
+
+        // asked for as a track is loaded, so the play that follows counts from here
+        Player.Serving(file);
 
         try
         {
@@ -315,7 +325,8 @@ public class PlayerController : ControllerBase
         if (Guid.TryParse(id, out var download) && !Program.IsRelayAgent && OptionsMonitor.CurrentValue.Player.Enabled
             && AnalysisStore.TryGet(download, out var saved))
         {
-            return Ok(AnalysisResponse.From(new AnalysisAnswer(AnalysisState.Ready, saved)));
+            var recorded = Transfers.Downloads.Find(t => t.Id == download);
+            return Ok(AnalysisResponse.From(new AnalysisAnswer(AnalysisState.Ready, saved)) with { FileTag = await FileTagAsync(recorded?.LocalFilename, wait) });
         }
 
         var (guid, file, refusal) = Resolve(id);
@@ -330,7 +341,9 @@ public class PlayerController : ControllerBase
                 : Ok(AnalysisResponse.From(new AnalysisAnswer(AnalysisState.None, Reason: "no playable file")));
         }
 
-        return Ok(AnalysisResponse.From(await Analysis.GetAsync(file, wait, guid, cancellationToken)));
+        var answer = AnalysisResponse.From(await Analysis.GetAsync(file, wait, guid, cancellationToken));
+
+        return Ok(answer.State == "ready" ? answer with { FileTag = await FileTagAsync(Transfers.Downloads.Find(t => t.Id == guid)?.LocalFilename, wait) } : answer);
     }
 
     /// <summary>
@@ -367,6 +380,21 @@ public class PlayerController : ControllerBase
         => string.IsNullOrWhiteSpace(download?.LocalFilename)
             ? "No file was recorded for this download"
             : $"The file is no longer at {download.LocalFilename}";
+
+    // the BPM the file's own tag holds, sent beside the analysis so the findings sheet shows it as the list does. from
+    // memory where it is known; read now only for a caller that waits (the player bar, about one track), never for the
+    // rows, which ask about every download they draw
+    private async Task<FileTagResponse> FileTagAsync(string filename, bool wait)
+    {
+        if (FileBpm is null || string.IsNullOrWhiteSpace(filename))
+        {
+            return null;
+        }
+
+        var tag = wait ? await FileBpm.OfAsync(filename) : FileBpm.Of(filename);
+
+        return tag?.Bpm is { } bpm ? new FileTagResponse { Bpm = bpm, Measured = tag.Measured } : null;
+    }
 
     private (Guid Id, FileInfo File, IActionResult Refusal) Resolve(string id, string ticket = null, bool requireTicket = false)
     {

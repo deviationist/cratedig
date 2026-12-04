@@ -104,6 +104,18 @@ namespace slskd.Transfers.Uploads
         Transfer Find(Guid id);
 
         /// <summary>
+        ///     Whether a file on this machine is being uploaded now: from the moment its upload locates it on disk to the
+        ///     moment the upload ends, however it ends.
+        /// </summary>
+        /// <remarks>
+        ///     So that nothing writes to a file a peer is part way through receiving. An upload still waiting in the queue
+        ///     is not counted: it looks up the file and its size again when it starts.
+        /// </remarks>
+        /// <param name="localFilename">The file's full path.</param>
+        /// <returns>True when it is.</returns>
+        bool IsUploading(string localFilename);
+
+        /// <summary>
         ///     Gets upload statistics for the specified <paramref name="username"/>.
         /// </summary>
         /// <param name="username">The username of the user.</param>
@@ -232,6 +244,14 @@ namespace slskd.Transfers.Uploads
         private EventBus EventBus { get; }
         private ConcurrentDictionary<string, bool> Locks { get; } = new();
 
+        // the local files being uploaded now, each with the number of uploads of it under way. by real path, links
+        // followed, as the file system compares them: case does not matter on macOS and Windows
+        private ConcurrentDictionary<string, int> Uploading { get; } = new(OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
+
+        /// <inheritdoc/>
+        public bool IsUploading(string localFilename)
+            => !string.IsNullOrEmpty(localFilename) && Uploading.TryGetValue(slskd.Player.PlayableFile.Canonical(localFilename), out var count) && count > 0;
+
         /// <summary>
         ///     Adds the specified <paramref name="transfer"/>. Supersedes any existing record for the same file and username.
         /// </summary>
@@ -276,6 +296,7 @@ namespace slskd.Transfers.Uploads
 
             string host = default;
             string localFilename = default;
+            string uploading = default;
             long localFileLength = default;
             var stateHistory = new List<TransferStates>();
             DateTime lastReportedAverageSpeed = default;
@@ -344,6 +365,13 @@ namespace slskd.Transfers.Uploads
                 // locate the file on disk. we checked this once already when enqueueing, but it may have moved since
                 // can throw NotFoundException
                 (host, localFilename, localFileLength) = await ResolveFileInfoAsync(remoteFilename: transfer.Filename);
+
+                // from here to the end, whatever the end: nothing writes to a file a peer is receiving
+                if (host == Program.LocalHostName)
+                {
+                    uploading = slskd.Player.PlayableFile.Canonical(localFilename);
+                    Uploading.AddOrUpdate(uploading, 1, (_, count) => count + 1);
+                }
 
                 using var rateLimiter = new RateLimiter(250, concurrencyLimit: 1, flushOnDispose: true);
 
@@ -559,6 +587,12 @@ namespace slskd.Transfers.Uploads
             }
             finally
             {
+                if (uploading is not null)
+                {
+                    Uploading.AddOrUpdate(uploading, 0, (_, count) => count - 1);
+                    Uploading.TryRemove(KeyValuePair.Create(uploading, 0));
+                }
+
                 Log.Debug("Upload of {Filename} to user {Username} completed with states: {@States}", FileSafety.GetFileNameSafely(transfer.Filename), transfer.Username, stateHistory);
 
                 // figure out the most recent state that was either InProgress or Queued so that we can decrement the count and bytes

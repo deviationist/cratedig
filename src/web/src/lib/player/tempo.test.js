@@ -1,4 +1,10 @@
-import { describeTempo, tempoRange, triedTempo } from './tempo';
+import {
+  describeTempo,
+  tagBpmText,
+  tagDisagrees,
+  tempoRange,
+  triedTempo,
+} from './tempo';
 
 const analysis = (over = {}) => ({
   provider: { name: 'cratedig', version: 'cratedig-v1+t1' },
@@ -137,5 +143,87 @@ describe('tempoRange', () => {
       }),
     ).toBeNull();
     expect(tempoRange(undefined)).toBeNull();
+  });
+});
+
+describe('the file tag in the findings', () => {
+  it('shows the file tag first, with the digits it holds', () => {
+    expect(
+      describeTempo(
+        analysis({ fileTag: { bpm: 128, measured: false }, tempo: constant }),
+      ),
+    ).toBe("Tempo: 128 BPM, from the file's tag");
+    expect(
+      describeTempo(
+        analysis({
+          fileTag: { bpm: 127.5, measured: false },
+          provider: { version: 'cratedig-v1' },
+        }),
+      ),
+    ).toBe("Tempo: 127.50 BPM, from the file's tag");
+  });
+
+  it('names the measured tempo beside a tag only where the two clearly disagree', () => {
+    expect(
+      describeTempo(
+        analysis({ fileTag: { bpm: 98, measured: false }, tempo: constant }),
+      ),
+    ).toBe(
+      "Tempo: 98 BPM, from the file's tag; measured 128.00 BPM, which does not match it",
+    );
+
+    // half time is the same tempo counted another way
+    expect(
+      describeTempo(
+        analysis({ fileTag: { bpm: 64, measured: false }, tempo: constant }),
+      ),
+    ).toBe("Tempo: 64 BPM, from the file's tag");
+  });
+
+  it('shows the measurement where the tag is the one cratedig wrote from it', () => {
+    expect(
+      describeTempo(
+        analysis({
+          fileTag: { bpm: 128, measured: true },
+          tempo: { ...constant, bpm: 127.98 },
+        }),
+      ),
+    ).toBe('Tempo: 127.98 BPM');
+  });
+
+  it('shows a tag where the analyser has no tempo, and not "not measured"', () => {
+    expect(
+      describeTempo(analysis({ fileTag: { bpm: 140, measured: false } })),
+    ).toBe("Tempo: 140 BPM, from the file's tag");
+  });
+});
+
+describe('tagDisagrees', () => {
+  it('lets a whole-beat tag sit within one beat of the measurement', () => {
+    expect(tagDisagrees(128, 127.98)).toBe(false);
+    expect(tagDisagrees(127, 127.98)).toBe(false);
+    expect(tagDisagrees(128, 127.01)).toBe(false);
+    expect(tagDisagrees(128, 126.9)).toBe(true);
+  });
+
+  it('takes half and double time as the same tempo', () => {
+    expect(tagDisagrees(86, 172)).toBe(false);
+    expect(tagDisagrees(87, 173.1)).toBe(false);
+    expect(tagDisagrees(172, 86.02)).toBe(false);
+    expect(tagDisagrees(128, 96)).toBe(true);
+  });
+
+  it('needs both', () => {
+    expect(tagDisagrees(128, null)).toBe(false);
+    expect(tagDisagrees(undefined, 128)).toBe(false);
+    expect(tagDisagrees(0, 128)).toBe(false);
+  });
+});
+
+describe('tagBpmText', () => {
+  it('writes whole beats as they are and anything else in hundredths', () => {
+    expect(tagBpmText(128)).toBe('128');
+    expect(tagBpmText(127.5)).toBe('127.50');
+    expect(tagBpmText(86.456)).toBe('86.46');
   });
 });

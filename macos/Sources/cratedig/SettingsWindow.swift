@@ -64,6 +64,7 @@ final class SettingsModel: ObservableObject {
     @Published var downloadSlots: Int
     @Published var deleteFileOnRemoval: Bool
     @Published var downloadRetries: Int
+    @Published var writeBpm: Bool
     @Published var profileDescription: String
     @Published var profilePicture: String?
     @Published var rooms: [String]
@@ -93,6 +94,9 @@ final class SettingsModel: ObservableObject {
     let account: AccountSignIn
     private let defaultDownloads: URL
     private let paths: Paths
+
+    /// Whether this copy of the app carries the tempo helper, without which no BPM is measured or written.
+    var measuresTempo: Bool { FileManager.default.isExecutableFile(atPath: paths.tempoTool.path) }
     private var saved: DesktopSettings
     private let apply: (DesktopSettings) -> Void
 
@@ -124,6 +128,7 @@ final class SettingsModel: ObservableObject {
         downloadSlots = settings.downloadSlots ?? 3
         deleteFileOnRemoval = settings.deleteFileOnRemoval
         downloadRetries = settings.downloadRetries ?? 3
+        writeBpm = settings.writeBpm
         profileDescription = settings.profileDescription ?? ""
         profilePicture = settings.profilePicture
         rooms = settings.rooms
@@ -188,6 +193,7 @@ final class SettingsModel: ObservableObject {
         settings.downloadSlots = limitDownloadSlots ? max(downloadSlots, 1) : nil
         settings.deleteFileOnRemoval = deleteFileOnRemoval
         settings.downloadRetries = downloadRetries == 3 ? nil : downloadRetries
+        settings.writeBpm = writeBpm
         let description = profileDescription.trimmingCharacters(in: .whitespacesAndNewlines)
         settings.profileDescription = description.isEmpty ? nil : description
         settings.profilePicture = profilePicture
@@ -313,6 +319,7 @@ final class SettingsModel: ObservableObject {
         downloadSlots = saved.downloadSlots ?? 3
         deleteFileOnRemoval = saved.deleteFileOnRemoval
         downloadRetries = saved.downloadRetries ?? 3
+        writeBpm = saved.writeBpm
         profileDescription = saved.profileDescription ?? ""
         profilePicture = saved.profilePicture
         rooms = saved.rooms
@@ -696,6 +703,16 @@ private struct DownloadsSettings: View {
                 }
                 OverrideNote(model: model, setting: "downloadRetries")
                 Explanation("A download that fails, because the other user went away or the connection dropped, is tried again, waiting longer each time.")
+            }
+
+            if model.measuresTempo {
+                Section("BPM") {
+                    Toggle("Write the measured BPM into downloads that have none", isOn: $model.writeBpm)
+                    OverrideNote(model: model, setting: "writeBpm")
+                    Explanation(model.writeBpm
+                        ? "A download whose file has no BPM tag gets the measured tempo, in whole beats, for DJ software that reads it. A BPM tag already there is never changed, and nothing is written while the file is being uploaded, converted or played."
+                        : "The measured BPM is shown in cratedig only. Files are left as they are.")
+                }
             }
         }
     }

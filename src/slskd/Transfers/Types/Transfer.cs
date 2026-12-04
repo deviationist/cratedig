@@ -235,6 +235,35 @@ public class Transfer
     public double? BpmHigh { get; set; }
 
     /// <summary>
+    ///     Gets or sets the tempo the file this download produced holds in its own BPM tag, or null where it holds none
+    ///     or has not been read yet.
+    /// </summary>
+    /// <remarks>
+    ///     Not persisted: read from the file in the background and kept in memory (see
+    ///     <see cref="DownloadFileBpm"/>), like <see cref="Length"/>.
+    /// </remarks>
+    [NotMapped]
+    public double? BpmTag { get; set; }
+
+    /// <summary>
+    ///     Gets or sets a value indicating whether the tag in <see cref="BpmTag"/> is a measurement: a
+    ///     <c>BPM_MEASURED</c> marker beside it agrees with it. Null where there is no tag.
+    /// </summary>
+    [NotMapped]
+    public bool? BpmTagMeasured { get; set; }
+
+    /// <summary>
+    ///     Gets or sets which tempo the list shows for this download: <c>tag</c> (<see cref="BpmTag"/>) or
+    ///     <c>measured</c> (<see cref="Bpm"/>), or null where there is neither.
+    /// </summary>
+    /// <remarks>
+    ///     The file's own tag wins; the measured tempo is shown only where the file has none, or where the tag is the
+    ///     measurement itself, written by cratedig (see <see cref="slskd.Player.FileBpm.Shown"/>).
+    /// </remarks>
+    [NotMapped]
+    public string BpmFrom { get; set; }
+
+    /// <summary>
     ///     Gets or sets the <see cref="slskd.Search.Search.Id"/> this download was started from, or null where
     ///     it did not come from a search.
     /// </summary>

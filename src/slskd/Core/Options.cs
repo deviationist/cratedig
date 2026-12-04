@@ -573,6 +573,16 @@ namespace slskd
                 [EnvironmentVariable("PLAYER_ANALYSIS_TEMPO_TOOL")]
                 [Description("the rbx-analyze executable that measures a track's tempo")]
                 public string TempoTool { get; init; } = string.Empty;
+
+                /// <summary>
+                ///     Gets a value indicating whether the measured tempo is written, in whole beats with a marker beside
+                ///     it, into the tags of downloaded files that have no BPM tag. Off by default: a server writes nothing
+                ///     to anyone's files unless asked. The desktop preset turns it on. See docs/tempo-helper.md.
+                /// </summary>
+                [Argument(default, "player-analysis-write-bpm")]
+                [EnvironmentVariable("PLAYER_ANALYSIS_WRITE_BPM")]
+                [Description("write the measured BPM into downloaded files that have no BPM tag")]
+                public bool WriteBpm { get; init; } = false;
             }
 
             /// <summary>

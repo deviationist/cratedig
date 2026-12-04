@@ -220,6 +220,24 @@ public static class PlayableFile
         return current;
     }
 
+    /// <summary>
+    ///     The path as the file system names it, for telling whether two paths are one file when either may reach it
+    ///     through a link: <see cref="RealPath"/>, or the full path where the links cannot be followed.
+    /// </summary>
+    /// <param name="path">A path.</param>
+    /// <returns>The path to compare.</returns>
+    internal static string Canonical(string path)
+    {
+        try
+        {
+            return RealPath(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return Path.GetFullPath(path);
+        }
+    }
+
     private static bool Within(string path, string root)
         => path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal);
 }

@@ -93,7 +93,8 @@ const TransferDetails = ({ file }) => {
     'exception',
   ];
 
-  // from the stored analysis, so absent until there is one: no row then
+  // from the file's own tag, or the stored analysis where it has none: no row
+  // for a file with neither
   const tempo = bpmDescription(file);
 
   return (

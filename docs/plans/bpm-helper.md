@@ -115,8 +115,15 @@ a round of its own once this plan is done:
 2. ~~**Tempo control in the player**~~ Done (2026-12-04, pull request 239): a
    fader with Master Tempo, and the BPM it plays at from the same value. Half
    and double time are not the same tempo for matching.
-3. **The BPM written to the downloaded file's tag**, on rules any other BPM
-   writer on the same files can share:
+3. ~~**The BPM written to the downloaded file's tag**~~ Done (2026-12-04),
+   with the file's own tag read and shown first: in the column, the popup and
+   the findings, with the measured tempo beside it where the two clearly
+   disagree. Written behind `player.analysis.builtin.write_bpm`, off by
+   default and on in the desktop preset; the fields per format, the marker in
+   Vorbis comments and MP4, what happens to a tempo that changes, and the
+   safety around the write are in `docs/tempo-helper.md`, *The BPM tag*. The
+   rules, as planned, on which any other BPM writer on the same files can
+   share:
    - only where the file has no BPM tag; a tag that is there is never
      replaced by a measurement;
    - whole beats, since ID3 `TBPM` and MP4 `tmpo` hold integers;

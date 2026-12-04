@@ -21,14 +21,25 @@ export const getPeaks = async (id, { signal } = {}) =>
 export const getTags = async (id, { signal } = {}) =>
   (await api.get(`${base(id)}/tags`, { signal })).data;
 
-// { state: 'off' | 'ready' | 'pending' | 'none' | 'unavailable', analysis, retryAfter }
-export const getAnalysis = async (id, { signal, wait = true } = {}) =>
-  (
+// { state: 'off' | 'ready' | 'pending' | 'none' | 'unavailable', analysis, retryAfter, fileTag }
+//
+// fileTag is the BPM the file's own tag holds, { bpm, measured }, which the
+// server sends beside the document rather than in it, since the document is
+// the analyser's. It is put on the document here as `fileTag`, a name no
+// analyser uses, because the findings sheet is given the document alone and
+// shows the tag's tempo first (lib/player/tempo.js)
+export const getAnalysis = async (id, { signal, wait = true } = {}) => {
+  const data = (
     await api.get(`${base(id)}/analysis`, {
       params: wait ? undefined : { wait: false },
       signal,
     })
   ).data;
+
+  return data?.analysis && data.fileTag
+    ? { ...data, analysis: { ...data.analysis, fileTag: data.fileTag } }
+    : data;
+};
 
 // how many downloads have an analysis saved, for good: { configured, downloads }
 export const getSavedAnalyses = async () =>

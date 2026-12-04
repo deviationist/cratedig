@@ -114,6 +114,7 @@ The **preset** holds defaults suited to the desktop. Each is an ordinary option,
 | `web.default_table_view`                        | `true`                               | Results and transfers start in the Table View               |
 | `searches.search_again`                         | `rerun`                              | Search Again runs the search in place: one row per search   |
 | `player.analysis.source`                        | `builtin`                            | Track analysis with the ffmpeg the app carries; it needs nothing else |
+| `player.analysis.builtin.write_bpm`             | `true`                               | The measured BPM goes into the tags of downloads that have none, for the DJ software that reads them; the files are the user's own |
 | `transfers.conversion.enabled`                  | `true`                               | The app is for DJs: Convert is offered (nothing converts by itself; `on_completion` stays off) |
 | `player.originals`                              | `flac,wav,mp3,ogg,opus,aiff,aif,m4a` | The Mac's web view plays AIFF and M4A as they are           |
 | `metrics.runtime_stats`                         | `false`                              | Nothing scrapes Prometheus on a desktop                     |
@@ -278,6 +279,7 @@ because iOS starts sound only inside the tap that asked for it, and fetching a t
 | `--player-ffprobe` | `SLSKD_PLAYER_FFPROBE`   | The ffprobe executable, by name or absolute path   |
 | `--player-originals` | `SLSKD_PLAYER_ORIGINALS` | Comma separated extensions sent as they are to a browser that plays them |
 | `--player-analysis-tempo-tool` | `SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL` | The `rbx-analyze` executable that measures a track's tempo, by name or absolute path. Empty or blank (the default) measures no tempo. Read only when `player.analysis.source` is `builtin`. See [tempo-helper.md](tempo-helper.md) |
+| `--player-analysis-write-bpm` | `SLSKD_PLAYER_ANALYSIS_WRITE_BPM` | Write the measured BPM, in whole beats with a `BPM_MEASURED` marker beside it, into downloaded files that have no BPM tag. Off by default; on in the `desktop` profile. Read only when `player.analysis.source` is `builtin`. See [tempo-helper.md](tempo-helper.md#the-bpm-tag) |
 
 #### **YAML**
 ```yaml
@@ -326,6 +328,12 @@ The player's findings sheet shows the tempo as `Tempo: 128.00 BPM`; a tempo that
 126.00 BPM` (only where the lowest and highest differ at two decimals: the helper calls any drift a change); and under a `+t` label with no tempo, `Tempo: not
 measured`. The Mac app sets `tempo_tool` itself, to the helper it carries; nothing needs configuring there.
 
+A file's own BPM tag comes first: where a download's file has one, that is the BPM the Downloads table, the row's details and the findings show
+(`Tempo: 124 BPM, from the file's tag`), with the measured tempo beside it only where the two clearly disagree. The tags are read whether or not
+analysis is on. `builtin.write_bpm` writes the measured BPM into files that have no BPM tag: never over a tag that is there, once per download,
+in place, and never while the file is being uploaded, converted or played. It is off by default and on in the `desktop` profile. The fields, the
+marker and the safety around the write are in [tempo-helper.md](tempo-helper.md#the-bpm-tag).
+
 A file is named to a provider as one of the `roots` below plus a path relative to it, never as an absolute path: the two services may see one folder under
 two different paths, and the provider holds the same names mapped to its own. Root names are plain words, and no root folder may be inside another. The
 built-in analyser reads the file where it is and needs no roots.
@@ -338,6 +346,7 @@ player:
     builtin:
       concurrency: 1      # files analysed at once
       tempo_tool: ~       # the rbx-analyze executable; empty measures no tempo
+      write_bpm: false    # write the measured BPM into downloads that have no BPM tag
     provider:
       url: http://analysis.example:8080/contract
       token: <bearer token>

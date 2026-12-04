@@ -1726,3 +1726,93 @@ describe('the BPM column', () => {
     expect(order('desc').slice(3).sort()).toEqual(['absent', 'none']);
   });
 });
+
+describe('the BPM column with the file tag', () => {
+  it('shows the tag where the file has one, with the digits it holds', () => {
+    expect(
+      transfers.bpmText({ bpm: 127.98, bpmFrom: 'tag', bpmTag: 128 }),
+    ).toBe('128');
+    expect(transfers.bpmText({ bpmFrom: 'tag', bpmTag: 127.5 })).toBe('127.50');
+
+    // a tag is one number: no tilde, whatever the measurement does
+    expect(
+      transfers.bpmText({
+        bpm: 126.5,
+        bpmFrom: 'tag',
+        bpmHigh: 140,
+        bpmLow: 126.5,
+        bpmTag: 126,
+      }),
+    ).toBe('126');
+  });
+
+  it('shows the measured tempo where the server says so', () => {
+    // the tag is the measurement itself, written by cratedig
+    expect(
+      transfers.bpmText({
+        bpm: 127.98,
+        bpmFrom: 'measured',
+        bpmTag: 128,
+        bpmTagMeasured: true,
+      }),
+    ).toBe('127.98');
+    expect(transfers.bpmText({ bpm: 98.4, bpmFrom: 'measured' })).toBe('98.40');
+  });
+
+  it('sorts on the tempo it shows', () => {
+    const rows = [
+      { bpm: 90, bpmFrom: 'tag', bpmTag: 170, id: 'tagged' },
+      { bpm: 120, bpmFrom: 'measured', id: 'measured' },
+      { bpmFrom: 'tag', bpmTag: 100, id: 'tag only' },
+    ];
+
+    const order = tables
+      .sortRows({
+        column: 'bpm',
+        columns: transfers.TRANSFER_SORT_COLUMNS,
+        direction: 'asc',
+        rows,
+      })
+      .map((r) => r.id);
+
+    expect(order).toEqual(['tag only', 'measured', 'tagged']);
+  });
+
+  it('says where the tempo comes from in the popup, and both where they disagree', () => {
+    expect(transfers.bpmDescription({ bpmFrom: 'tag', bpmTag: 124 })).toBe(
+      "124 BPM, from the file's tag",
+    );
+    expect(
+      transfers.bpmDescription({ bpm: 124.03, bpmFrom: 'tag', bpmTag: 124 }),
+    ).toBe("124 BPM, from the file's tag");
+    expect(
+      transfers.bpmDescription({ bpm: 98.4, bpmFrom: 'tag', bpmTag: 124 }),
+    ).toBe(
+      "124 BPM, from the file's tag. Measured: 98.40 BPM, which does not match it",
+    );
+
+    // double time is the same tempo, not a disagreement
+    expect(
+      transfers.bpmDescription({ bpm: 172.01, bpmFrom: 'tag', bpmTag: 86 }),
+    ).toBe("86 BPM, from the file's tag");
+
+    expect(
+      transfers.bpmDescription({
+        bpmFrom: 'tag',
+        bpmTag: 128,
+        bpmTagMeasured: true,
+      }),
+    ).toBe("128 BPM, from the file's tag (measured)");
+    expect(
+      transfers.bpmDescription({
+        bpm: 127.98,
+        bpmFrom: 'measured',
+        bpmTag: 128,
+        bpmTagMeasured: true,
+      }),
+    ).toBe("127.98 BPM, measured, and written to the file's tag as 128");
+    expect(transfers.bpmDescription({ bpm: 98.4, bpmFrom: 'measured' })).toBe(
+      '98.40 BPM, measured',
+    );
+  });
+});

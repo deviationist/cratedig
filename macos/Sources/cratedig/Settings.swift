@@ -138,6 +138,11 @@ struct DesktopSettings: Codable, Equatable {
     /// How many times a failed download is tried again; the server's own (3) when not set.
     var downloadRetries: Int?
 
+    /// Whether the measured BPM is written into the tags of downloads that have no BPM tag: in whole beats, with a
+    /// marker beside it, never over a tag that is there (docs/tempo-helper.md). On, as the desktop preset has it; only
+    /// where the app carries the tempo helper.
+    var writeBpm = true
+
     /// What other users see on the user's Soulseek profile: the text (the server's own when not set), and a picture,
     /// kept in the app's folder so that moving the original does not lose it.
     var profileDescription: String?
@@ -167,6 +172,7 @@ struct DesktopSettings: Codable, Equatable {
         if let downloadSlots { environment["SLSKD_DOWNLOAD_SLOTS"] = String(max(downloadSlots, 1)) }
         if deleteFileOnRemoval { environment["SLSKD_DELETE_FILE_ON_REMOVAL"] = "true" }
         if let downloadRetries { environment["SLSKD_DOWNLOAD_RETRY_ATTEMPTS"] = String(max(downloadRetries, 1)) }
+        if !writeBpm { environment["SLSKD_PLAYER_ANALYSIS_WRITE_BPM"] = "false" }
         if let profileDescription { environment["SLSKD_SLSK_DESCRIPTION"] = profileDescription }
         if let profilePicture, fileExists(profilePicture) { environment["SLSKD_SLSK_PICTURE"] = profilePicture }
 
@@ -219,6 +225,7 @@ struct DesktopSettings: Codable, Equatable {
         compare("downloadSlots", "transfers.download.slots", downloadSlots ?? unlimited)
         compare("deleteFileOnRemoval", "transfers.download.deleteFileOnRemoval", deleteFileOnRemoval)
         compare("downloadRetries", "transfers.download.retry.attempts", downloadRetries ?? 3)
+        compare("writeBpm", "player.analysis.builtin.writeBpm", writeBpm)
         compare("helpOthersSearch", "soulseek.distributedNetwork.disableChildren", !helpOthersSearch)
         compare("conversionEnabled", "transfers.conversion.enabled", conversion.enabled)
         if conversion.enabled {
@@ -369,6 +376,7 @@ struct DesktopSettings: Codable, Equatable {
         downloadSlots = try c.decodeIfPresent(Int.self, forKey: .downloadSlots)
         deleteFileOnRemoval = try c.decodeIfPresent(Bool.self, forKey: .deleteFileOnRemoval) ?? false
         downloadRetries = try c.decodeIfPresent(Int.self, forKey: .downloadRetries)
+        writeBpm = try c.decodeIfPresent(Bool.self, forKey: .writeBpm) ?? true
         profileDescription = try c.decodeIfPresent(String.self, forKey: .profileDescription)
         profilePicture = try c.decodeIfPresent(String.self, forKey: .profilePicture)
         rooms = try c.decodeIfPresent([String].self, forKey: .rooms) ?? []
