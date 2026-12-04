@@ -12,25 +12,39 @@ import {
   setOutputLevel,
 } from '../../lib/player/audioGraph';
 import { playsOriginal } from '../../lib/player/formats';
-import { nativeAudio } from '../../lib/player/nativeAudio';
+import { isNativeAudio, nativeAudio } from '../../lib/player/nativeAudio';
 import { neighbours } from '../../lib/player/queue';
 import {
   AUTOPLAY_KEY,
   readLast,
   readMasterTempo,
+  readMatch,
+  readMatchBpm,
   readTempoRange,
   readVolume,
   settingOn,
   TEMPO_KEY,
   writeLast,
   writeMasterTempo,
+  writeMatch,
+  writeMatchBpm,
   writeTempoRange,
   writeVolume,
 } from '../../lib/player/remember';
 import { isPlayable, trackOf } from '../../lib/player/rows';
-import { applyTempo, clampPct, rateOf } from '../../lib/player/tempoControl';
+import {
+  applyTempo,
+  clampExact,
+  clampPct,
+  matchPct,
+  measuredBpm,
+  rateOf,
+  stops,
+} from '../../lib/player/tempoControl';
+import { cachedAnalysis, useAnalysis } from './analysis';
 import { shownList } from './PlayList';
 import { useSetting } from './settings';
+import { useStretch } from './useStretch';
 import React, {
   createContext,
   useCallback,
@@ -88,10 +102,35 @@ const attempt = async (promise, onRejected) => {
   }
 };
 
+// a track's measured BPM in its analysis answer (./analysis.js): a number, null
+// for none, undefined while it is still to come
+const bpmOf = (answer) => {
+  if (!answer || answer.state === 'pending' || answer.state === 'unavailable') {
+    return undefined;
+  }
+
+  return answer.state === 'ready' ? measuredBpm(answer.analysis) : null;
+};
+
 // the rate and Master Tempo the element is given for a track: the setting
-// off, every track plays at its own speed and in its own key
-const tempoFor = ({ masterTempo, on, tempo }, id) =>
-  on ? [rateOf(tempo.id === id ? tempo.pct : 0), masterTempo] : [1, true];
+// off, every track plays at its own speed and in its own key. Match plays it
+// at the one BPM, from its own where that is already known (an analysis asked
+// about before); the fader, only on the track it was set on
+const pctFor = ({ analysisOn, match, matchBpm, on, range, tempo }, id) => {
+  if (!on) {
+    return 0;
+  }
+
+  return match
+    ? matchPct(matchBpm, analysisOn ? bpmOf(cachedAnalysis(id)) : null, range)
+        .pct
+    : tempo.id === id
+      ? tempo.pct
+      : 0;
+};
+
+const tempoFor = (now, id) =>
+  now.on ? [rateOf(pctFor(now, id)), now.masterTempo] : [1, true];
 
 const emit = (type, current) =>
   document.dispatchEvent(
@@ -120,6 +159,7 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
     restored.current
       ? {
           artist: null,
+          file: restored.current.file,
           format: restored.current.format,
           id: restored.current.id,
           title: restored.current.title,
@@ -146,19 +186,41 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
 
   // the fader and the track it was set on (lib/player/tempoControl.js): any
   // other track plays at 0. a reload brings back the restored track's, inside
-  // the range the fader has now
+  // the range the fader has now -- exactly, as a typed BPM set it
   const [tempoRange, setTempoRange] = useState(readTempoRange);
   const [tempo, setTempo] = useState(() => ({
     id: restored.current?.id ?? null,
-    pct: clampPct(restored.current?.tempo ?? 0, tempoRange),
+    pct: clampExact(restored.current?.tempo ?? 0, tempoRange),
   }));
   const [masterTempo, setMasterTempo] = useState(readMasterTempo);
+  const [match, setMatch] = useState(readMatch);
+  const [matchBpm, setMatchBpm] = useState(readMatchBpm);
   const tempoOn = useSetting(TEMPO_KEY);
-  const tempoPct = tempoOn && tempo.id === current?.id ? tempo.pct : 0;
+
+  // the track's measured BPM, for Match and the readout. read from the shared
+  // answers rather than the hook's own state, which still holds the last
+  // track's answer for the render that brings a new one: Match would put the
+  // last track's tempo on the new one for that render
+  useAnalysis(current?.id, { enabled: analysisOn && tempoOn, wait: true });
+  const bpm = current && analysisOn ? bpmOf(cachedAnalysis(current.id)) : null;
+
+  const fader = tempoOn && tempo.id === current?.id ? tempo.pct : 0;
+  const matched = tempoOn && match ? matchPct(matchBpm, bpm, tempoRange) : null;
+  const tempoPct = matched ? matched.pct : fader;
+  const why = matched?.why ?? null;
 
   // the latest of it, for a press to read without waiting for a render
   const tempoNow = useRef();
-  tempoNow.current = { masterTempo, on: tempoOn, tempo };
+  tempoNow.current = {
+    analysisOn,
+    bpm,
+    masterTempo,
+    match,
+    matchBpm,
+    on: tempoOn,
+    range: tempoRange,
+    tempo,
+  };
 
   // --- the ticket ------------------------------------------------------------
 
@@ -221,6 +283,39 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
     );
   }, []);
 
+  // the bottom of WIDE stops the track, as a CDJ's does: the player plays on,
+  // held, with the element paused under it, and the fader moved up starts it
+  // again. a pause, not a rate of 0, because every player (the browser's, the
+  // Mac app's, Signalsmith) handles one, and a paused element reports no stall.
+  // nothing else pauses for a tempo
+  const held = useRef(false);
+
+  // play the element, or, at a tempo that stops the track, hold it
+  const go = useCallback(
+    (element, track) => {
+      if (stops(pctFor(tempoNow.current, track.id))) {
+        held.current = true;
+        setLoading(false);
+        setPlaying(true);
+        setEnded(false);
+        emit('play', track);
+        return;
+      }
+
+      setLoading(true);
+      attempt(element.play(), started);
+    },
+    [started],
+  );
+
+  // a pause pressed while held: the element is paused already, so it says
+  // nothing, and the player is told here
+  const pauseHeld = useCallback(() => {
+    held.current = false;
+    setPlaying(false);
+    emit('pause', currentRef.current);
+  }, []);
+
   // point the element at a track, inside the press. `autoplay` false readies it
   // without fetching: preload is none, so nothing is pulled until it is played
   const load = useCallback(
@@ -232,6 +327,7 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
       }
 
       resumeAt.current = from;
+      held.current = false;
       setAt(from);
       setFailed('');
       setEnded(false);
@@ -241,19 +337,25 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
       // before the source, so a track never starts at the last one's tempo
       // while the effect that sets it waits for a render
       applyTempo(element, ...tempoFor(tempoNow.current, track.id));
+
+      // the Mac app reads the download itself where it may, when it is the
+      // file as it is that is asked for (lib/player/nativeAudio.js)
+      if (isNativeAudio(element)) {
+        element.file = original.current ? track.file ?? null : null;
+      }
+
       element.src = audioUrl(track.id, ticket.current, CODEC, {
         original: original.current,
       });
       element.load();
 
       if (autoplay) {
-        setLoading(true);
-        attempt(element.play(), started);
+        go(element, track);
       }
 
       return true;
     },
-    [started],
+    [go],
   );
 
   // a restored track gets its source once there is a ticket for it
@@ -309,6 +411,7 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
       element.load();
     }
 
+    held.current = false;
     resumeAt.current = 0;
     // and played again, it is a new start, at 0
     tempoNow.current.tempo = { id: null, pct: 0 };
@@ -378,14 +481,15 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
         setAt(0);
       }
 
-      if (element.paused) {
-        setLoading(true);
-        attempt(element.play(), started);
+      if (held.current) {
+        pauseHeld();
+      } else if (element.paused) {
+        go(element, track);
       } else {
         element.pause();
       }
     },
-    [begin, ended, load, started],
+    [begin, ended, go, load, pauseHeld],
   );
 
   // play a track from a point: the same track seeks and plays on, another
@@ -406,12 +510,11 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
       primeAudio(element);
       seek(from);
 
-      if (element.paused) {
-        setLoading(true);
-        attempt(element.play(), started);
+      if (element.paused && !held.current) {
+        go(element, track);
       }
     },
-    [begin, seek, started],
+    [begin, go, seek],
   );
 
   // --- previous and next ---------------------------------------------------
@@ -483,14 +586,15 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
     if (current) {
       writeLast({
         at: position,
+        file: current.file ?? null,
         format: current.format,
         id: current.id,
-        tempo: tempoPct,
+        tempo: fader,
         title: current.title,
         username: current.username,
       });
     }
-  }, [current, position, tempoPct]);
+  }, [current, fader, position]);
 
   // an <audio> error says nothing about why. the tags route answers with the
   // reason the file cannot be read (gone, still arriving, refused); a good
@@ -575,8 +679,14 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
       }
     },
     pause: () => {
-      setPlaying(false);
       setLoading(false);
+
+      // the tempo's stop: the player still plays
+      if (held.current) {
+        return;
+      }
+
+      setPlaying(false);
       emit('pause', currentRef.current);
     },
     play: () => {
@@ -638,11 +748,43 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
     setOutputLevel(audio.current, volumeOn ? (muted ? 0 : volume) : 1);
   }, [id, muted, volume, volumeOn]);
 
-  // the tempo on the element, as the fader, Master Tempo and the setting say.
-  // keyed on the track as well: a new one is given its own (0) at once
+  // the tempo on the element, as the fader or Match, Master Tempo and the
+  // setting say. keyed on the track as well: a new one is given its own at once.
+  // a rate only, never a play, a pause or a source: nothing here can stop the
+  // track (Tempo.test.jsx)
   useEffect(() => {
     applyTempo(audio.current, rateOf(tempoPct), tempoOn ? masterTempo : true);
   }, [id, masterTempo, tempoOn, tempoPct]);
+
+  // except at the bottom of WIDE, which stops the track, as a CDJ's does (see
+  // `held`); up from it, the track plays on from where it stopped
+  useEffect(() => {
+    const element = audio.current;
+
+    if (!element?.getAttribute('src')) {
+      return;
+    }
+
+    const stopped = tempoOn && stops(tempoPct);
+
+    if (stopped && !held.current && !element.paused) {
+      held.current = true;
+      element.pause();
+    } else if (!stopped && held.current) {
+      held.current = false;
+      setLoading(true);
+      attempt(element.play(), started);
+    }
+  }, [id, started, tempoOn, tempoPct]);
+
+  // and its sound through Signalsmith Stretch, where the player's settings
+  // say so (an experiment: lib/player/stretch.js). the element stays the
+  // player, silenced while the stretcher is heard
+  useStretch(audio, {
+    keepPitch: tempoOn ? masterTempo : true,
+    key: `${id}|${playing}`,
+    moved: tempoPct !== 0,
+  });
 
   const changeTempo = useCallback(
     (pct) => {
@@ -668,6 +810,48 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
     writeMasterTempo(on);
   }, []);
 
+  const changeMatch = useCallback((on) => {
+    setMatch(on);
+    writeMatch(on);
+  }, []);
+
+  // a BPM typed into the panel's one field: with Match on, the BPM every track
+  // is played at; else this track's tempo, exactly rather than on the fader's
+  // steps. says whether it was set, set at the range's edge (out of its reach),
+  // or could not be (no measured BPM to work it out from)
+  const changeTempoBpm = useCallback((value) => {
+    const now = tempoNow.current;
+    const track = currentRef.current;
+
+    if (now.match) {
+      setMatchBpm(value);
+      writeMatchBpm(value);
+      return 'set';
+    }
+
+    if (!track || !now.bpm) {
+      return 'none';
+    }
+
+    const want = (value / now.bpm - 1) * 100;
+    const pct = clampExact(want, now.range);
+    setTempo({ id: track.id, pct });
+
+    return Math.abs(pct - want) > 1e-6 ? 'edge' : 'set';
+  }, []);
+
+  // back to the track as recorded: the fader to 0, and Match off
+  const resetTempo = useCallback(() => {
+    const track = currentRef.current;
+
+    if (track) {
+      setTempo({ id: track.id, pct: 0 });
+    }
+
+    setMatch(false);
+    writeMatch(false);
+  }, []);
+
   const api = useMemo(
     () => ({
       analysisOn,
@@ -685,18 +869,34 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
       play,
       playing,
       previous,
+      resetTempo,
       seek,
       setMasterTempo: changeMasterTempo,
       setMuted,
       setTempo: changeTempo,
+      setTempoBpm: changeTempoBpm,
+      setTempoMatch: changeMatch,
       setTempoRange: changeTempoRange,
       setVolume: changeVolume,
       stop,
       tempo: {
+        // the track's measured BPM, null for none or not yet
+        bpm: bpm ?? null,
+        // the fader's own position, kept while Match is on
+        fader,
         masterTempo,
+        // the BPM every track is matched to, or null with Match off
+        match: match ? matchBpm : null,
+        // the BPM Match was last given, on or off, for its field
+        matchBpm,
+        // the BPM is still being measured
+        measuring: bpm === undefined,
         on: tempoOn,
+        // what the track plays at, in percent: the fader's, or Match's
         pct: tempoPct,
         range: tempoRange,
+        // why Match plays this track as recorded, when it does
+        why,
       },
       toggle,
       volume,
@@ -706,21 +906,28 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
       around,
       at,
       available,
+      bpm,
       changeMasterTempo,
+      changeMatch,
       changeTempo,
+      changeTempoBpm,
       changeTempoRange,
       changeVolume,
       current,
       ended,
+      fader,
       failed,
       hasTicket,
       loading,
       masterTempo,
+      match,
+      matchBpm,
       muted,
       next,
       play,
       playing,
       previous,
+      resetTempo,
       seek,
       stop,
       tempoOn,
@@ -728,6 +935,7 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
       tempoRange,
       toggle,
       volume,
+      why,
     ],
   );
 
@@ -762,7 +970,7 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
 
     window.slskd.player = {
       current: () => apiRef.current.current,
-      pause: () => audio.current?.pause(),
+      pause: () => (held.current ? pauseHeld() : audio.current?.pause()),
       play: async (wanted) => {
         const found = await find(wanted ?? {});
         const row = {
@@ -781,7 +989,7 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
     return () => {
       delete window.slskd.player;
     };
-  }, []);
+  }, [pauseHeld]);
 
   return (
     <PlayerContext.Provider value={available ? api : null}>

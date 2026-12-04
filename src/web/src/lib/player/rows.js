@@ -46,9 +46,12 @@ export const isPlayable = (file) =>
   file.state === 'Completed, Succeeded' &&
   PLAYABLE.has(extensionOf(file.filename));
 
-// what the player holds for a row
+// what the player holds for a row. `file` is where the server wrote the
+// download (null for one finished before it recorded that): the Mac app reads
+// it in place, where it may (lib/player/nativeAudio.js)
 export const trackOf = (file) => ({
   artist: null,
+  file: file.localFilename || null,
   format: extensionOf(file.filename),
   id: file.id,
   title: fileNameOf(file.filename),

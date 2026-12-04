@@ -10,26 +10,44 @@
  * track plays at exactly its own speed whatever the fader was left at: a speed
  * nobody can see on the bar is the failure to avoid, as with the volume.
  *
- * The fader belongs to the track it was set on. A pause, a seek or a reload
- * keeps it; any other track starts at 0, so a track is always heard as
- * recorded first, and going back to one heard before starts it at 0 as well.
- * The range and Master Tempo are kept per browser, as preferences.
+ * Two ways to set it, as on a Pioneer deck:
+ * - the fader: a percentage, in a CDJ's ranges and steps (below). It belongs to
+ *   the track it was set on. A pause, a seek or a reload keeps it; any other
+ *   track starts at 0, so a track is always heard as recorded first, and going
+ *   back to one heard before starts it at 0 as well;
+ * - Match: one BPM every track plays at (say 124), the percentage worked out
+ *   per track from its own measured BPM. A track with none, or one too far
+ *   away for the range, plays as recorded and says why, never at a guess.
+ * The range, Master Tempo and Match are kept per browser, as preferences.
  */
 
 import { tempoRange } from './tempo';
 
-// a turntable's range and a CDJ's wider one, and the step the fader moves in:
-// the narrower range finer, so both have about the same number of steps
-export const RANGES = ['8', '16'];
-export const DEFAULT_RANGE = '8';
-export const SPAN = { 8: 8, 16: 16 };
-export const STEP = { 8: 0.02, 16: 0.05 };
-export const rangeLabel = (range) => `±${SPAN[range]}%`;
+// a Pioneer CDJ's tempo ranges and the step each moves in, from the
+// CDJ-2000NXS2's manual (the CDJ-3000's range button has the same four): ±6%
+// in 0.02%, ±10% and ±16% in 0.05%, WIDE (±100%) in 0.5%. A CDJ starts on ±10
+export const RANGES = ['6', '10', '16', 'wide'];
+export const DEFAULT_RANGE = '10';
+export const SPAN = { 6: 6, 10: 10, 16: 16, wide: 100 };
+export const STEP = { 6: 0.02, 10: 0.05, 16: 0.05, wide: 0.5 };
+export const rangeLabel = (range) =>
+  range === 'wide' ? 'WIDE' : `±${SPAN[range]}%`;
 
 // the widest the fader can go, for a value read back from storage
-export const MAX_SPAN = 16;
+export const MAX_SPAN = 100;
 
 export const isRange = (value) => RANGES.includes(value);
+
+/**
+ * The slowest rate a track plays at, 1/16: the slowest Chrome takes (it refuses
+ * less), well inside the 1/32 the Mac app plays. Never 0: a rate of 0 is a
+ * pause to the Mac app's player and stops a browser's clock unannounced. The
+ * bottom of WIDE, where a CDJ stops, stops the track as a pause instead
+ * (STOP_PCT), which every player handles and the bar shows.
+ */
+export const MIN_RATE = 1 / 16;
+
+const two = (value) => Number(value.toFixed(2)) || 0;
 
 /**
  * A percentage brought inside the range and onto its steps: a value from the
@@ -48,10 +66,27 @@ export const clampPct = (pct, range = DEFAULT_RANGE) => {
 
   // two decimals, so 0.1 + 0.2 is never 0.30000000000000004 on the element;
   // and no -0, which would read as a change
-  return Number(Math.min(span, Math.max(-span, stepped)).toFixed(2)) || 0;
+  return two(Math.min(span, Math.max(-span, stepped)));
 };
 
-export const rateOf = (pct) => 1 + pct / 100;
+/**
+ * Inside the range, but not onto its steps: a tempo typed as a BPM is meant
+ * exactly, and the nearest step would leave it a few hundredths off. The
+ * fader's own moves are stepped where they are made (`clampPct`).
+ */
+export const clampExact = (pct, range = DEFAULT_RANGE) => {
+  const value = Number(pct);
+
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+
+  const span = SPAN[range] ?? SPAN[DEFAULT_RANGE];
+
+  return Number(Math.min(span, Math.max(-span, value)).toFixed(6)) || 0;
+};
+
+export const rateOf = (pct) => Math.max(MIN_RATE, 1 + pct / 100);
 
 /**
  * Which way the track is moved: faster, slower, or not at all.
@@ -61,13 +96,15 @@ export const direction = (pct) =>
 
 /**
  * The change as a CDJ shows it: `+2.50%`, `−1.20%`, `0.00%`, with a real
- * minus sign, the same width as the plus, so the figure does not shift.
+ * minus sign, the same width as the plus, so the figure does not shift. One
+ * decimal in WIDE, whose step is half a percent.
  */
-export const signed = (pct) => {
+export const signed = (pct, range) => {
   const way = direction(pct);
   const sign = way === 'up' ? '+' : way === 'down' ? '−' : '';
+  const places = range === 'wide' ? 1 : 2;
 
-  return `${sign}${(way === 'zero' ? 0 : Math.abs(pct)).toFixed(2)}%`;
+  return `${sign}${(way === 'zero' ? 0 : Math.abs(pct)).toFixed(places)}%`;
 };
 
 const valid = (value) => typeof value === 'number' && Number.isFinite(value);
@@ -91,26 +128,91 @@ export const measuredBpm = (analysis) => {
 export const tempoChanges = (analysis) => tempoRange(analysis?.tempo) !== null;
 
 /**
- * The tempo the track plays at, from its own: `128.00 → 133.12 BPM`, or
- * `128.00 BPM` at 0. Null without a measured tempo.
+ * The bottom of WIDE, where the track stops, as a CDJ's does (PlayerContext.jsx
+ * pauses it under a player that still plays). Every other tempo is a rate.
  */
-export const describeRate = (bpm, pct) => {
-  if (!valid(bpm) || bpm <= 0) {
+export const STOP_PCT = -100;
+
+/**
+ * Whether a tempo stops the track: the bottom of WIDE.
+ */
+export const stops = (pct) => pct <= STOP_PCT;
+
+/**
+ * The BPM the track is at, from its own, as the fader says: 0 at the bottom of
+ * WIDE, where it stops. Between −93.75% and there the element is held at 1/16,
+ * the slowest it plays (MIN_RATE), and this is the fader's figure rather than
+ * that: at those speeds the difference cannot be heard, and the readout and the
+ * percentage beside it agree. Null without a measured tempo.
+ */
+export const bpmAt = (bpm, pct) =>
+  valid(bpm) && bpm > 0 ? bpm * Math.max(0, 1 + pct / 100) : null;
+
+/**
+ * A tempo as a CDJ shows it on the deck: one decimal, `177.3`. The findings
+ * and the Downloads table show two, as the analysis gives it.
+ */
+export const deckBpm = (bpm) => bpm.toFixed(1);
+
+// the lowest and highest tempo the BPM field takes: outside it is a typo, not
+// a tempo -- "1" on the way to "124", or a digit too many
+export const BPM_MIN = 40;
+export const BPM_MAX = 300;
+
+/**
+ * A BPM as typed: whole, or with one or two decimals, `.` or `,` (a keypad
+ * that writes decimals with a comma). Null for anything else.
+ */
+export const parseBpm = (text) => {
+  const typed = String(text ?? '')
+    .trim()
+    .replace(',', '.');
+
+  if (!/^\d{1,3}(?:\.\d{1,2})?$/u.test(typed)) {
     return null;
   }
 
-  if (direction(pct) === 'zero') {
-    return `${bpm.toFixed(2)} BPM`;
-  }
+  const value = Number(typed);
 
-  return `${bpm.toFixed(2)} → ${(bpm * rateOf(pct)).toFixed(2)} BPM`;
+  return value >= BPM_MIN && value <= BPM_MAX ? value : null;
 };
 
+// where Match starts when no BPM has been given it: a house tempo
+export const MATCH_DEFAULT = 124;
+
 /**
- * The BPM the track plays at, alone, for the bar's small readout.
+ * What Match makes of one track: the percentage that plays it at `target`, or
+ * why it plays as recorded. `bpm` is the track's measured tempo, null for none,
+ * undefined while it is still being measured.
+ *
+ * Exact, not stepped: the point is that the track plays at the target, and the
+ * fader's step would leave it a few hundredths off. No half or double time: a
+ * 174 track "matched" to 87 would play at 174, which is not what was asked.
  */
-export const bpmAt = (bpm, pct) =>
-  valid(bpm) && bpm > 0 ? `${(bpm * rateOf(pct)).toFixed(2)} BPM` : null;
+export const matchPct = (target, bpm, range) => {
+  if (bpm === undefined) {
+    return { pct: 0, why: 'its BPM is not measured yet' };
+  }
+
+  if (!valid(bpm) || bpm <= 0) {
+    return { pct: 0, why: 'this track has no BPM' };
+  }
+
+  if (!valid(target) || target <= 0) {
+    return { pct: 0, why: 'no tempo to match' };
+  }
+
+  const pct = (target / bpm - 1) * 100;
+
+  if (Math.abs(pct) > (SPAN[range] ?? SPAN[DEFAULT_RANGE]) + 1e-9) {
+    return {
+      pct: 0,
+      why: `it would need ${signed(pct)}, beyond ${rangeLabel(range)}`,
+    };
+  }
+
+  return { pct, why: null };
+};
 
 /**
  * Puts a tempo on the element (or the Mac app's stand-in for one).

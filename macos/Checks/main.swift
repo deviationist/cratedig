@@ -218,23 +218,144 @@ check([0, -1, Double.nan, 100].allSatisfy { NowPlaying.State(["title": "T", "rat
 // the tempo the page asks for, and what plays it
 check(PlaybackTempo() == PlaybackTempo(["value": 1]), "a page starts as recorded, in the track's key")
 let faster = PlaybackTempo(["value": 1.08, "preservesPitch": true])
-check(faster?.rate == Float(1.08) && faster?.algorithm == .spectral, "Master Tempo on keeps the key, with the algorithm for music")
-check(PlaybackTempo(["value": 0.92, "preservesPitch": false])?.algorithm == .varispeed,
-      "off, the pitch follows the tempo, as on a turntable")
+check(faster?.rate == Float(1.08) && faster?.stretch == Float(1.08) && faster?.varispeed == 1,
+      "Master Tempo on: the time-pitch unit plays the tempo and keeps the key")
+let turntable = PlaybackTempo(["value": 0.92, "preservesPitch": false])
+check(turntable?.varispeed == Float(0.92) && turntable?.stretch == 1,
+      "off, the varispeed plays it, the pitch following the tempo, as on a turntable")
+let slowest = PlaybackTempo(["value": 0.0625, "preservesPitch": false])
+check(slowest?.varispeed == 0.25 && abs((slowest?.stretch ?? 0) - 0.25) < 0.000_001,
+      "below what the varispeed reaches, the time-pitch unit plays the rest")
 check(PlaybackTempo(["value": 1.04])?.keepsPitch == true, "Master Tempo is on unless the page says otherwise")
+check([1.0 / 32, 0.0625, 2, 32].allSatisfy { PlaybackTempo(["value": $0]) != nil },
+      "WIDE's ends (1/16 and 2) are taken, and all AVFoundation plays (1/32 to 32)")
 check(PlaybackTempo(["value": 0]) == nil && PlaybackTempo(["value": Double.nan]) == nil
-      && PlaybackTempo(["value": 3]) == nil && PlaybackTempo(["value": "fast"]) == nil && PlaybackTempo([:]) == nil,
-      "and a rate it does not play is refused")
-let tempoPlayer = NativeAudio(send: { _ in })
+      && PlaybackTempo(["value": 1.0 / 64]) == nil && PlaybackTempo(["value": 33]) == nil
+      && PlaybackTempo(["value": "fast"]) == nil && PlaybackTempo([:]) == nil,
+      "and a rate it does not play is refused: 0 would stop the track")
+check(NowPlaying.State(["title": "T", "rate": 0.0625])?.rate == 0.0625 && NowPlaying.State(["title": "T", "rate": 2])?.rate == 2,
+      "Now Playing's clock runs at WIDE's ends too")
+let tempoPlayer = NativeAudio(send: { _ in }, offline: true)
 tempoPlayer.handle(["op": "rate", "value": 1.08, "preservesPitch": false], isOwn: { _ in true })
 check(tempoPlayer.state["rate"] as? Double == 0, "a tempo set while paused starts nothing")
 check(abs((tempoPlayer.state["defaultRate"] as? Double ?? 0) - 1.08) < 0.0001 && tempoPlayer.state["keepsPitch"] as? Bool == false,
       "and is the rate and the pitch it plays at when played")
-tempoPlayer.handle(["op": "rate", "value": 9], isOwn: { _ in true })
+tempoPlayer.handle(["op": "rate", "value": 40], isOwn: { _ in true })
 check(abs((tempoPlayer.state["defaultRate"] as? Double ?? 0) - 1.08) < 0.0001, "a rate refused leaves the one it had")
 tempoPlayer.stop()
 check(tempoPlayer.state["defaultRate"] as? Double == 1 && tempoPlayer.state["keepsPitch"] as? Bool == true,
       "the page gone, its tempo goes with it")
+
+// MARK: - The player, rendered offline: no device, so no sound
+
+/// A track to play: `seconds` of a 440 Hz tone at 0.3, in a folder standing for the downloads folder.
+func toneFile(seconds: Int, in folder: URL) -> URL? {
+    let url = folder.appendingPathComponent("Tone.wav")
+    guard let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2),
+          let file = try? AVAudioFile(forWriting: url, settings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 44_100,
+                                                                  AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 16],
+                                      commonFormat: .pcmFormatFloat32, interleaved: false),
+          let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44_100) else { return nil }
+    buffer.frameLength = 44_100
+    for second in 0..<seconds {
+        for channel in 0..<2 {
+            for frame in 0..<44_100 {
+                buffer.floatChannelData![channel][frame] = 0.3 * sinf(Float(second * 44_100 + frame) * 2 * .pi * 440 / 44_100)
+            }
+        }
+        guard (try? file.write(from: buffer)) != nil else { return nil }
+    }
+    return url
+}
+
+func spin(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+
+let playerRoot = FileManager.default.temporaryDirectory.appendingPathComponent("cratedig-player-check-\(UUID().uuidString)")
+try? FileManager.default.createDirectory(at: playerRoot, withIntermediateDirectories: true)
+if let tone = toneFile(seconds: 20, in: playerRoot) {
+    var heard: [String] = []
+    let deck = NativeAudio(send: { heard += $0["events"] as? [String] ?? [] }, offline: true)
+    let silent = { (peaks: [Float]) in peaks.filter { $0 < 0.01 }.count }
+    let time = { deck.state["time"] as? Double ?? -1 }
+    let rate = { (value: Double, keep: Bool) in
+        deck.handle(["op": "rate", "value": value, "preservesPitch": keep], isOwn: { _ in true })
+    }
+
+    deck.handle(["op": "load", "generation": 1, "src": "http://127.0.0.1:5030/x", "file": "/etc/hosts"], isOwn: isOwn,
+                downloads: playerRoot)
+    check(deck.state["readsDownload"] as? Bool == false, "a file the page names outside the downloads folder is not read")
+    deck.handle(["op": "load", "generation": 2, "src": "http://127.0.0.1:5030/x", "file": tone.path], isOwn: isOwn,
+                downloads: playerRoot)
+    check(deck.state["readsDownload"] as? Bool == true && deck.state["hasItem"] as? Bool == false,
+          "a download in the folder is read as it is, and not before it is played")
+    deck.handle(["op": "play", "generation": 2], isOwn: isOwn)
+    check(heard.contains("loadedmetadata") && heard.contains("playing"), "played, it is read and plays")
+    check(abs((deck.state["duration"] as? Double ?? 0) - 20) < 0.01, "and its length is known")
+    check(silent(deck.renderOffline(seconds: 1)) == 0, "it is heard")
+
+    // a fader dragged: a new rate every 1/30 s, as a drag sends them, for two seconds each way
+    for keep in [true, false] {
+        var quiet = 0
+        for step in 0..<60 {
+            rate(0.92 + Double(step) * 0.0025, keep)
+            quiet += silent(deck.renderOffline(seconds: 1.0 / 30))
+        }
+        check(quiet == 0, "a tempo moved while it plays never silences it, Master Tempo \(keep ? "on" : "off") (\(quiet) of 60 silent)")
+    }
+    for keep in [true, false] {
+        var quiet = 0
+        for step in 0..<6 {
+            rate(0.9, step % 2 == 0 ? keep : !keep)
+            quiet += silent(deck.renderOffline(seconds: 0.3))
+        }
+        check(quiet == 0, "nor does Master Tempo switched while it plays (\(quiet) of 54 silent)")
+    }
+
+    rate(2, true)
+    var before = time()
+    check(silent(deck.renderOffline(seconds: 1)) == 0 && abs(time() - before - 2) < 0.1, "at WIDE's top it plays twice as fast")
+    for keep in [true, false] {
+        rate(0.0625, keep)
+        before = time()
+        let peaks = deck.renderOffline(seconds: 1)
+        check(silent(peaks) == 0 && abs(time() - before - 0.0625) < 0.03,
+              "at WIDE's bottom it plays at 1/16, never stopping, Master Tempo \(keep ? "on" : "off")")
+    }
+    rate(1, true)
+
+    deck.handle(["op": "pause", "generation": 2], isOwn: isOwn)
+    let held = time()
+    _ = deck.renderOffline(seconds: 0.5)
+    check(deck.state["timeControl"] as? String == "paused" && deck.state["rate"] as? Double == 0 && abs(time() - held) < 0.001,
+          "paused, it holds where it was")
+    deck.handle(["op": "seek", "generation": 2, "value": 12.5], isOwn: isOwn)
+    check(abs(time() - 12.5) < 0.001 && heard.last == "seeked", "a seek while paused moves it there")
+    deck.handle(["op": "play", "generation": 2], isOwn: isOwn)
+    _ = deck.renderOffline(seconds: 1)
+    check(abs(time() - 13.5) < 0.1, "and it plays on from there")
+
+    deck.handle(["op": "seek", "generation": 2, "value": 19.5], isOwn: isOwn)
+    _ = deck.renderOffline(seconds: 1.5)
+    spin(0.5)
+    check(heard.suffix(3) == ["timeupdate", "pause", "ended"], "at the end it says so, as an element does")
+    deck.stop()
+
+    // what the server sends, fetched whole into a temporary file that goes with the track
+    let fetcher = NativeAudio(send: { heard += $0["events"] as? [String] ?? [] }, offline: true)
+    let kept = { (try? FileManager.default.contentsOfDirectory(atPath: NativeAudio.folder.path))?.count ?? 0 }
+    let keptBefore = kept()
+    fetcher.handle(["op": "load", "generation": 1, "src": tone.absoluteString], isOwn: { _ in true })
+    fetcher.handle(["op": "play", "generation": 1], isOwn: { _ in true })
+    for _ in 0..<40 where fetcher.state["hasItem"] as? Bool != true { spin(0.05) }
+    check(fetcher.state["hasItem"] as? Bool == true && kept() == keptBefore + 1, "a track it cannot read in place is fetched")
+    check(silent(fetcher.renderOffline(seconds: 0.5)) == 0, "and plays")
+    fetcher.handle(["op": "load", "generation": 2, "src": tone.absoluteString], isOwn: { _ in true })
+    check(kept() == keptBefore, "its copy goes with it")
+    fetcher.stop()
+} else {
+    check(false, "a tone to play could be written")
+}
+try? FileManager.default.removeItem(at: playerRoot)
 
 // the level meter: the peaks of what the tap hands over, per channel
 func measured(_ channels: [[Float]], interleaved: Bool) -> LevelMeter {

@@ -822,23 +822,40 @@ install.
   (`window.cratedigMedia`), which runs the player's own handlers.
 - **In the app the page sets no Media Session**: its handlers are never called
   from an app's web view.
-- **The app plays the tracks** (`NativeAudio.swift`, AVPlayer), not the web view,
-  so WebKit lists nothing and there is one row. The page's player is written
-  against an `<audio>`, and in the app it is given a stand-in that sends the app
-  what it is asked (`lib/player/nativeAudio.js`: load an address of the app's own
-  server, play, pause, seek, volume) and hears back the position, length, levels
-  and events, each tagged with its load. The app offers it by setting
-  `window.cratedigNativeAudio` before the page loads. Nothing is fetched until
-  the track is played or sought (`preload="none"`). The meter's levels come from a
-  tap on the track's audio (`LevelMeter`), 30 times a second; no Web Audio graph
-  is built in the app. A new page, a closed window or a crashed web view stops
-  the track. The player's tempo control reaches it as a `rate` message
-  (`value`, `preservesPitch`): the app sets `AVPlayer.defaultRate`, and `rate`
-  only while playing, since a rate is also AVPlayer's play state, so a tempo set
-  while paused does not start the track; Master Tempo picks the item's pitch
-  algorithm (`.spectral`, or `.varispeed` with it off). Now Playing reports the
-  real rate, a new page resets the tempo, and the debug bridge's state shows
-  `rate`, `defaultRate`, `keepsPitch` and `pitchAlgorithm`.
+- **The app plays the tracks** (`NativeAudio.swift`, AVAudioEngine), not the web
+  view, so WebKit lists nothing and there is one row. The page's player is
+  written against an `<audio>`, and in the app it is given a stand-in that sends
+  the app what it is asked (`lib/player/nativeAudio.js`: load a track, play,
+  pause, seek, volume, tempo) and hears back the position, length, levels and
+  events, each tagged with its load. The app offers it by setting
+  `window.cratedigNativeAudio` before the page loads. A `load` names the
+  server's address and, when the file as it is is asked for, the download itself
+  (`file`, the row's `localFilename`): the app reads that in place where it is a
+  file inside the downloads folder (`FileDrag`'s rule), and otherwise fetches
+  what the address sends (a transcode, or a download the page cannot name)
+  whole into a temporary file, deleted with the track. Every track can be read
+  one way or the other: an original the app cannot decode fails, and the page
+  loads it again as a transcode, as it does in a browser. Nothing is read until
+  the track is played or sought (`preload="none"`). The chain is a player node,
+  a varispeed and a time-pitch unit into the mixer, which holds the volume; the
+  meter's levels come from a tap on the time-pitch unit's output (`LevelMeter`),
+  30 times a second; no Web Audio graph is built in the app. A new page, a
+  closed window or a crashed web view stops the track; another output device
+  restarts the engine where the track was. The player's tempo control reaches it
+  as a `rate` message (`value`, 1/32 to 32, and `preservesPitch`): Master Tempo
+  on, the time-pitch unit plays the tempo and keeps the key; off, the varispeed
+  plays it, the pitch following, as far as it goes (a quarter), the time-pitch
+  unit taking the rest. Both take a new rate between two render cycles, so a
+  fader moved while the track plays changes only how fast it plays. Now Playing
+  reports the real rate, a new page resets the tempo, and the debug bridge's
+  state shows `rate`, `defaultRate`, `keepsPitch`, `varispeedRate`,
+  `timePitchRate`, `readsDownload` and `engineRunning`. With the Signalsmith
+  player on (the default), a moved tempo is heard through Signalsmith Stretch in
+  the page's Web Audio instead, the app's player kept in time and silenced
+  through its volume. That adds no second Now Playing row: WebKit gives an
+  AudioContext one only when `navigator.audioSession.type` is `playback`, which
+  the page sets only in browsers. WIDE's bottom, −100%, reaches the app as a
+  pause, never a rate of 0.
 - **A debug bridge** (`DebugBridge.swift`), only when the app is started with
   `CRATEDIG_DEBUG_PORT`: a local port with a token file (0600 in the app's
   folder) that runs JavaScript in the page (`POST /eval`), sends media commands
@@ -870,9 +887,29 @@ install.
 - **AVPlayer seeks in a FLAC by estimate** unless the asset asks for precise
   timing (`AVURLAssetPreferPreciseDurationAndTimingKey`): the position ran 18 s
   from the sound at the end of a seven-minute FLAC, and the end came late.
-- **The tap is handed audio in chunks of 4096 frames** (about 93 ms), longer
-  than a report: the meter holds the last peaks between chunks, or it flickers
-  to silence.
+  (Since the move to AVAudioEngine, `AVAudioFile` seeks by frame.)
+- **AVPlayer empties its output on every rate change** and fills it again, while
+  it says it plays: a tempo fader dragged in the app silenced the track for the
+  length of the drag. Measured on a local file at volume 0, 30 rate changes
+  50 ms apart left 35 of 51 level reports silent (the longest silence 1.5 s)
+  with Master Tempo on, and the clock moved 0.48 s in 1.83 s during a drag's
+  changes 16 ms apart; it also reported waiting, which the page shows as
+  loading. Played from the app's own server, a gap lasted up to 2 s. Not the
+  meter's tap (it was neither prepared again nor short of frames) nor the pitch
+  algorithm. Safari's `<audio>`, which is AVPlayer underneath, has the same gap;
+  Chromium's does not. AVAudioEngine's varispeed and time-pitch units take a new
+  rate with no gap: the same measurement leaves 0 of 63 silent, and the macOS
+  checks render a drag offline and find no silent 1/30 s.
+- **AVAudioUnitTimePitch reports no latency** (0) but holds about 90 ms of the
+  track ahead of what is heard (2,048 frames and 40 ms per unit of its rate, at
+  the varispeed's rate): the position is the player node's less that, and a
+  pause resumes from what was heard.
+- **`.dataPlayedBack` never comes when rendering offline**: the end is taken
+  from `.dataRendered`, once the units have played what they hold.
+- **The tap is handed audio in chunks of about 100 ms** (4096 frames from
+  AVPlayer's tap, 4410 at 44.1 kHz from the engine's, whatever size is asked
+  for), longer than a report: the meter holds the last peaks between chunks, or
+  it flickers to silence.
 
 - **Previous and next**: the playable track either side in the list the track
   was played from, in the order it shows them (its sort, its filter), round

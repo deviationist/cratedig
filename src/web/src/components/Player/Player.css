@@ -561,45 +561,78 @@ button.player-cover {
 
 /* --- the tempo control ------------------------------------------------------ */
 
-/* The readout on the bar, which is also the button that opens the panel: the
-   change, coloured by its direction, over the BPM it plays at. Faster in the
-   theme's green, slower in its red, 0 dim, so a glance says which way. */
+/* The readout on the bar, which is also the button that opens the panel, read
+   like a CDJ's display: the BPM it plays at large, the change small and raised
+   beside it -- the theme's green faster, its red slower, dim at 0 -- and the
+   range and an MT lamp underneath. */
 .player-tempo {
   flex: none;
 }
 
-.player-tempo-button {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-width: 76px;
+.player-tempo .player-tempo-button {
+  display: inline-block;
   min-height: 32px;
-  padding: 3px 8px;
+  padding: 4px 8px 3px;
   border: 1px solid var(--player-border);
   border-radius: 6px;
   background: transparent;
+  color: var(--player-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-variant-numeric: tabular-nums;
-  line-height: 1.15;
+  line-height: 1;
+  text-align: left;
   white-space: nowrap;
   cursor: pointer;
 }
 
 @media (hover: hover) {
-  .player-tempo-button:hover {
-    background: var(--player-raised);
+  .player-tempo .player-tempo-button:hover {
+    border-color: var(--player-dim);
   }
 }
 
-.player-tempo-button .player-tempo-change {
-  color: var(--player-dim);
-  font-size: 12px;
-  font-weight: 600;
+/* the readout's face: the BPM and the change on one line, their labels under
+   them. A grid on this span rather than on the button: WebKit lays a grid set
+   on a <button> out with its first column too narrow */
+.player-tempo-face {
+  display: inline-grid;
+  grid-template-columns: max-content max-content;
+  column-gap: 6px;
+  align-items: baseline;
 }
 
+/* min-width in em, not ch: WebKit sizes the column for ui-monospace with a
+   narrower font than it draws with (a 45.6px "130.0" in a 36.5px column), so
+   the BPM ran into the change. Five digits of the face at its size */
 .player-tempo-bpm {
+  min-width: 3.05em;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* a <sup>, its raise kept small so the readout stays one line high; as wide
+   as "+0.00%" whatever WebKit measures it with, as the BPM is */
+.player-tempo-button .player-tempo-change {
+  min-width: 3.1em;
+  position: relative;
+  top: -0.45em;
   color: var(--player-dim);
-  font-size: 10px;
+  font-size: 9.5px;
+  font-weight: 600;
+  vertical-align: baseline;
+}
+
+.player-tempo-label {
+  margin-top: 2px;
+  color: var(--player-dim);
+  font-size: 8px;
+  letter-spacing: 0.06em;
+}
+
+.player-tempo-mt {
+  color: var(--player-accent);
+  font-weight: 700;
 }
 
 .player-tempo-button.player-tempo-up .player-tempo-change,
@@ -619,9 +652,11 @@ button.player-cover {
   font-weight: 600;
 }
 
-/* The panel. In the wide bar it stands on the bar's top edge, at its right,
-   over the page: the bar is its containing block (fixed), the control's own
-   box is not. In the drawer it is part of the drawer, under the readout. */
+/* The panel, laid out on its centre line: the BPM and the change under it, the
+   fader between − and +, its scale, the range, three equal buttons. In the wide
+   bar it stands on the bar's top edge, at its right, over the page: the bar is
+   its containing block (fixed), the control's own box is not. In the drawer it
+   is part of the drawer, under the readout. */
 .player-tempo-panel {
   display: flex;
   flex-direction: column;
@@ -632,6 +667,7 @@ button.player-cover {
   border-radius: 9px;
   background: var(--player-surface);
   color: var(--player-text);
+  font-size: 13px;
 }
 
 .player-tempo-wide .player-tempo-panel {
@@ -639,12 +675,12 @@ button.player-cover {
   right: max(16px, env(safe-area-inset-right, 0px));
   bottom: calc(100% + 8px);
   z-index: 3;
-  width: min(22rem, calc(100vw - 32px));
+  width: min(21rem, calc(100vw - 32px));
   box-shadow: 0 8px 24px var(--player-shadow);
 }
 
 /* the way out, top right, for a finger: a phone has no Escape. out of the
-   flow, so the readout keeps the panel's centre line */
+   flow, so the BPM keeps the panel's centre line */
 .player-tempo-panel .player-tempo-close {
   position: absolute;
   top: 2px;
@@ -653,35 +689,126 @@ button.player-cover {
   height: 44px;
 }
 
-.player-tempo-readout {
+.player-tempo-head {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  min-height: 40px;
-  padding: 0 40px;
+  justify-content: center;
+  align-items: baseline;
+  gap: 6px;
+}
+
+/* The BPM it plays at: the one number that matters, so the largest, and a
+   field, because it is also how a tempo is typed in. Six characters, 125.50,
+   and its padding: no wider. */
+.player-tempo-field {
+  box-sizing: content-box;
+  width: 6ch;
+  padding: 1px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--player-text);
+  font: 600 30px/1.1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
 
-.player-tempo-readout .player-tempo-change {
+.player-tempo-field:hover:not(:disabled),
+.player-tempo-field:focus {
+  border-color: var(--player-border);
+  background: var(--player-raised);
+  outline: none;
+}
+
+.player-tempo-field:focus-visible {
+  border-color: var(--player-accent);
+}
+
+.player-tempo-field[aria-invalid='true'] {
+  border-color: var(--player-bad);
+}
+
+.player-tempo-field:disabled {
   color: var(--player-dim);
-  font-size: 20px;
+  opacity: 1;
+}
+
+.player-tempo-field::placeholder {
+  color: var(--player-dim);
+}
+
+.player-tempo-unit {
+  color: var(--player-dim);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+
+/* the change, coloured by its direction, and the measured BPM it is from,
+   smaller */
+.player-tempo-sub {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: -8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.player-tempo-sub .player-tempo-change {
+  color: var(--player-dim);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
   font-weight: 600;
 }
 
-.player-tempo-bpms {
+.player-tempo-from {
   color: var(--player-dim);
-  font-size: 12px;
+  font-size: 11px;
 }
 
-/* The fader: a native range, so the keyboard (an arrow is one step) and a
-   screen reader's slider come with it, drawn as a cap on a slot lit from the
-   centre to the cap in the change's colour. 44px tall for a finger, and
-   touch-action none, so a drag moves the cap and not the page or the drawer. */
+.player-tempo-why {
+  margin: 0;
+  color: var(--player-dim);
+  font-size: 12px;
+  text-align: center;
+}
+
+.player-tempo-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.player-tempo-row .player-tempo-nudge {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--player-border);
+  border-radius: 7px;
+  background: var(--player-raised);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+  /* held to repeat: a long press selects nothing and brings up no callout */
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+.player-tempo-row .player-tempo-nudge:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* The fader: a native range, so the keyboard (an arrow is one step, as a
+   CDJ's) and a screen reader's slider come with it, drawn as a square fader
+   cap with a centre line on a slot lit from the centre mark to the cap in the
+   change's colour. 44px tall for a finger, and touch-action none, so a drag
+   moves the cap and not the page or the drawer. */
 .player-tempo-fader {
   --player-tempo-lit: var(--player-dim);
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   height: 44px;
   margin: 0;
   background: transparent;
@@ -699,37 +826,58 @@ button.player-cover {
   --player-tempo-lit: var(--player-bad);
 }
 
+.player-tempo-fader:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
 .player-tempo-fader::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, var(--player-track) var(--player-tempo-lo), var(--player-tempo-lit) var(--player-tempo-lo), var(--player-tempo-lit) var(--player-tempo-hi), var(--player-track) var(--player-tempo-hi));
+  height: 6px;
+  border-radius: 3px;
+  background:
+    linear-gradient(var(--player-dim), var(--player-dim)) 50% 50% / 2px 100% no-repeat,
+    linear-gradient(90deg, var(--player-track) var(--player-tempo-lo), var(--player-tempo-lit) var(--player-tempo-lo), var(--player-tempo-lit) var(--player-tempo-hi), var(--player-track) var(--player-tempo-hi));
 }
 
 .player-tempo-fader::-moz-range-track {
-  height: 4px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, var(--player-track) var(--player-tempo-lo), var(--player-tempo-lit) var(--player-tempo-lo), var(--player-tempo-lit) var(--player-tempo-hi), var(--player-track) var(--player-tempo-hi));
+  height: 6px;
+  border-radius: 3px;
+  background:
+    linear-gradient(var(--player-dim), var(--player-dim)) 50% 50% / 2px 100% no-repeat,
+    linear-gradient(90deg, var(--player-track) var(--player-tempo-lo), var(--player-tempo-lit) var(--player-tempo-lo), var(--player-tempo-lit) var(--player-tempo-hi), var(--player-track) var(--player-tempo-hi));
 }
 
 .player-tempo-fader::-webkit-slider-thumb {
   box-sizing: border-box;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   margin-top: -12px;
-  border: 2px solid var(--player-thumb);
-  border-radius: 6px;
-  background: var(--player-surface);
+  border: 1px solid var(--player-dim);
+  border-radius: 7px;
+  background: linear-gradient(var(--player-text), var(--player-text)) 50% 50% / 16px 2px no-repeat, var(--player-surface);
+  box-shadow: 0 1px 4px var(--player-shadow);
   -webkit-appearance: none;
   appearance: none;
 }
 
 .player-tempo-fader::-moz-range-thumb {
   box-sizing: border-box;
-  width: 28px;
-  height: 28px;
-  border: 2px solid var(--player-thumb);
-  border-radius: 6px;
-  background: var(--player-surface);
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--player-dim);
+  border-radius: 7px;
+  background: linear-gradient(var(--player-text), var(--player-text)) 50% 50% / 16px 2px no-repeat, var(--player-surface);
+  box-shadow: 0 1px 4px var(--player-shadow);
+}
+
+.player-tempo-fader:hover:not(:disabled)::-webkit-slider-thumb,
+.player-tempo-fader:focus-visible::-webkit-slider-thumb {
+  border-color: var(--player-accent);
+}
+
+.player-tempo-fader:hover:not(:disabled)::-moz-range-thumb,
+.player-tempo-fader:focus-visible::-moz-range-thumb {
+  border-color: var(--player-accent);
 }
 
 .player-tempo-fader:focus-visible {
@@ -737,48 +885,66 @@ button.player-cover {
   outline-offset: 2px;
 }
 
+/* under the slot, inset by a nudge button, the gap and half a cap, so 0 sits
+   under the centre mark */
 .player-tempo-scale {
   display: flex;
   justify-content: space-between;
-  margin-top: -8px;
+  margin: -8px calc(36px + 8px + 15px - 0.5em) 0;
   color: var(--player-dim);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
 
-.player-tempo-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
+/* the range button, as segments: four equal positions, the chosen one lit */
 .player-tempo-ranges {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  overflow: hidden;
+  border: 1px solid var(--player-border);
+  border-radius: 7px;
 }
 
-.player-tempo-buttons button {
-  flex: 1 1 auto;
-  min-height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--player-border);
-  border-radius: 6px;
-  background: transparent;
+.player-tempo-ranges button {
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--player-dim);
   font-size: 12px;
-  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
 
-/* the two ranges as one switch, joined */
-.player-tempo-ranges button:first-child {
-  border-radius: 6px 0 0 6px;
+.player-tempo-ranges button + button {
+  border-left: 1px solid var(--player-border);
 }
 
-.player-tempo-ranges button:last-child {
-  margin-left: -1px;
-  border-radius: 0 6px 6px 0;
+.player-tempo-ranges button[aria-checked='true'] {
+  background: var(--player-accent);
+  color: var(--player-on-accent) !important;
 }
 
-.player-tempo-buttons button[aria-checked='true'],
+/* Master Tempo, Match, Reset: three equal buttons. The first two light when
+   on, as a CDJ's do; Reset is a plain press, dim at 0 */
+.player-tempo-buttons {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.player-tempo-buttons button {
+  min-height: 36px;
+  padding: 0;
+  border: 1px solid var(--player-border);
+  border-radius: 7px;
+  background: var(--player-raised);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
 .player-tempo-buttons button[aria-pressed='true'] {
   border-color: var(--player-accent);
   background: var(--player-accent);
@@ -786,14 +952,26 @@ button.player-cover {
 }
 
 .player-tempo-buttons button:disabled {
-  opacity: 0.4;
+  color: var(--player-dim);
+  opacity: 0.55;
   cursor: default;
 }
 
 @media (pointer: coarse) {
-  .player-tempo-button,
+  .player-tempo .player-tempo-button,
+  .player-tempo-ranges button,
   .player-tempo-buttons button {
     min-height: 44px;
+  }
+
+  .player-tempo-row .player-tempo-nudge {
+    width: 44px;
+    height: 44px;
+  }
+
+  .player-tempo-scale {
+    margin-right: calc(44px + 8px + 15px - 0.5em);
+    margin-left: calc(44px + 8px + 15px - 0.5em);
   }
 }
 

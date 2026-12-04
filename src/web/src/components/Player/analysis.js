@@ -88,3 +88,8 @@ export const useAnalysis = (id, { enabled = true, wait = false } = {}) => {
 };
 
 export const forgetAnalysis = (id) => answers.delete(id);
+
+// what is known now of a download's analysis, without asking: an answer, or
+// undefined. read in a render, where the hook's own state may still be the last
+// id's
+export const cachedAnalysis = (id) => answers.get(id);

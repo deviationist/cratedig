@@ -77,6 +77,7 @@ describe('the Mac app player', () => {
     expect(audio.getAttribute('src')).toBe('/api/v0/player/1/audio?ticket=t');
     expect(sent.at(-1)).toStrictEqual({
       action: 'audio',
+      file: null,
       generation: 1,
       op: 'load',
       src: `${window.location.origin}/api/v0/player/1/audio?ticket=t`,
@@ -87,6 +88,24 @@ describe('the Mac app player', () => {
 
     expect(audio.getAttribute('src')).toBeNull();
     expect(sent.at(-1)).toMatchObject({ generation: 2, op: 'load', src: null });
+  });
+
+  it('names the download itself, for the app to read in place, and forgets it with the source', () => {
+    expect.hasAssertions();
+    const { audio, sent } = make();
+    audio.file = '/downloads/Artist/01 Track.flac';
+    audio.src = '/api/v0/player/1/audio?ticket=t&original=true';
+    audio.load();
+
+    expect(sent.at(-1)).toMatchObject({
+      file: '/downloads/Artist/01 Track.flac',
+      op: 'load',
+    });
+
+    audio.removeAttribute('src');
+    audio.load();
+
+    expect(sent.at(-1)).toMatchObject({ file: null, src: null });
   });
 
   it('plays and pauses at once, the events after the call', async () => {
@@ -280,13 +299,24 @@ describe('the Mac app player', () => {
     expect.hasAssertions();
     const { audio, sent } = loaded();
 
-    expect(() => {
-      audio.playbackRate = 0;
-    }).toThrow('The rate is not one it plays');
+    // 0 above all, which would stop the track; and nothing past what the app
+    // plays, 1/32 to 32
+    for (const rate of [0, 1 / 64, 33]) {
+      expect(() => {
+        audio.playbackRate = rate;
+      }).toThrow('The rate is not one it plays');
+    }
+
     applyTempo(audio, Number.NaN, true);
 
     expect(audio.playbackRate).toBe(1);
     expect(sent).toStrictEqual([]);
+
+    // WIDE's ends are taken
+    applyTempo(audio, 1 / 16, true);
+    applyTempo(audio, 2, true);
+
+    expect(sent.map((message) => message.value)).toStrictEqual([1 / 16, 2]);
   });
 
   it('gives the meter its levels only while it plays', () => {

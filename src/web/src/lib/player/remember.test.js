@@ -1,8 +1,12 @@
 import {
   LAST_KEY,
   MASTER_TEMPO_KEY,
+  MATCH_BPM_KEY,
+  MATCH_KEY,
   readLast,
   readMasterTempo,
+  readMatch,
+  readMatchBpm,
   readTempoRange,
   readVolume,
   setSetting,
@@ -12,6 +16,8 @@ import {
   VOLUME_KEY,
   writeLast,
   writeMasterTempo,
+  writeMatch,
+  writeMatchBpm,
   writeTempoRange,
 } from './remember';
 
@@ -34,21 +40,40 @@ describe('the remembered track', () => {
   it('reads back what was written', () => {
     const storage = memory();
     writeLast(
-      { at: 42, format: 'flac', id: ID, tempo: 2.5, title: 'x', username: 'u' },
+      {
+        at: 42,
+        file: '/downloads/x.flac',
+        format: 'flac',
+        id: ID,
+        tempo: -62.5,
+        title: 'x',
+        username: 'u',
+      },
       storage,
     );
     expect(readLast(storage)).toEqual({
       at: 42,
+      file: '/downloads/x.flac',
       format: 'flac',
       id: ID,
-      tempo: 2.5,
+      tempo: -62.5,
       title: 'x',
       username: 'u',
     });
   });
 
+  it('reads a file that is not a whole path as none', () => {
+    for (const file of ['x.flac', 42, null]) {
+      const storage = memory({
+        [LAST_KEY]: JSON.stringify({ file, id: ID, title: 't' }),
+      });
+      expect(readLast(storage).file).toBeNull();
+    }
+  });
+
   it('reads a tempo the fader could not have set as none', () => {
-    for (const tempo of [40, 'fast', null, -16.5]) {
+    // WIDE goes to ±100
+    for (const tempo of [100.5, 'fast', null, -140]) {
       const storage = memory({
         [LAST_KEY]: JSON.stringify({ id: ID, tempo, title: 't' }),
       });
@@ -125,12 +150,31 @@ describe('settings', () => {
 });
 
 describe('the tempo control', () => {
-  it('starts at ±8 and keeps ±16 once chosen; anything else is ±8', () => {
+  it('starts on ±10, as a CDJ does, and keeps a range once chosen', () => {
     const storage = memory();
-    expect(readTempoRange(storage)).toBe('8');
-    writeTempoRange('16', storage);
-    expect(readTempoRange(storage)).toBe('16');
-    expect(readTempoRange(memory({ [TEMPO_RANGE_KEY]: 'wide' }))).toBe('8');
+    expect(readTempoRange(storage)).toBe('10');
+
+    for (const range of ['6', '16', 'wide']) {
+      writeTempoRange(range, storage);
+      expect(readTempoRange(storage)).toBe(range);
+    }
+
+    // the ±8 an earlier version stored is not a range any more
+    expect(readTempoRange(memory({ [TEMPO_RANGE_KEY]: '8' }))).toBe('10');
+    expect(readTempoRange(memory({ [TEMPO_RANGE_KEY]: 'x' }))).toBe('10');
+  });
+
+  it('has Match off, at 124, until it is set', () => {
+    const storage = memory();
+    expect(readMatch(storage)).toBe(false);
+    expect(readMatchBpm(storage)).toBe(124);
+    writeMatch(true, storage);
+    writeMatchBpm(128.5, storage);
+    expect(storage.values[MATCH_KEY]).toBe('on');
+    expect(readMatch(storage)).toBe(true);
+    expect(readMatchBpm(storage)).toBe(128.5);
+    // a BPM the field would not take reads as the default
+    expect(readMatchBpm(memory({ [MATCH_BPM_KEY]: '1' }))).toBe(124);
   });
 
   it('keeps the key unless Master Tempo is switched off', () => {

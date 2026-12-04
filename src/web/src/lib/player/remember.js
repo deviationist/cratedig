@@ -9,12 +9,23 @@
  *
  * The tempo control's fader goes with the track, in the same record: a reload
  * brings the track back at the tempo it had, and another track starts at 0.
- * Its range and Master Tempo are preferences, in localStorage.
+ * Its range, Master Tempo and Match are preferences, in localStorage. The
+ * record also keeps the download's own file where the row named it, which the
+ * Mac app reads in place of the server's copy (lib/player/nativeAudio.js).
  *
  * Every read is checked for shape, because the store outlives this code: a
  * value written by an older version, or by hand, must read as nothing rather
  * than as a player stuck on a track that cannot load.
  */
+
+import { STRETCH_SETTING } from './stretchSetting';
+import {
+  DEFAULT_RANGE,
+  isRange,
+  MATCH_DEFAULT,
+  MAX_SPAN,
+  parseBpm,
+} from './tempoControl';
 
 export const LAST_KEY = 'slskd-player-last';
 export const AUTOPLAY_KEY = 'slskd-player-autoplay';
@@ -22,10 +33,8 @@ export const VOLUME_KEY = 'slskd-player-volume';
 export const TEMPO_KEY = 'slskd-player-tempo-control';
 export const TEMPO_RANGE_KEY = 'slskd-player-tempo-range';
 export const MASTER_TEMPO_KEY = 'slskd-player-master-tempo';
-
-// the widest the tempo fader goes (lib/player/tempoControl.js): a stored
-// tempo past it is not one the fader could have set
-const TEMPO_MAX = 16;
+export const MATCH_KEY = 'slskd-player-tempo-match';
+export const MATCH_BPM_KEY = 'slskd-player-tempo-match-bpm';
 
 const store = (kind) => {
   try {
@@ -53,8 +62,14 @@ export const readLast = (storage = store('sessionStorage')) => {
       at: Number.isFinite(value.at) && value.at > 0 ? value.at : 0,
       id: value.id,
       format: typeof value.format === 'string' ? value.format : '',
+      file:
+        typeof value.file === 'string' && value.file.startsWith('/')
+          ? value.file
+          : null,
+      // a stored tempo past the widest range is not one the fader could have
+      // set (lib/player/tempoControl.js)
       tempo:
-        Number.isFinite(value.tempo) && Math.abs(value.tempo) <= TEMPO_MAX
+        Number.isFinite(value.tempo) && Math.abs(value.tempo) <= MAX_SPAN
           ? value.tempo
           : 0,
       title: value.title,
@@ -96,14 +111,15 @@ export const writeVolume = (value, storage = store('localStorage')) => {
   }
 };
 
-// the tempo fader's range, '8' or '16' (per cent either way)
+// the tempo fader's range, one of RANGES (lib/player/tempoControl.js). one an
+// earlier version stored (±8) is not, and starts on the default, as a CDJ does
 export const readTempoRange = (storage = store('localStorage')) => {
   try {
     const value = storage?.getItem(TEMPO_RANGE_KEY);
 
-    return value === '16' ? '16' : '8';
+    return isRange(value) ? value : DEFAULT_RANGE;
   } catch {
-    return '8';
+    return DEFAULT_RANGE;
   }
 };
 
@@ -128,6 +144,41 @@ export const readMasterTempo = (storage = store('localStorage')) => {
 export const writeMasterTempo = (on, storage = store('localStorage')) => {
   try {
     storage?.setItem(MASTER_TEMPO_KEY, on ? 'on' : 'off');
+  } catch {
+    // as above
+  }
+};
+
+// Match, every track played at one BPM: off unless switched on
+export const readMatch = (storage = store('localStorage')) => {
+  try {
+    return storage?.getItem(MATCH_KEY) === 'on';
+  } catch {
+    return false;
+  }
+};
+
+export const writeMatch = (on, storage = store('localStorage')) => {
+  try {
+    storage?.setItem(MATCH_KEY, on ? 'on' : 'off');
+  } catch {
+    // as above
+  }
+};
+
+// the BPM Match plays every track at: one the BPM field would take, else the
+// default
+export const readMatchBpm = (storage = store('localStorage')) => {
+  try {
+    return parseBpm(storage?.getItem(MATCH_BPM_KEY) ?? '') ?? MATCH_DEFAULT;
+  } catch {
+    return MATCH_DEFAULT;
+  }
+};
+
+export const writeMatchBpm = (value, storage = store('localStorage')) => {
+  try {
+    storage?.setItem(MATCH_BPM_KEY, String(value));
   } catch {
     // as above
   }
@@ -178,8 +229,9 @@ export const SETTINGS = [
     key: TEMPO_KEY,
     label: 'Tempo control',
     on: false,
-    why: 'A tempo fader on the bar, ±8% or ±16%, with Master Tempo to keep the key, and the BPM it plays at where the analysis measured one. The tempo is the track’s own: each new track starts at 0%. Off, every track plays at its own speed.',
+    why: 'A tempo fader on the bar in a CDJ’s ranges (±6%, ±10%, ±16% and WIDE), with Master Tempo to keep the key, Match to play every track at one BPM, and the BPM it plays at where the analysis measured one. The tempo is the track’s own: each new track starts at 0%, unless Match is on. Off, every track plays at its own speed.',
   },
+  STRETCH_SETTING,
 ];
 
 export const settingOn = (key, storage = store('localStorage')) => {
