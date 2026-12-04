@@ -420,7 +420,8 @@ folders needs Finder's picker and macOS's folder permissions.
   new one is refused), the shared folders
   with the same checks, and where downloads go. Applying restarts the server for
   a moment. Opening Settings from the setup leaves the setup, as Not Now does.
-  In tabs along the toolbar, as a Mac's settings have them (`SettingsTab`):
+  In tabs along the toolbar, as a Mac's settings have them (`SettingsTab`),
+  each as wide as the widest (every item given all the labels to size for):
   General (appearance, Open Advanced), Account, Sharing, Downloads, Conversion
   (whether Convert is offered, converting each download as it finishes, what
   for, where copies go, the original, tags and cover) and Network (the router
