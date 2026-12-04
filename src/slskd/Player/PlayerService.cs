@@ -36,6 +36,7 @@ namespace slskd.Player;
 
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -70,6 +71,13 @@ public record WaveformPeaks(double Duration, double[] Peaks);
 public class PlayerService
 {
     /// <summary>
+    ///     How long after the player last served a file it counts as in use, so nothing writes to it: long enough for a
+    ///     track a browser or the app fetched in one go to play to its end. A long mix is fetched in ranges as it plays,
+    ///     and each range starts this again.
+    /// </summary>
+    public static readonly TimeSpan InUseFor = TimeSpan.FromMinutes(30);
+
+    /// <summary>
     ///     Initializes a new instance of the <see cref="PlayerService"/> class.
     /// </summary>
     /// <param name="optionsMonitor">The options monitor.</param>
@@ -97,6 +105,7 @@ public class PlayerService
     private IOptionsMonitor<Options> OptionsMonitor { get; }
     private IMediaTool MediaTool { get; }
     private ConcurrentDictionary<string, SemaphoreSlim> Locks { get; } = new();
+    private ConcurrentDictionary<string, DateTime> Served { get; } = new();
     private ILogger Log { get; } = Serilog.Log.ForContext<PlayerService>();
     private long Capacity => OptionsMonitor.CurrentValue.Player.Cache.Capacity * 1024L * 1024L;
 
@@ -227,6 +236,85 @@ public class PlayerService
         }
 
         return dropped;
+    }
+
+    /// <summary>
+    ///     Notes that the player is serving <paramref name="source"/>: its audio, as it is or as a transcode, or its
+    ///     waveform.
+    /// </summary>
+    /// <param name="source">The file.</param>
+    public void Serving(FileInfo source) => Served[source.FullName] = DateTime.UtcNow;
+
+    /// <summary>
+    ///     Whether the player has served the file at <paramref name="path"/> within <see cref="InUseFor"/>.
+    /// </summary>
+    /// <remarks>
+    ///     What is played is the browser's or the app's to know, not the server's: a track fetched in one request may
+    ///     play for minutes after it. So a file counts as in use for a while after each request, and a write to it
+    ///     waits. A write while it plays would move its audio under a reader part way through it (where the tag grows)
+    ///     and change its identity, which a range request checks.
+    /// </remarks>
+    /// <param name="path">The file's full path.</param>
+    /// <returns>True when it has.</returns>
+    public bool InUse(string path)
+    {
+        if (!Served.TryGetValue(path, out var at))
+        {
+            return false;
+        }
+
+        if (DateTime.UtcNow - at < InUseFor)
+        {
+            return true;
+        }
+
+        Served.TryRemove(KeyValuePair.Create(path, at));
+        return false;
+    }
+
+    /// <summary>
+    ///     Moves what is cached under a file's old identity to its identity now, for a file whose bytes changed and whose
+    ///     audio did not: a tag written into it.
+    /// </summary>
+    /// <remarks>
+    ///     The waveform and the transcodes are of the audio, which is the same; without this they would be unreachable
+    ///     until the capacity or the <c>ttl</c> dropped them, and made again on the next play. An entry that cannot be
+    ///     moved is deleted.
+    /// </remarks>
+    /// <param name="from">The identity the file had (<see cref="Identity"/>, taken before it changed).</param>
+    /// <param name="source">The file as it is now.</param>
+    /// <returns>The number of entries moved.</returns>
+    public int Carry(string from, FileInfo source)
+    {
+        var to = Identity(source);
+        var moved = 0;
+
+        if (from == to)
+        {
+            return 0;
+        }
+
+        try
+        {
+            foreach (var entry in new DirectoryInfo(CacheDirectory).GetFiles($"{from}.*"))
+            {
+                try
+                {
+                    entry.MoveTo(Path.Combine(entry.DirectoryName, to + entry.Name[from.Length..]), overwrite: true);
+                    moved++;
+                }
+                catch (IOException)
+                {
+                    TryDelete(entry.FullName);
+                }
+            }
+        }
+        catch (IOException ex)
+        {
+            Log.Debug("Cannot move the cached copies of {File}: {Message}", source.Name, ex.Message);
+        }
+
+        return moved;
     }
 
     /// <summary>

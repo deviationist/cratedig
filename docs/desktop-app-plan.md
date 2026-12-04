@@ -186,6 +186,7 @@ default.
 | `player.ffmpeg`, `player.ffprobe` (exist) | found on the `PATH` | the bundled binaries' full paths | Friends don't have ffmpeg. |
 | `player.originals` (new) | flac, mp3, ogg, opus, wav | adds aiff, aif, m4a | See *Player: original files*. |
 | `transfers.conversion.enabled` (new) | off: no Convert, API 404 | on, on demand only (`on_completion` stays off) | The app is for DJs: Convert to a format or to what a DJ player takes (`docs/audio-conversion.md`). Settings can turn it off ("Offer to convert finished downloads"). |
+| `player.analysis.builtin.write_bpm` (new) | off: nothing is written to a downloaded file | on | DJ software reads the BPM from the file. Only into files with no BPM tag, in whole beats with a marker; see `docs/tempo-helper.md`. Settings can turn it off ("Write the measured BPM into downloads that have none", shown where the app carries the tempo helper). |
 | `metrics.runtime_stats` (new) | on (`Program.cs:1535` starts them whatever `metrics.enabled` says) | off | Listening to runtime events costs CPU and nobody reads them on a Mac. Checked: the dashboard does not use them; it reads `process_*` and `dotnet_total_memory_bytes`, which come from the default collectors. |
 | `transfers.download.destination.exists` (exists, new value `number`) | `rename`: `Track_638712345678901234.flac` | `number`: `Track (2).flac` | See *Phase 2*. |
 | `transfers.download.destination.finder_names` (new) | off | on | See *Phase 2*. |

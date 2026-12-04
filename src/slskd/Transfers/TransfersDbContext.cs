@@ -56,6 +56,7 @@ namespace slskd.Transfers
         public DbSet<ShareLinkRecipient> ShareLinkRecipients { get; set; }
         public DbSet<slskd.Player.StoredAnalysis> Analyses { get; set; }
         public DbSet<slskd.Player.DownloadAnalysis> DownloadAnalyses { get; set; }
+        public DbSet<slskd.Player.BpmTagWrite> BpmTagWrites { get; set; }
 
         public override int SaveChanges(bool acceptAllChangesOnSuccess)
         {
@@ -102,6 +103,11 @@ namespace slskd.Transfers
                 .Entity<slskd.Player.DownloadAnalysis>()
                 .HasIndex(d => d.AnalysisId)
                 .HasDatabaseName("IDX_DownloadAnalyses_AnalysisId");
+
+            modelBuilder
+                .Entity<slskd.Player.BpmTagWrite>()
+                .Property(e => e.WrittenAt)
+                .HasConversion(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
         }
 
         private void ConfigureShareLinks(ModelBuilder modelBuilder)

@@ -731,6 +731,10 @@ namespace slskd
                 // analyser's label is known before the first analysis is asked for (docs/tempo-helper.md)
                 _ = app.Services.GetService<slskd.Player.Builtin.ITempoTool>();
 
+                // and for the BPM tag writer, whose look for a write a crash interrupted starts with it, whether or not
+                // writing is on now: a file left half written is put back as it was (docs/tempo-helper.md)
+                _ = app.Services.GetService<slskd.Player.BpmTagWriter>()?.Recovery;
+
                 app.ConfigureAspDotNetPipeline();
 
                 if (OptionsAtStartup.Flags.NoStart)
@@ -908,6 +912,7 @@ namespace slskd
             services.AddSingleton<DownloadTicketService>();
             services.AddSingleton<DownloadFileAvailability>();
             services.AddSingleton<DownloadFileDuration>();
+            services.AddSingleton<DownloadFileBpm>(_ => new DownloadFileBpm());
 
             services.AddSingleton<slskd.Player.IMediaTool, slskd.Player.MediaTool>();
             services.AddSingleton<slskd.Player.PlayerService>();
@@ -915,6 +920,17 @@ namespace slskd
             services.AddSingleton<slskd.Player.Builtin.ITempoTool, slskd.Player.Builtin.TempoTool>();
             services.AddSingleton<slskd.Player.Builtin.BuiltinAnalyser>();
             services.AddSingleton<slskd.Player.AnalysisStore>();
+            services.AddSingleton<slskd.Player.BpmTagWriter>(provider => new slskd.Player.BpmTagWriter(
+                provider.GetRequiredService<IOptionsMonitor<Options>>(),
+                provider.GetRequiredService<IDbContextFactory<TransfersDbContext>>(),
+                provider.GetRequiredService<slskd.Player.AnalysisStore>(),
+                provider.GetRequiredService<IDownloadService>(),
+                provider.GetRequiredService<FileService>(),
+                provider.GetRequiredService<slskd.Player.IMediaTool>(),
+                provider.GetService<DownloadFileBpm>(),
+                provider.GetService<slskd.Player.PlayerService>(),
+                provider.GetService<slskd.Transfers.Conversion.ConversionService>(),
+                provider.GetService<IUploadService>()));
             services.AddSingleton<slskd.Player.AnalysisProvider>();
             services.AddSingleton<slskd.Transfers.Compare.Builtin.BuiltinCompare>();
             services.AddSingleton<slskd.Transfers.Compare.CompareProvider>();

@@ -49,6 +49,16 @@ describe('TransferDetails tempo', () => {
     );
   });
 
+  it('shows the file tag where there is one, and the measurement where it disagrees', async () => {
+    expect.hasAssertions();
+
+    await mount({ bpm: 98.4, bpmFrom: 'tag', bpmTag: 124 });
+
+    expect(container.textContent).toContain(
+      "124 BPM, from the file's tag. Measured: 98.40 BPM, which does not match it",
+    );
+  });
+
   it('adds no row for a download without one', async () => {
     expect.hasAssertions();
 

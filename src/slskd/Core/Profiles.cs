@@ -141,6 +141,11 @@ public static class Profiles
         // downloads list shows, each analysed once and kept with its download
         ["player:analysis:source"] = "builtin",
 
+        // the measured tempo, written into the tags of downloads that have no BPM tag, so Rekordbox and the rest see
+        // it too: in whole beats, with a marker beside it, never over a tag that is there (docs/tempo-helper.md). A
+        // server writes nothing to anyone's files unless asked; on the desktop the files are the user's own
+        ["player:analysis:builtin:writebpm"] = "true",
+
         // the app is for DJs: Convert on a finished download or a selection, to a format or to what a DJ player takes
         // (docs/audio-conversion.md), with the encoders the app's ffmpeg carries. Only when asked; nothing converts by
         // itself as a download finishes. The app's Settings can turn it off (SLSKD_CONVERSION=false, above this)

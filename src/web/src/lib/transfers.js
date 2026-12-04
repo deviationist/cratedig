@@ -1,7 +1,7 @@
 import { apiBaseUrl } from '../config';
 import api from './api';
 import { errorMessage, responseText } from './errors';
-import { tempoRange } from './player/tempo';
+import { tagBpmText, tagDisagrees, tempoRange } from './player/tempo';
 import {
   downloadFile,
   getFileExtension,
@@ -1024,8 +1024,13 @@ export const speedOf = (file) => {
   return Number.isFinite(speed) && speed > 0 ? speed : null;
 };
 
+const positiveBpm = (value) =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? value
+    : null;
+
 /**
- * A download's measured tempo, or null where there is none a column can show.
+ * A download's measured tempo, or null where there is none.
  *
  * The server leaves it out for a download not analysed, analysed without the
  * tempo helper, or with no beat found; anything that is not a number above 0
@@ -1033,12 +1038,53 @@ export const speedOf = (file) => {
  * @param {object} file - The transfer.
  * @returns {number|null} Beats per minute, or null.
  */
-export const bpmOf = (file) => {
-  const bpm = file?.bpm;
+export const measuredBpmOf = (file) => positiveBpm(file?.bpm);
 
-  return typeof bpm === 'number' && Number.isFinite(bpm) && bpm > 0
-    ? bpm
-    : null;
+/**
+ * The BPM a download's file holds in its own tag, or null where it holds none,
+ * or the server has not read it yet.
+ * @param {object} file - The transfer.
+ * @returns {number|null} Beats per minute, or null.
+ */
+export const bpmTagOf = (file) => positiveBpm(file?.bpmTag);
+
+/**
+ * Which tempo is shown for a download: `tag` or `measured`, or null where
+ * there is neither.
+ *
+ * The server decides (`bpmFrom`, by FileBpm.Shown): the file's own tag where it
+ * has one, and the measured tempo only where it has none, or where the tag is
+ * the measurement itself, written by cratedig. Without its word, the measured
+ * tempo, as before tags were read.
+ * @param {object} file - The transfer.
+ * @returns {string|null} The source.
+ */
+export const bpmSourceOf = (file) => {
+  if (file?.bpmFrom === 'tag' && bpmTagOf(file) !== null) {
+    return 'tag';
+  }
+
+  if (measuredBpmOf(file) !== null) {
+    return 'measured';
+  }
+
+  return bpmTagOf(file) === null ? null : 'tag';
+};
+
+/**
+ * The tempo a download's BPM column shows and sorts on, or null where there is
+ * none: its tag's, or the measured one (`bpmSourceOf`).
+ * @param {object} file - The transfer.
+ * @returns {number|null} Beats per minute, or null.
+ */
+export const bpmOf = (file) => {
+  const source = bpmSourceOf(file);
+
+  if (source === 'tag') {
+    return bpmTagOf(file);
+  }
+
+  return source === 'measured' ? measuredBpmOf(file) : null;
 };
 
 /**
@@ -1047,51 +1093,76 @@ export const bpmOf = (file) => {
  * and the sheet agree. The helper flags any drift between its segments as a
  * change; a tempo counts as changing only where its lowest and highest differ
  * at the two decimals shown. The server sends those two only for a tempo that
- * is not constant and has at least two segments.
+ * is not constant and has at least two segments. A tag is one number, and
+ * never changes.
  * @param {object} file - The transfer.
  * @returns {boolean} Whether to mark the tempo as changing.
  */
 export const bpmChanges = (file) =>
+  bpmSourceOf(file) === 'measured' &&
   tempoRange({
     constant: false,
     segments: [{ bpm: file?.bpmLow }, { bpm: file?.bpmHigh }],
   }) !== null;
 
 /**
- * The BPM column's text: the tempo as the findings sheet words it, in hundredths
- * and not halved or doubled, and followed by a tilde where the tempo changes
- * (the value is then the one at the start of the track). Blank where there is
- * no tempo.
+ * The BPM column's text. A tag with the digits it holds (128, or 127.50); a
+ * measured tempo as the findings sheet words it, in hundredths and not halved
+ * or doubled, and followed by a tilde where it changes (the value is then the
+ * one at the start of the track). Blank where there is no tempo.
  * @param {object} file - The transfer.
  * @returns {string} The text, or ''.
  */
 export const bpmText = (file) => {
-  const bpm = bpmOf(file);
+  const source = bpmSourceOf(file);
 
-  if (bpm === null) {
+  if (source === 'tag') {
+    return tagBpmText(bpmTagOf(file));
+  }
+
+  if (source !== 'measured') {
     return '';
   }
+
+  const bpm = measuredBpmOf(file);
 
   return bpmChanges(file) ? `${bpm.toFixed(2)} ~` : bpm.toFixed(2);
 };
 
 /**
- * A download's tempo as the details popup words it, as the findings sheet
- * does: two decimals and "BPM", and for a tempo that changes (by the rule of
- * `bpmChanges`) where it starts and the range it moves in.
+ * A download's tempo as the details popup words it, saying where it comes
+ * from. A tag is named as the file's; where the measured tempo clearly
+ * disagrees with it (`tagDisagrees`), that is named too. A measured tempo is
+ * worded as the findings sheet words it: two decimals and "BPM", and for a
+ * tempo that changes (by the rule of `bpmChanges`) where it starts and the
+ * range it moves in.
  * @param {object} file - The transfer.
  * @returns {string} The sentence, or '' where there is no tempo.
  */
 export const bpmDescription = (file) => {
-  const bpm = bpmOf(file);
+  const source = bpmSourceOf(file);
+  const tag = bpmTagOf(file);
+  const measured = measuredBpmOf(file);
 
-  if (bpm === null) {
+  if (source === 'tag') {
+    const line = `${tagBpmText(tag)} BPM, from the file's tag${file.bpmTagMeasured ? ' (measured)' : ''}`;
+
+    return tagDisagrees(tag, measured)
+      ? `${line}. Measured: ${measured.toFixed(2)} BPM, which does not match it`
+      : line;
+  }
+
+  if (source !== 'measured') {
     return '';
   }
 
-  return bpmChanges(file)
-    ? `${bpm.toFixed(2)} BPM at the start, changing between ${file.bpmLow.toFixed(2)} and ${file.bpmHigh.toFixed(2)} BPM`
-    : `${bpm.toFixed(2)} BPM`;
+  const tempo = bpmChanges(file)
+    ? `${measured.toFixed(2)} BPM at the start, changing between ${file.bpmLow.toFixed(2)} and ${file.bpmHigh.toFixed(2)} BPM`
+    : `${measured.toFixed(2)} BPM`;
+
+  return file.bpmTagMeasured && tag !== null
+    ? `${tempo}, measured, and written to the file's tag as ${tagBpmText(tag)}`
+    : `${tempo}, measured`;
 };
 
 /**
@@ -1120,8 +1191,9 @@ export const TRANSFER_COLUMNS = [
     optional: true,
   },
 
-  // the tempo the analysis measured, so blank for a download not analysed yet,
-  // for one analysed without the tempo helper, and for one with no beat found.
+  // the file's own BPM tag where it has one, and the tempo the analysis
+  // measured only where it has none; blank for a file with neither (no tag,
+  // and not analysed, analysed without the tempo helper, or no beat found).
   // Shown by default: for a DJ it is the first thing asked of a track
   { key: 'bpm', label: 'BPM', className: 'flatlist-bpm' },
   { key: 'speed', label: 'Speed', className: 'flatlist-speed', optional: true },

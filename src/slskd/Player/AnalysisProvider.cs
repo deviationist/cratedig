@@ -124,12 +124,14 @@ public class AnalysisProvider
     /// <param name="optionsMonitor">The options monitor.</param>
     /// <param name="store">Where a finished analysis is saved for good, by download.</param>
     /// <param name="builtin">slskd's own analyser, for <c>player.analysis.source: builtin</c>.</param>
-    public AnalysisProvider(IHttpClientFactory httpClientFactory, IOptionsMonitor<Options> optionsMonitor, AnalysisStore store = null, Builtin.BuiltinAnalyser builtin = null)
+    /// <param name="bpmTags">What writes a measured BPM into a file without one, offered each download as it is saved.</param>
+    public AnalysisProvider(IHttpClientFactory httpClientFactory, IOptionsMonitor<Options> optionsMonitor, AnalysisStore store = null, Builtin.BuiltinAnalyser builtin = null, BpmTagWriter bpmTags = null)
     {
         HttpClientFactory = httpClientFactory;
         OptionsMonitor = optionsMonitor;
         Store = store;
         Builtin = builtin;
+        BpmTags = bpmTags;
     }
 
     /// <summary>
@@ -142,6 +144,7 @@ public class AnalysisProvider
     private Builtin.BuiltinAnalyser Builtin { get; }
 
     private AnalysisStore Store { get; }
+    private BpmTagWriter BpmTags { get; }
     private IHttpClientFactory HttpClientFactory { get; }
     private IOptionsMonitor<Options> OptionsMonitor { get; }
     private Options.PlayerOptions.PlayerAnalysisProviderOptions Settings => OptionsMonitor.CurrentValue.Player.Analysis.Provider;
@@ -392,7 +395,13 @@ public class AnalysisProvider
         {
             // a store that cannot be written costs an analysis next time, not this answer
             Log.Warning("Could not save the analysis of download {Id}: {Message}", download, ex.Message);
+            return;
         }
+
+        // the tempo it holds may be one to write into the file; the writer decides, later, in the background. A file
+        // written to keeps its analysis: the analysis is kept by download, and its id is a checksum of the audio, which
+        // a tag does not change
+        BpmTags?.Offer(download);
     }
 
     private SemaphoreSlim LimitFor(int size)

@@ -80,6 +80,8 @@ namespace slskd.Transfers.API
         /// <param name="analysisStore">The analyses saved, by download, whose verdicts the list carries.</param>
         /// <param name="playerService">The player, whose cached copies of a deleted file are dropped with it.</param>
         /// <param name="conversionService">The conversions, whose state the list carries.</param>
+        /// <param name="downloadFileBpm">The cache of what each file's own tags say of its tempo.</param>
+        /// <param name="bpmTagWriter">What writes a measured BPM into a file without one, offered the rows that want one.</param>
         public TransfersController(
             TransferService transferService,
             IUserService userService,
@@ -91,11 +93,15 @@ namespace slskd.Transfers.API
             IOptionsSnapshot<Options> optionsSnapshot,
             slskd.Player.AnalysisStore analysisStore = null,
             slskd.Player.PlayerService playerService = null,
-            slskd.Transfers.Conversion.ConversionService conversionService = null)
+            slskd.Transfers.Conversion.ConversionService conversionService = null,
+            DownloadFileBpm downloadFileBpm = null,
+            slskd.Player.BpmTagWriter bpmTagWriter = null)
         {
             AnalysisStore = analysisStore;
             Player = playerService;
             Conversions = conversionService;
+            FileBpm = downloadFileBpm;
+            BpmTags = bpmTagWriter;
             Transfers = transferService;
             Users = userService;
             Files = fileService;
@@ -129,6 +135,8 @@ namespace slskd.Transfers.API
         private DownloadTicketService Tickets { get; }
         private DownloadFileAvailability FileAvailability { get; }
         private DownloadFileDuration FileDuration { get; }
+        private DownloadFileBpm FileBpm { get; }
+        private slskd.Player.BpmTagWriter BpmTags { get; }
         private slskd.Search.SearchExistence SearchExistence { get; }
         private slskd.Player.AnalysisStore AnalysisStore { get; }
         private slskd.Player.PlayerService Player { get; }
@@ -1504,8 +1512,12 @@ namespace slskd.Transfers.API
                 ? AnalysisStore.TempoOf(downloads.Select(d => d.Id))
                 : null;
 
+            var writing = BpmTags?.Enabled == true;
+
             foreach (var download in downloads)
             {
+                slskd.Player.FileBpm tag = null;
+
                 // say whether each finished download's file is still there, rather than leaving the UI to find out
                 // by being refused
                 if (download.State.HasFlag(TransferStates.Completed) && download.State.HasFlag(TransferStates.Succeeded))
@@ -1513,10 +1525,12 @@ namespace slskd.Transfers.API
                     download.LocalFileExists = FileAvailability.Exists(download.LocalFilename);
 
                     // only of a file that is there: a length for a file that has gone is a fact about nothing
-                    // anyone can play, and asking would open a path that can only fail
+                    // anyone can play, and asking would open a path that can only fail. its BPM tag likewise, from
+                    // memory, read in the background
                     if (download.LocalFileExists == true)
                     {
                         download.Length = FileDuration.Of(download.LocalFilename, download.Size);
+                        tag = FileBpm?.Of(download.LocalFilename);
                     }
                 }
 
@@ -1531,11 +1545,24 @@ namespace slskd.Transfers.API
                     download.Analysis = verdict;
                 }
 
-                if (tempos is not null && tempos.TryGetValue(download.Id, out var tempo))
+                slskd.Player.AnalysisTempo tempo = null;
+
+                if (tempos is not null && tempos.TryGetValue(download.Id, out tempo))
                 {
                     download.Bpm = tempo.Bpm;
                     download.BpmLow = tempo.Low;
                     download.BpmHigh = tempo.High;
+                }
+
+                // the file's own tag is the BPM shown where it has one; the measured tempo only where it has none
+                download.BpmTag = tag?.Bpm;
+                download.BpmTagMeasured = tag?.Bpm is null ? null : tag.Measured;
+                download.BpmFrom = slskd.Player.FileBpm.Shown(tag, download.Bpm);
+
+                // a measured tempo and a file known to have no BPM field: the writer decides the rest, later
+                if (writing && tempo is not null && tag is { Present: false, Marker: null })
+                {
+                    BpmTags.Offer(download.Id);
                 }
 
                 // from memory, and only once something has been converted: with conversion off this is null for every
