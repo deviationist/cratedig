@@ -257,7 +257,9 @@ goes is found and mostly fixed (see *Phase 0* → *Where the idle CPU goes*).
   view; reopening it (Dock, menu bar, Window menu, ⌘0) makes a new one.
 - **The page's menu is the window's title bar** (`WindowHeader.swift`): over
   the page the window draws no title bar, and its red, yellow and green buttons
-  sit centred at the menu's left, which leaves them room. A press on the menu's
+  sit centred at the menu's left, which leaves them room. The menu's icons are
+  smaller there (1.3em, not 1.714em), in items of the same size, so the bar
+  keeps its height and its click targets. A press on the menu's
   empty space moves the window and a double click does what the Mac's
   title-bar setting says, passed on by the page (a web view takes every
   click). The first-run screens, the starting message and a page under the
@@ -846,6 +848,10 @@ install.
   button is, and Show in Finder's lines up with the others. The search
   results table's download icon is the same size.
 
+- ~~**Chat and Rooms in wide mode.**~~ Done: both had their own 1200px cap
+  (`.chats`, `.rooms`, from upstream) that wide mode did not lift; they are now
+  among the containers it widens to 2400px (`App.css`, `:root.wide`), in both
+  profiles.
 - **A Windows app.** Not now: after the Mac app has reached a friend (Phases 6
   and 7). The server, the web UI and the `desktop` profile carry over as they
   are; the shell and the packaging are new:
