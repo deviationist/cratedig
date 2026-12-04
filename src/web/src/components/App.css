@@ -370,6 +370,22 @@ html.cratedig-header .ui.sidebar.navigation {
     padding-left: var(--cratedig-header-inset, 88px);
 }
 
+/* As the window's title bar, the menu's icons at a web page's size outweighed
+   the window around them: smaller there, in items of the same size, so the
+   bar keeps its height and every item its clickable area, with more room
+   around what is drawn. What the icon gives up (1.714em to 1.3em of the
+   item's text) goes above and below the item's content, half each. Not where
+   navFit has taken the labels away (`icons`), which sizes the icons itself. */
+html.cratedig-header .ui.sidebar.navigation:not([data-fit='icons']) .item > .icon:not(.dropdown),
+html.cratedig-header .ui.sidebar.navigation:not([data-fit='icons']) .item > .icons {
+    font-size: 1.3em !important;
+}
+
+html.cratedig-header .ui.sidebar.navigation:not([data-fit='icons']) .item {
+    padding-top: calc(0.92857143em + 0.20714286em) !important;
+    padding-bottom: calc(0.92857143em + 0.20714286em) !important;
+}
+
 /* On a desktop only the page below the menu scrolls.
 
    Semantic scrolls the whole of `.pushable`, menu and all, so its scrollbar ran
@@ -1345,9 +1361,11 @@ time {
   margin-right: auto !important;
 }
 
-/* Wide mode, from the menu. The cap lives in three places -- here, the search
-   container and the show-more button -- and lifting one without the others
-   leaves the page ragged, with a table wider than the button under it.
+/* Wide mode, from the menu. The cap lives in several places -- here, the
+   search container, the show-more button, the users list, and Chat's and
+   Rooms' own containers (Chat.css, Rooms.css) -- and lifting one without the
+   others leaves the page ragged, with a table wider than the button under it,
+   or two pages that stay narrow while every other one widens.
 
    2400 rather than none at all: on a very wide monitor an unbounded table puts
    the size and length columns so far from the filename that reading across a
@@ -1356,7 +1374,9 @@ time {
 :root.wide .view,
 :root.wide .search-container,
 :root.wide .showmore-button,
-:root.wide .users-container {
+:root.wide .users-container,
+:root.wide .chats,
+:root.wide .rooms {
   max-width: 2400px !important;
 }
 
