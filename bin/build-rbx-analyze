@@ -1,0 +1,320 @@
+#!/usr/bin/env bash
+# Lays out rbx-analyze, the tempo helper (docs/tempo-helper.md), for one target: the binary, its checksum and version
+# line, rbx-sdk's licence notices and where its source is, in one folder. bin/publish-macos keeps the Mac app's in
+# dist/macos/rbx and bin/build-macos copies it into the app.
+#
+#   bin/build-rbx-analyze --print-tag              the pinned rbx-sdk tag (rbx-sdk.env), and nothing else
+#   bin/build-rbx-analyze --prebuilt FILE          a helper built elsewhere by rbx-sdk's scripts/build-helper.sh (its
+#                                                  CI, or a person's), with FILE.sha256 beside it as that script writes it
+#   bin/build-rbx-analyze [--source DIR]           builds it here with that script: in DIR, an rbx-sdk checkout at the
+#                                                  tag, or else in a clone of RBX_SDK_URL. Needs cargo (rustup), and on
+#                                                  a Mac the Xcode command-line tools
+#   bin/build-rbx-analyze --verify OUT             checks a folder this script wrote
+#
+#   --target TRIPLE    aarch64-apple-darwin (the default: the Mac app's), x86_64-apple-darwin or x86_64-pc-windows-msvc
+#   --output OUT       where the folder goes; defaults to dist/macos/rbx
+#
+# The notices come from rbx-sdk itself, at the tag, so even a prebuilt helper needs a checkout: --source DIR, or a
+# clone (rbx-sdk is private, so the clone needs read access to it: an SSH key, or RBX_SDK_URL with one of your own).
+#
+# The helper is run to check its version line, so a target is laid out only where its binary runs: Apple Silicon on
+# Apple Silicon, Intel Mac on an Intel Mac or under Rosetta 2, Windows in Git Bash on Windows.
+#
+# Refused, with one build-rbx-analyze: line and exit 1: a pin that is not exactly one tag; a checkout whose HEAD is not
+# the tag's commit or whose version is not the tag's; a binary that does not match its .sha256, is named for another
+# target or is built for another architecture; a version line that is not the helper's or does not name the pinned
+# rbx-sdk. It never reads a secret.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+pin=$root/rbx-sdk.env
+out=$root/dist/macos/rbx
+url=${RBX_SDK_URL:-git@github.com:deviationist/rbx-sdk.git}
+# the Mac app's minimum (LSMinimumSystemVersion), as for ffmpeg
+min_macos=${MIN_MACOS:-13.0}
+mode=build
+target=""
+prebuilt=""
+source_dir=""
+verify_dir=""
+
+die() {
+  echo "build-rbx-analyze: $*" >&2
+  exit 1
+}
+
+while test $# -gt 0; do
+  case "$1" in
+    -h|--help)
+      awk 'NR > 1 && !/^#/ { exit } NR > 1' "$0" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    --print-tag)
+      mode=print-tag
+      shift
+      ;;
+    --prebuilt)
+      [ $# -ge 2 ] || die "--prebuilt needs a file"
+      prebuilt=$2
+      shift 2
+      ;;
+    --source)
+      [ $# -ge 2 ] || die "--source needs a folder"
+      source_dir=$2
+      shift 2
+      ;;
+    --verify)
+      [ $# -ge 2 ] || die "--verify needs a folder"
+      mode=verify
+      verify_dir=$2
+      shift 2
+      ;;
+    --target)
+      [ $# -ge 2 ] || die "--target needs a target triple"
+      target=$2
+      shift 2
+      ;;
+    --output)
+      [ $# -ge 2 ] || die "--output needs a folder"
+      out=$2
+      shift 2
+      ;;
+    *)
+      die "unknown option $1"
+      ;;
+  esac
+done
+
+if command -v shasum > /dev/null; then
+  sha256=(shasum -a 256)
+else
+  sha256=(sha256sum)
+fi
+
+# the pin: exactly one line with the marker, holding exactly one tag. read with a fixed pattern, never sourced
+tag_of_pin() {
+  [ -f "$pin" ] || die "rbx-sdk.env is missing"
+  local marked matched
+  marked=$(grep -c 'RBX_SDK_TAG=' "$pin" || true)
+  matched=$(grep -E '^RBX_SDK_TAG=(v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?)$' "$pin" || true)
+  if [ "$marked" != 1 ] || [ -z "$matched" ]; then
+    die "rbx-sdk.env must hold exactly one line RBX_SDK_TAG=v<major>.<minor>.<patch>"
+  fi
+  echo "${matched#RBX_SDK_TAG=}"
+}
+
+# what a folder was laid out by: the pin and this script. bin/publish-macos lays it out again when either changes
+built_by() {
+  cat "$pin" "$root/bin/build-rbx-analyze" | "${sha256[@]}" | cut -d' ' -f1
+}
+
+# the targets rbx-sdk builds, and for each what this machine needs to run its binary: nothing, Rosetta 2, or nothing it
+# has. sets exe (the file name's ending) and runner (what goes before the binary to run it)
+use_target() {
+  exe=""
+  runner=""
+  local system machine
+  system=$(uname -s)
+  machine=$(uname -m)
+  case "$target" in
+    aarch64-apple-darwin)
+      arch=arm64
+      [ "$system-$machine" == Darwin-arm64 ] || runner=none
+      ;;
+    x86_64-apple-darwin)
+      arch=x86_64
+      if [ "$system-$machine" == Darwin-x86_64 ]; then
+        :
+      elif [ "$system-$machine" == Darwin-arm64 ] && arch -x86_64 /usr/bin/true 2> /dev/null; then
+        runner=rosetta
+      else
+        runner=none
+      fi
+      ;;
+    x86_64-pc-windows-msvc)
+      arch=x86-64
+      exe=.exe
+      case "$system" in
+        MINGW* | MSYS* | CYGWIN*) ;;
+        *) runner=none ;;
+      esac
+      ;;
+    *)
+      die "unknown target $target: aarch64-apple-darwin, x86_64-apple-darwin or x86_64-pc-windows-msvc"
+      ;;
+  esac
+}
+
+# the binary's own architecture, where this machine has a tool that reads it
+check_architecture() {
+  local binary=$1 found
+  if [ "$exe" == .exe ]; then
+    if command -v file > /dev/null; then
+      found=$(file -b "$binary")
+      case "$found" in
+        *PE32+*x86-64*) ;;
+        *) die "$binary is not a Windows x64 executable: $found" ;;
+      esac
+    fi
+  elif command -v lipo > /dev/null; then
+    found=$(lipo -archs "$binary" 2> /dev/null || true)
+    [ "$found" == "$arch" ] || die "$binary is built for '$found', not $arch ($target)"
+  fi
+}
+
+# the helper's version line, checked against the contract's shape and the pin
+version_line() {
+  local binary=$1 line
+  case "$runner" in
+    none) die "a $target helper does not run on this machine, so its version line cannot be checked here; lay it out where it runs (docs/tempo-helper.md, Targets)" ;;
+    rosetta) line=$(arch -x86_64 "$binary" --version 2> /dev/null) || die "$binary --version failed under Rosetta 2" ;;
+    *) line=$("$binary" --version 2> /dev/null) || die "$binary --version failed" ;;
+  esac
+  line=$(echo "$line" | tr -d '\r')
+  echo "$line" | grep -qE '^rbx-analyze [^ ]+ \(rbx-sdk [^ ]+, upstream [^ ]+\)$' \
+    || die "$binary is not the helper: its version line is '$line'"
+  case "$line" in
+    *"(rbx-sdk ${tag#v}, "*) ;;
+    *) die "$binary is built from another rbx-sdk than the pinned $tag: '$line'" ;;
+  esac
+  echo "$line"
+}
+
+# a copy without extended attributes: a download's would travel into the app, and its signature check refuses some
+copy() {
+  cp "$1" "$2"
+  if command -v xattr > /dev/null; then
+    xattr -c "$2" 2> /dev/null || true
+  fi
+}
+
+tag=$(tag_of_pin)
+
+if [ "$mode" == print-tag ]; then
+  echo "$tag"
+  exit 0
+fi
+
+notices=(COPYRIGHT LICENSE.GPL-2.0 LICENSE.GPL-3.0 Cargo.lock SOURCE.txt)
+
+if [ "$mode" == verify ]; then
+  [ -d "$verify_dir" ] || die "no folder $verify_dir"
+  [ -f "$verify_dir/TARGET" ] || die "$verify_dir/TARGET is missing"
+  laid_out=$(cat "$verify_dir/TARGET")
+  [ -z "$target" ] || [ "$target" == "$laid_out" ] || die "$verify_dir holds a $laid_out helper, not $target"
+  target=$laid_out
+  use_target
+  name=rbx-analyze$exe
+  for file in "$name" "$name.sha256" VERSION "${notices[@]}"; do
+    [ -f "$verify_dir/$file" ] || die "$verify_dir/$file is missing"
+  done
+  (cd "$verify_dir" && "${sha256[@]}" -c "$name.sha256" > /dev/null 2>&1) \
+    || die "$verify_dir/$name does not match $name.sha256"
+  check_architecture "$verify_dir/$name"
+  line=$(version_line "$verify_dir/$name")
+  [ "$line" == "$(cat "$verify_dir/VERSION")" ] || die "$verify_dir/VERSION does not match the helper's own version line"
+  echo "$verify_dir: $line, $target"
+  exit 0
+fi
+
+target=${target:-aarch64-apple-darwin}
+use_target
+name=rbx-analyze$exe
+
+# the checkout the notices, and a build, come from
+if [ -z "$source_dir" ]; then
+  source_dir=$root/dist/.build/rbx-sdk/$tag
+  if [ ! -d "$source_dir/.git" ]; then
+    rm -rf "$source_dir"
+    mkdir -p "$(dirname "$source_dir")"
+    echo "cloning rbx-sdk $tag"
+    git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$tag" "$url" "$source_dir" \
+      || die "could not clone rbx-sdk $tag from $url; it needs read access (or RBX_SDK_URL, or --source)"
+  fi
+fi
+[ -d "$source_dir" ] || die "no folder $source_dir"
+commit=$(git -C "$source_dir" rev-parse --verify --quiet "refs/tags/$tag^{commit}") \
+  || die "$source_dir has no tag $tag"
+[ "$(git -C "$source_dir" rev-parse HEAD)" == "$commit" ] || die "$source_dir is not at $tag ($commit)"
+version=$(awk '/^\[workspace\.package\]/ { inside = 1; next } /^\[/ { inside = 0 }
+  inside && /^version *=/ { gsub(/[" ]/, ""); sub(/^version=/, ""); print; exit }' "$source_dir/Cargo.toml")
+[ "$version" == "${tag#v}" ] || die "$source_dir is rbx-sdk $version, not ${tag#v}"
+for file in COPYRIGHT LICENSE Cargo.lock; do
+  [ -f "$source_dir/$file" ] || die "$source_dir/$file is missing"
+done
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+if [ -n "$prebuilt" ]; then
+  [ -f "$prebuilt" ] || die "no file $prebuilt"
+  [ -f "$prebuilt.sha256" ] || die "no $prebuilt.sha256 beside $prebuilt"
+  # named as build-helper.sh names a build for this target, so the wrong one of a set of downloads is not taken
+  case "$(basename "$prebuilt")" in
+    "rbx-analyze-${tag#v}-$target$exe") ;;
+    *) die "$(basename "$prebuilt") is not named rbx-analyze-${tag#v}-$target$exe" ;;
+  esac
+  # the checksum file names the binary it is for; it must be this one
+  [ "$(awk '{ print $2; exit }' "$prebuilt.sha256" | tr -d '\r*')" == "$(basename "$prebuilt")" ] \
+    || die "$prebuilt.sha256 is not the checksum of $(basename "$prebuilt")"
+  (cd "$(dirname "$prebuilt")" && "${sha256[@]}" -c "$(basename "$prebuilt").sha256" > /dev/null 2>&1) \
+    || die "$prebuilt does not match its .sha256"
+  binary=$prebuilt
+  how="rbx-sdk's scripts/build-helper.sh at that tag built it elsewhere; bin/build-rbx-analyze --prebuilt took it and checked it against the .sha256 that script wrote"
+else
+  command -v cargo > /dev/null \
+    || die "cargo not found: install rustup, or pass a helper built elsewhere (--prebuilt FILE; bin/build-macos --rbx-analyze FILE)"
+  echo "building rbx-analyze $target from rbx-sdk $tag"
+  # Windows: the C runtime linked in, so the helper needs no VC++ redistributable (rbx-sdk docs/helper.md, Targets)
+  rustflags=${RUSTFLAGS:-}
+  if [ "$exe" == .exe ]; then
+    rustflags="$rustflags -C target-feature=+crt-static"
+  fi
+  (cd "$source_dir" && MACOSX_DEPLOYMENT_TARGET=$min_macos RUSTFLAGS=$rustflags \
+    scripts/build-helper.sh --target "$target" --out "$work/dist") \
+    || die "rbx-sdk's scripts/build-helper.sh failed"
+  binary=$work/dist/rbx-analyze-${tag#v}-$target$exe
+  [ -f "$binary" ] || die "build-helper.sh did not write $(basename "$binary")"
+  (cd "$work/dist" && "${sha256[@]}" -c "$(basename "$binary").sha256" > /dev/null 2>&1) \
+    || die "the helper does not match the .sha256 build-helper.sh wrote"
+  how="rbx-sdk's scripts/build-helper.sh at that tag built it, run by bin/build-rbx-analyze"
+fi
+
+check_architecture "$binary"
+line=$(version_line "$binary")
+helper_version=$(echo "$line" | awk '{ print $2 }')
+upstream=$(echo "$line" | sed -E 's/.*upstream ([^)]+)\)$/\1/')
+checksum=$("${sha256[@]}" "$binary" | cut -d' ' -f1)
+
+rm -rf "$out"
+mkdir -p "$out"
+copy "$binary" "$out/$name"
+chmod 755 "$out/$name"
+(cd "$out" && "${sha256[@]}" "$name" > "$name.sha256")
+echo "$line" > "$out/VERSION"
+echo "$target" > "$out/TARGET"
+copy "$source_dir/COPYRIGHT" "$out/COPYRIGHT"
+copy "$source_dir/LICENSE" "$out/LICENSE.GPL-2.0"
+copy "$root/licenses/GPL-3.0.txt" "$out/LICENSE.GPL-3.0"
+copy "$source_dir/Cargo.lock" "$out/Cargo.lock"
+
+cat > "$out/SOURCE.txt" <<EOF
+rbx-analyze $helper_version ($target) measures a track's tempo for cratedig's built-in analyser. cratedig runs it as a
+separate program (https://github.com/deviationist/cratedig, docs/tempo-helper.md).
+
+Built from rbx-sdk $tag (commit $commit), with the rbl-* crates of rbxport $upstream
+(https://github.com/chrisle/rbxport), unmodified. Cargo.lock lists every Rust crate and version it was built from.
+
+How: $how.
+
+SHA-256 of the binary as built, before the app signed it:
+$checksum
+
+Licence: rbx-sdk and rbxport are licensed under the GNU GPL version 2 or later (COPYRIGHT; the GPL v2 text is
+LICENSE.GPL-2.0). The binary also links LAME through mp3lame-sys (LGPL-3.0), which combines with version 3 of the GPL
+and not version 2, so the binary is distributed under the GNU GPL version 3 or later (LICENSE.GPL-3.0).
+EOF
+
+built_by > "$out.built-by"
+
+echo "$out: $line, $target"

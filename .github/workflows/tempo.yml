@@ -1,0 +1,90 @@
+name: Tempo helper
+
+# Builds rbx-analyze, the tempo helper (docs/tempo-helper.md), from rbx-sdk at the tag rbx-sdk.env pins, for Apple
+# Silicon, and runs the server's tempo tests against it: the ones that return early without CRATEDIG_TEST_TEMPO_TOOL.
+#
+# rbx-sdk is private: its checkout uses RBX_SDK_DEPLOY_KEY, the private half of a read-only deploy key on rbx-sdk, in
+# that one step and nowhere else. The build after it runs with no secret. A pull request from a fork gets no secrets,
+# and this job then fails with one line saying so.
+#
+# It feeds no release: nothing is uploaded, and the release workflow (macos.yml) builds the app without the helper,
+# because a release that carries it must also offer its source.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - rbx-sdk.env
+      - bin/build-rbx-analyze
+      - src/slskd/Player/MediaTool.cs
+      - src/slskd/Player/Builtin/**
+      - tests/slskd.Tests.Unit/Player/TempoToolTests.cs
+      - .github/workflows/tempo.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tempo-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  helper:
+    runs-on: macos-15 # Apple Silicon, as the Mac app
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: The deploy key is there
+        env:
+          HAS_KEY: ${{ secrets.RBX_SDK_DEPLOY_KEY != '' }}
+        run: |
+          if [ "$HAS_KEY" != true ]; then
+            echo "::error::RBX_SDK_DEPLOY_KEY is not set. The tempo helper is built from rbx-sdk, which needs a read-only deploy key: see docs/tempo-helper.md"
+            exit 1
+          fi
+
+      - name: The pinned tag
+        id: pin
+        run: echo "tag=$(bin/build-rbx-analyze --print-tag)" >> "$GITHUB_OUTPUT"
+
+      # the key is used here only, and is gone when the step ends: nothing after it can read rbx-sdk again
+      - name: rbx-sdk at the pinned tag
+        uses: actions/checkout@v7
+        with:
+          repository: deviationist/rbx-sdk
+          ref: refs/tags/${{ steps.pin.outputs.tag }}
+          ssh-key: ${{ secrets.RBX_SDK_DEPLOY_KEY }}
+          persist-credentials: false
+          path: dist/.build/rbx-sdk
+
+      - name: Toolchain from rbx-sdk's rust-toolchain.toml
+        working-directory: dist/.build/rbx-sdk
+        run: |
+          rustup toolchain install
+          rustc -vV
+
+      # rbx-sdk's scripts/build-helper.sh, run by the same script a person runs: it checks the checkout, the build's
+      # own click-track test, the .sha256 and the version line, and lays out the helper with its notices
+      - name: Build rbx-analyze
+        run: bin/build-rbx-analyze --target aarch64-apple-darwin --source dist/.build/rbx-sdk --output dist/macos/rbx
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10'
+
+      # for the test that runs the whole built-in analyser; the others need only the helper
+      - name: ffmpeg
+        run: command -v ffmpeg > /dev/null || brew install ffmpeg
+
+      - name: Tempo tests against the helper
+        env:
+          CRATEDIG_TEST_TEMPO_TOOL: ${{ github.workspace }}/dist/macos/rbx/rbx-analyze
+        run: |
+          # the tests return early without a helper, so its absence would pass unseen
+          "$CRATEDIG_TEST_TEMPO_TOOL" --version
+          dotnet test tests/slskd.Tests.Unit --filter "FullyQualifiedName~slskd.Tests.Unit.Player.TempoTool|FullyQualifiedName~slskd.Tests.Unit.Player.BuiltinAnalyser"

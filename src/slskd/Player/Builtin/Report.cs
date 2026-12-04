@@ -183,9 +183,11 @@ public static partial class Report
     ///     The analysis in the contract's shape: see docs/player-analysis-provider.md.
     /// </summary>
     /// <param name="m">The measurements.</param>
-    /// <param name="id">The analysis's id: the audio's checksum and the analyser's version.</param>
+    /// <param name="id">The analysis's id: the audio's checksum and the analyser's label.</param>
+    /// <param name="version">The analyser's label (<see cref="BuiltinAnalyser.Version"/>).</param>
+    /// <param name="tempo">The tempo, if one was measured; without one the document has no <c>tempo</c> key.</param>
     /// <returns>The document.</returns>
-    public static JsonElement Document(Measurements m, string id)
+    public static JsonElement Document(Measurements m, string id, string version, Tempo tempo = null)
     {
         var findings = Findings(m);
         var (level, headline) = Verdict(m, findings);
@@ -194,7 +196,7 @@ public static partial class Report
         {
             ["contract"] = AnalysisProvider.Contract,
             ["id"] = id,
-            ["provider"] = new Dictionary<string, object> { ["name"] = "slskd", ["version"] = BuiltinAnalyser.Version },
+            ["provider"] = new Dictionary<string, object> { ["name"] = "cratedig", ["version"] = version },
             ["verdict"] = new Dictionary<string, object> { ["level"] = level, ["headline"] = headline },
             ["summary"] = Summary(m.Facts),
             ["findings"] = findings.Select(f => new Dictionary<string, object>
@@ -212,6 +214,17 @@ public static partial class Report
                 .Select(f => new Dictionary<string, object> { ["finding"] = f.Code, ["buckets"] = m.Lanes[f.Code] })
                 .ToList(),
         };
+
+        if (tempo is not null)
+        {
+            document["tempo"] = new Dictionary<string, object>
+            {
+                ["bpm"] = tempo.Bpm,
+                ["constant"] = tempo.Constant,
+                ["confidence"] = tempo.Confidence,
+                ["segments"] = tempo.Segments.Select(s => new Dictionary<string, object> { ["from"] = s.From, ["to"] = s.To, ["bpm"] = s.Bpm }).ToList(),
+            };
+        }
 
         return JsonSerializer.SerializeToElement(document);
     }

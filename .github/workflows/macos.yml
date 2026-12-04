@@ -87,6 +87,8 @@ jobs:
 
           echo "CRATEDIG_SIGN_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
 
+      # without the tempo helper: a release that carries it must also offer its complete source, which cannot be done
+      # while rbx-sdk is private (docs/tempo-helper.md). tempo.yml builds and tests the helper, apart from these keys
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -94,7 +96,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           DRAFT: ${{ steps.version.outputs.draft }}
         # the tag that started this, so a trial's draft and feed name desktop-v<version>-test, the tag it is on
-        run: bin/release-macos "$VERSION" --publish $DRAFT --tag "$GITHUB_REF_NAME"
+        run: bin/release-macos "$VERSION" --publish $DRAFT --tag "$GITHUB_REF_NAME" --no-tempo
 
       - name: Remove the signing keychain
         if: always()

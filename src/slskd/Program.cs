@@ -727,6 +727,10 @@ namespace slskd
                 _ = app.Services.GetService<VPNService>();
                 _ = app.Services.GetService<TelemetryService>();
 
+                // and for the tempo helper, whose version check starts with it: run while the server starts, so the
+                // analyser's label is known before the first analysis is asked for (docs/tempo-helper.md)
+                _ = app.Services.GetService<slskd.Player.Builtin.ITempoTool>();
+
                 app.ConfigureAspDotNetPipeline();
 
                 if (OptionsAtStartup.Flags.NoStart)
@@ -908,6 +912,7 @@ namespace slskd
             services.AddSingleton<slskd.Player.IMediaTool, slskd.Player.MediaTool>();
             services.AddSingleton<slskd.Player.PlayerService>();
             services.AddSingleton<slskd.Player.StreamTickets>(_ => new slskd.Player.StreamTickets());
+            services.AddSingleton<slskd.Player.Builtin.ITempoTool, slskd.Player.Builtin.TempoTool>();
             services.AddSingleton<slskd.Player.Builtin.BuiltinAnalyser>();
             services.AddSingleton<slskd.Player.AnalysisStore>();
             services.AddSingleton<slskd.Player.AnalysisProvider>();

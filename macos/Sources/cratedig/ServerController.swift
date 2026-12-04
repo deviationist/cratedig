@@ -161,6 +161,7 @@ final class ServerController {
         environment["SLSKD_INCOMPLETE_DIR"] = paths.incomplete.path
         environment["SLSKD_PLAYER_FFMPEG"] = paths.ffmpeg.path
         environment["SLSKD_PLAYER_FFPROBE"] = paths.ffprobe.path
+        if let tempo = Bundle.main.url(forResource: "rbx-analyze", withExtension: nil, subdirectory: "rbx") { environment["SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL"] = tempo.path }
         // the account the user signed in with, and what they share: their folders, and their downloads if they chose to
         if settings.hasAccount {
             environment["SLSKD_SLSK_USERNAME"] = settings.soulseekUsername

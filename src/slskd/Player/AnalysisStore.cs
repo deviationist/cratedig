@@ -148,10 +148,12 @@ public class AnalysisStore
     /// </summary>
     /// <param name="contextFactory">The transfers database context factory.</param>
     /// <param name="optionsMonitor">The options, which say whether slskd's own analyser is the one answering.</param>
-    public AnalysisStore(IDbContextFactory<TransfersDbContext> contextFactory, Microsoft.Extensions.Options.IOptionsMonitor<Options> optionsMonitor = null)
+    /// <param name="builtin">The built-in analyser, whose label says which answers are current.</param>
+    public AnalysisStore(IDbContextFactory<TransfersDbContext> contextFactory, Microsoft.Extensions.Options.IOptionsMonitor<Options> optionsMonitor = null, Builtin.BuiltinAnalyser builtin = null)
     {
         ContextFactory = contextFactory;
         OptionsMonitor = optionsMonitor;
+        Builtin = builtin;
 
         // a change of source -- to the built-in analyser, or away from it -- is looked at again on next use
         optionsMonitor?.OnChange((_, _) =>
@@ -197,14 +199,21 @@ public class AnalysisStore
 
     private IDbContextFactory<TransfersDbContext> ContextFactory { get; }
     private Microsoft.Extensions.Options.IOptionsMonitor<Options> OptionsMonitor { get; }
+    private Builtin.BuiltinAnalyser Builtin { get; }
 
-    // the version answers are made under now, when slskd knows it without asking: its own analyser's
-    private string Expected => OptionsMonitor?.CurrentValue.Player.Analysis.UsesBuiltin == true ? Builtin.BuiltinAnalyser.Version : null;
+    // the version answers are made under now, when slskd knows it without asking: its own analyser's label, which
+    // carries the tempo's part while a tempo helper works
+    private string Expected => OptionsMonitor?.CurrentValue.Player.Analysis.UsesBuiltin == true
+        ? Builtin?.Version ?? slskd.Player.Builtin.BuiltinAnalyser.Label(tempo: false)
+        : null;
+
     private ILogger Log { get; } = Serilog.Log.ForContext<AnalysisStore>();
     private object Lock { get; } = new();
 
-    // whether the first-use work -- the sweep, and dropping what another version made -- is done for the source now
+    // whether the first-use work -- the sweep, and dropping what another version made -- is done for the source now,
+    // and for which label: a label that changes (the tempo helper set, or gone) is prepared for again
     private bool Prepared { get; set; }
+    private string PreparedFor { get; set; }
     private bool Swept { get; set; }
     private DateTime LastSwept { get; set; } = DateTime.MinValue;
 
@@ -401,9 +410,12 @@ public class AnalysisStore
     // a context, with the first-use work done: called under the lock
     private TransfersDbContext Open()
     {
-        if (!Prepared)
+        var current = Expected;
+
+        if (!Prepared || current != PreparedFor)
         {
             Prepared = true;
+            PreparedFor = current;
 
             // whatever was removed while slskd was not running
             if (!Swept)
@@ -417,7 +429,7 @@ public class AnalysisStore
 
             // slskd's own analyser has a version slskd knows, so what any other made -- an older version of it, or
             // another source -- is dropped now, rather than when the first new answer happens to arrive
-            if (Expected is { } expected)
+            if (current is { } expected)
             {
                 DropOtherVersions(context, expected);
                 Version = expected;

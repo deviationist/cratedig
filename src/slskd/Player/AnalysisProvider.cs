@@ -205,8 +205,9 @@ public class AnalysisProvider
 
         file.Refresh();
 
-        // by source too, so switching between them is never answered from what the other said
-        var key = $"{(builtin ? "builtin" : "provider")}|{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}";
+        // by source too, so switching between them is never answered from what the other said; and for the built-in
+        // analyser by its label, so an answer held from before the tempo helper came or went is not saved as current
+        var key = $"{(builtin ? $"builtin:{Builtin.Version}" : "provider")}|{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}";
 
         if (Answers.TryGetValue(key, out AnalysisAnswer held))
         {

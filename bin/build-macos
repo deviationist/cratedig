@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Puts together dist/macos/cratedig.app: the Mac app's window and menu bar item (macos/), the server with its web UI and
-# the desktop's runtime settings, and ffmpeg (both from bin/publish-macos).
+# the desktop's runtime settings, ffmpeg, and the tempo helper (all from bin/publish-macos).
 #
 #   cratedig.app/Contents/
 #     MacOS/cratedig          the app: starts the server under the desktop profile and shows its UI
 #     Frameworks/Sparkle.framework   updates, from GitHub Releases
 #     Resources/server/       the same server the Docker image runs, built for osx-arm64
 #     Resources/ffmpeg/       ffmpeg and ffprobe, with their licence
+#     Resources/rbx/          rbx-analyze, the tempo helper, with its licences and SOURCE.txt (docs/tempo-helper.md);
+#                             left out with --no-tempo
 #     Resources/AppIcon.icns, LICENSE, NOTICE
 #
 # Signed ad hoc unless CRATEDIG_SIGN_IDENTITY names a code-signing identity (bin/make-release-keys-macos makes one), in
@@ -21,6 +23,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 out=$root/dist/macos
 publish=true
 publish_args=()
+tempo=true
 
 while test $# -gt 0; do
   case "$1" in
@@ -29,6 +32,8 @@ while test $# -gt 0; do
       echo '-h, --help          show help'
       echo '--no-publish        use the server and ffmpeg already in dist/macos'
       echo '--no-prebuild       passed to bin/publish-macos: skip the web UI build and the tests'
+      echo '--rbx-analyze PATH  passed to bin/publish-macos: the tempo helper, a downloaded build or a folder'
+      echo '--no-tempo          an app without the tempo helper'
       echo '--version           version for the app and the server. defaults to current git tag+SHA'
       echo '--app-version       the app'"'"'s own version, three numbers, which Sparkle compares (bin/release-macos)'
       exit 0
@@ -39,6 +44,15 @@ while test $# -gt 0; do
       ;;
     --no-prebuild)
       publish_args+=(--no-prebuild)
+      shift
+      ;;
+    --rbx-analyze)
+      publish_args+=(--rbx-analyze "${2:-}")
+      shift 2
+      ;;
+    --no-tempo)
+      publish_args+=(--no-tempo)
+      tempo=false
       shift
       ;;
     --version)
@@ -88,9 +102,13 @@ if [ "$publish" == true ]; then
   bin/publish-macos ${publish_args[@]+"${publish_args[@]}"} --version "$version"
 fi
 
-for required in "$out/server/slskd" "$out/ffmpeg/ffmpeg" "$out/ffmpeg/ffprobe"; do
-  if [ ! -x "$required" ]; then
-    echo "error: $required is missing; run bin/publish-macos"
+required=("$out/server/slskd" "$out/ffmpeg/ffmpeg" "$out/ffmpeg/ffprobe")
+if [ "$tempo" == true ]; then
+  required+=("$out/rbx/rbx-analyze")
+fi
+for file in "${required[@]}"; do
+  if [ ! -x "$file" ]; then
+    echo "error: $file is missing; run bin/publish-macos (or build with --no-tempo for an app without the tempo helper)"
     exit 1
   fi
 done
@@ -112,6 +130,12 @@ cp "$shell" "$app/Contents/MacOS/cratedig"
 ditto "$products/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
 cp -R "$out/server" "$app/Contents/Resources/server"
 cp -R "$out/ffmpeg" "$app/Contents/Resources/ffmpeg"
+# the helper with its notices; not its .sha256, which describes the binary before the signature below changes it
+# (SOURCE.txt keeps that checksum, and says so)
+if [ "$tempo" == true ]; then
+  cp -R "$out/rbx" "$app/Contents/Resources/rbx"
+  rm "$app/Contents/Resources/rbx/rbx-analyze.sha256"
+fi
 cp LICENSE NOTICE "$app/Contents/Resources/"
 
 sparkle_key=""
@@ -136,21 +160,41 @@ if [ -n "${CRATEDIG_SIGN_KEYCHAIN:-}" ]; then
 fi
 
 sparkle=$app/Contents/Frameworks/Sparkle.framework
-for binary in \
-  "$sparkle/Versions/B/XPCServices/Installer.xpc" \
-  "$sparkle/Versions/B/XPCServices/Downloader.xpc" \
-  "$sparkle/Versions/B/Autoupdate" \
-  "$sparkle/Versions/B/Updater.app" \
-  "$sparkle" \
-  "$app/Contents/Resources/ffmpeg/ffmpeg" \
-  "$app/Contents/Resources/ffmpeg/ffprobe" \
-  "$app/Contents/Resources/server/libe_sqlite3.dylib" \
-  "$app/Contents/Resources/server/slskd" \
-  "$app/Contents/MacOS/cratedig"; do
+helper=$app/Contents/Resources/rbx/rbx-analyze
+binaries=(
+  "$sparkle/Versions/B/XPCServices/Installer.xpc"
+  "$sparkle/Versions/B/XPCServices/Downloader.xpc"
+  "$sparkle/Versions/B/Autoupdate"
+  "$sparkle/Versions/B/Updater.app"
+  "$sparkle"
+  "$app/Contents/Resources/ffmpeg/ffmpeg"
+  "$app/Contents/Resources/ffmpeg/ffprobe"
+)
+if [ "$tempo" == true ]; then
+  binaries+=("$helper")
+fi
+binaries+=(
+  "$app/Contents/Resources/server/libe_sqlite3.dylib"
+  "$app/Contents/Resources/server/slskd"
+  "$app/Contents/MacOS/cratedig"
+)
+for binary in "${binaries[@]}"; do
   "${sign[@]}" "$binary"
 done
 "${sign[@]}" "$app"
 codesign --verify --deep --strict "$app"
+
+# the helper as the server will run it: signed, and still the pinned build
+if [ "$tempo" == true ]; then
+  codesign --verify --strict "$helper"
+  if [ "$("$helper" --version)" != "$(cat "$app/Contents/Resources/rbx/VERSION")" ]; then
+    echo "error: the signed helper's version line is not the one bin/build-rbx-analyze checked"
+    exit 1
+  fi
+  echo "tempo helper: $("$helper" --version)"
+else
+  echo "tempo helper: none (--no-tempo)"
+fi
 
 if [ -n "$sparkle_key" ]; then
   echo "updates: on, from the latest GitHub Release"

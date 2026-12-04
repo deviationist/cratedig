@@ -1037,7 +1037,8 @@ button.player-cover {
   object-fit: contain;
 }
 
-.player-findings-summary {
+.player-findings-summary,
+.player-findings-tempo {
   color: var(--player-dim);
   font-variant-numeric: tabular-nums;
 }

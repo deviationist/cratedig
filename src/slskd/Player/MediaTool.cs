@@ -270,7 +270,8 @@ public class MediaTool : IMediaTool
     }
 
     /// <summary>
-    ///     Runs ffmpeg or ffprobe to the end and returns what it wrote, or throws with the last thing it said.
+    ///     Runs ffmpeg or ffprobe (or another helper) to the end and returns what it wrote, or throws with the last thing
+    ///     it said.
     /// </summary>
     /// <param name="executable">The executable.</param>
     /// <param name="arguments">Its arguments.</param>
@@ -282,8 +283,12 @@ public class MediaTool : IMediaTool
     ///     True to run it at the lowest CPU priority, for work nobody is waiting on: under <c>nice -n 19</c> where
     ///     <c>nice</c> exists, so every thread ffmpeg starts inherits it, and otherwise lowered once started.
     /// </param>
+    /// <param name="check">
+    ///     True to throw on a non-zero exit; false to return it, for a tool whose exit code is part of its answer. A
+    ///     timeout, a cancellation and a tool that cannot start behave the same either way.
+    /// </param>
     /// <returns>Its exit code and output.</returns>
-    internal static async Task<(int ExitCode, byte[] Stdout)> RunAsync(string executable, IEnumerable<string> arguments, TimeSpan timeout, bool capture, CancellationToken cancellationToken, Stream sink = null, bool lowPriority = false)
+    internal static async Task<(int ExitCode, byte[] Stdout)> RunAsync(string executable, IEnumerable<string> arguments, TimeSpan timeout, bool capture, CancellationToken cancellationToken, Stream sink = null, bool lowPriority = false, bool check = true)
     {
         var nice = lowPriority ? Nice.Value : null;
         var info = new ProcessStartInfo(nice ?? executable)
@@ -365,7 +370,7 @@ public class MediaTool : IMediaTool
             throw new MediaToolException($"{Path.GetFileName(executable)} did not finish within {timeout.TotalSeconds:0} s");
         }
 
-        if (process.ExitCode != 0)
+        if (check && process.ExitCode != 0)
         {
             var last = (await stderr).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault();
             throw new MediaToolException(last ?? $"{Path.GetFileName(executable)} exited {process.ExitCode}");
