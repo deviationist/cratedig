@@ -85,7 +85,7 @@ fi
 cd "$root"
 
 if [ "$publish" == true ]; then
-  bin/publish-macos "${publish_args[@]}" --version "$version"
+  bin/publish-macos ${publish_args[@]+"${publish_args[@]}"} --version "$version"
 fi
 
 for required in "$out/server/slskd" "$out/ffmpeg/ffmpeg" "$out/ffmpeg/ffprobe"; do
