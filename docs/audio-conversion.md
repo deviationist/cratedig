@@ -1,25 +1,26 @@
 # Audio conversion
 
 A finished download converted with ffmpeg on the server: on demand from its row
-or a selection, or automatically as it finishes. Either to a format of the
-operator's choosing (FLAC to AIFF for DJ software, say), or **for a device**:
-the operator names what the files must play on, and only what that device
-cannot play is converted, to the best it can use.
+or a selection, or automatically as it finishes. Either by **rules of the
+operator's own**, one per group of file types (FLAC and WAV to AIFF, M4A of
+AAC to MP3, say), or **for a device**: the operator names what the files must
+play on, and only what that device cannot play is converted, to the best it can
+use.
 
 Off by default. With the defaults a server converts nothing, draws no control,
 and answers the API with 404. The Mac app's desktop preset turns `enabled` on
 (on demand only; `on_completion` stays off), and its Settings has a Conversion
 tab for the rest: whether Convert is offered, converting each download as it
-finishes, what for (a DJ player or a format, with its bitrate), where copies
-go, what becomes of the original, tags and cover. The app hands only the
-choices that differ from the defaults to the server, as environment variables.
+finishes, what for (a DJ player, or the rules), where copies go, what becomes
+of the original, tags and cover. The app hands only the choices that differ
+from the defaults to the server, as environment variables.
 
-Status: built -- options, profiles, decision rule, service, API with a target
-per request, the Convert dialog with choices remembered per file extension, and
-the on-completion rule. What is left is under *Later*.
+Status: built -- options, profiles, rules, decision rule, service, API with a
+target per request, the Convert dialog starting each file type from its rule,
+and the on-completion rule. What is left is under *Later*.
 
-The configured `target` is what the automatic rule converts for, and where the
-dialog starts when nothing is remembered; the dialog itself lets each
+The configured `target` is what the automatic rule converts for: a device, or
+`custom`, the rules. The dialog starts each file from it and lets each
 conversion choose its own.
 
 ## Options
@@ -31,12 +32,14 @@ applies to the next conversion without a restart.
 |---|---|---|---|
 | `enabled` | `false` | bool | Offer conversion. Off: no control, API 404. CLI `--conversion`, env `SLSKD_CONVERSION`. |
 | `on_completion` | `false` | bool | Also queue each download as it finishes. Needs `enabled`. CLI `--conversion-on-completion`, env `SLSKD_CONVERSION_ON_COMPLETION`. |
-| `target` | `custom` | `custom` or a profile name | What files are converted for. CLI `--conversion-target`, env `SLSKD_CONVERSION_TARGET`. |
-| `custom.format` | `aiff` | `aiff`, `wav`, `flac`, `alac`, `mp3`, `aac` | The format a copy is written in, for `custom`. CLI `--conversion-format`, env `SLSKD_CONVERSION_FORMAT`. |
-| `custom.from` | `[flac]` | any of `aiff wav flac alac mp3 aac ogg opus wma ape wv` | The source formats `custom` applies to; anything else is left alone. |
-| `custom.sample_rate` | unset | 32000, 44100, 48000, 88200, 96000, 176400, 192000 (MP3: up to 48000) | A ceiling: a source above it comes down to it, one at or below it keeps its own. Unset keeps the source's. Never raises anything (see *Never upwards*). |
-| `custom.bit_depth` | unset | 16, 24, 32 (FLAC, ALAC: 16, 24); lossless formats only | A ceiling, as `sample_rate`: a deeper source comes down to it, a shallower one keeps its own. Unset keeps the source's. |
-| `bitrate` | `320` | 96 to 320 | The highest bitrate of an MP3 or AAC copy, in kbps. For a lossy source, also never above the source's own. CLI `--conversion-bitrate`, env `SLSKD_CONVERSION_BITRATE`. |
+| `target` | `custom` | `custom` or a profile name | What files are converted for: `custom` is the rules below. CLI `--conversion-target`, env `SLSKD_CONVERSION_TARGET`. |
+| `custom.rules` | unset | a list of rules (below) | The rules, in slskd.yml. Each converts the source formats it names; a format in no rule is left as it is. Where it names any, `custom.rules_line` and the single rule's keys are not used. |
+| `custom.rules_line` | unset | the rules on one line (see *Rules on one line*), or `none` | The same rules, for the environment and the command line. Used where `custom.rules` names none. CLI `--conversion-rules`, env `SLSKD_CONVERSION_RULES`. |
+| `custom.format` | `aiff` | `aiff`, `wav`, `flac`, `alac`, `mp3`, `aac` | The single rule, used where no rules are set (how `custom` was configured before rules): the format a copy is written in. CLI `--conversion-format`, env `SLSKD_CONVERSION_FORMAT`. |
+| `custom.from` | `[flac]` | any of `aiff wav flac alac mp3 aac ogg opus wma ape wv` | The single rule's source formats; anything else is left alone. |
+| `custom.sample_rate` | unset | as a rule's `sample_rate` | The single rule's sample rate ceiling. |
+| `custom.bit_depth` | unset | as a rule's `bit_depth` | The single rule's bit depth ceiling. |
+| `bitrate` | `320` | 96 to 320 | The single rule's highest bitrate of an MP3 or AAC copy, in kbps, and that of a lossy rule that names none. For a lossy source, also never above the source's own. CLI `--conversion-bitrate`, env `SLSKD_CONVERSION_BITRATE`. |
 | `tags` | `true` | bool | Carry the source's tags over. CLI `--conversion-tags`, env `SLSKD_CONVERSION_TAGS`. |
 | `artwork` | `true` | bool | Carry the cover over, where the copy's format holds one (WAV does not). CLI `--conversion-artwork`, env `SLSKD_CONVERSION_ARTWORK`. |
 | `destination` | `beside` | `beside`, `folder` | Write the copy beside the original, or under `directory` in the same subfolders the original has under the downloads directory. CLI `--conversion-destination`, env `SLSKD_CONVERSION_DESTINATION`. |
@@ -45,28 +48,86 @@ applies to the next conversion without a restart.
 
 Validation refuses: an unknown `target`; `on_completion` without `enabled`; a
 `destination` or `original` outside its values; `folder` without an absolute
-`directory`; `replace` with `folder`; a `custom.format` outside the list, an empty
-or unknown `custom.from`; a `sample_rate` or `bit_depth` the format does not take,
-or a `bit_depth` for MP3 or AAC.
+`directory`; `replace` with `folder`; and, in a rule or the single rule, a
+`format` outside the list, an empty or unknown `from`, a `sample_rate` or
+`bit_depth` the format does not take, a `bit_depth` for MP3 or AAC, a `bitrate`
+for a lossless format or outside 96 to 320, and **a source format in two
+rules**, named with both rules ("The Rules field puts 'flac' in rule 1 (flac, wav
+to aiff) and in rule 3 (flac to mp3); a source format may be in one rule only");
+a rule that sends a lossy type (`mp3`, `aac`, `ogg`, `opus`, `wma`) to a lossless
+format, which could only ever leave its files as they are. The Mac app's Settings
+greys those types out in a rule to a lossless format, and the Convert dialog offers
+lossy files only the lossy formats.
+A `rules_line` that cannot be read is refused with where it went wrong.
+
+### Rules
+
+Each rule names:
+
+| Key | Values | What it does |
+|---|---|---|
+| `from` | one or more of `flac wav aiff alac aac mp3 ogg opus wma ape wv` | The source formats it converts. Each may be in one rule only. An M4A is `alac` or `aac`, by what it holds, so the two can have rules of their own. |
+| `format` | `aiff`, `wav`, `flac`, `alac`, `mp3`, `aac` | The format a copy is written in. |
+| `sample_rate` | 32000, 44100, 48000, 88200, 96000, 176400, 192000 (MP3: up to 48000); unset by default | A ceiling: a source above it comes down to it, one at or below it keeps its own. Unset keeps the source's. Never raises anything (see *Never upwards*). |
+| `bit_depth` | 16, 24, 32 (FLAC, ALAC: 16, 24); lossless formats only; unset by default | A ceiling, as `sample_rate`: a deeper source comes down to it, a shallower one keeps its own. Unset keeps the source's. |
+| `bitrate` | 96 to 320; MP3 and AAC only; unset by default | A ceiling for the copy, in kbps, and never above a lossy source's own. Unset takes the conversion's `bitrate` (320). |
+
+The rules in effect are `custom.rules` where it names any, else
+`custom.rules_line` where it is set, else the single rule the older keys make
+(`custom.format`, `custom.from`, `custom.sample_rate`, `custom.bit_depth` and
+`bitrate`), so a configuration written before rules works as it did, as one
+rule. With nothing set, that is one rule: FLAC to AIFF. The server lists the
+rules in effect, as the options' `transfers.conversion.rulesInEffect`, for the
+Convert dialog and the Mac app.
+
+The Docker image has no rules editor in the browser: they are set in
+`slskd.yml`. For example, FLAC and WAV to AIFF at no more than 24 bits, and an
+M4A of AAC to MP3 at no more than 256 kbps; everything else, an M4A of ALAC
+included, is left as it is:
 
 ```yaml
 transfers:
   conversion:
     enabled: true
     on_completion: false
-    target: pioneer-xdj-rx2   # or custom
+    target: custom            # or a profile, e.g. pioneer-xdj-rx2
     custom:
-      format: aiff
-      from: [flac]
-      sample_rate: ~
-      bit_depth: ~
-    bitrate: 320
+      rules:
+        - from: [flac, wav]
+          format: aiff
+          bit_depth: 24       # at most; unset keeps the source's
+        - from: [aac]         # an M4A holding AAC
+          format: mp3
+          bitrate: 256        # at most, and never above the source's own
     tags: true
     artwork: true
     destination: beside       # or folder
     directory: ~
     original: keep            # keep, replace or remove
 ```
+
+### Rules on one line
+
+`SLSKD_CONVERSION_RULES` and `--conversion-rules` (the option
+`custom.rules_line`) take the same rules written on one line:
+
+```
+flac,wav to aiff bit_depth=24; aac to mp3 bitrate=256
+```
+
+- Rules are separated by `;`. Each is `<formats> to <format>`, then any of
+  `sample_rate=<Hz>`, `bit_depth=<bits>` and `bitrate=<kbps>`, separated by
+  spaces. The source formats are separated by commas. Spaces around `,`, `;` and
+  `=` do not matter, nor does case.
+- `none` alone is no rules at all: every file is left as it is, and only the
+  Convert dialog converts, with a choice made there.
+- It is read strictly: an empty rule (a `;` at the end, say), a missing `to`,
+  source formats separated by spaces, a setting that is not one of the three or
+  is given twice, or a value that is not a whole number refuses the
+  configuration, with the rule and what is wrong. What is read is then checked
+  as a list in slskd.yml is.
+- A list in slskd.yml wins over this line, from the environment and from the
+  command line alike; the line wins over the single rule's keys.
 
 Converted files land in the downloads directory (or the folder named) as
 ordinary files, and are shared like any other file there. Nothing about shares is
@@ -122,8 +183,8 @@ target in, one of three outcomes out:
 
 - **convert**, with the copy's format, rate, depth or bitrate, channels, and the
   ffmpeg arguments (`ConversionRule.Arguments`);
-- **leave**, with why: the device plays it as it is, the custom rule does not
-  apply to its format, or it is already what was asked;
+- **leave**, with why: the device plays it as it is, no rule applies to its
+  format, or it is already what was asked;
 - **refuse**, with why: the target cannot play it, and the only copy it could
   play would claim more than the source has.
 
@@ -146,25 +207,29 @@ kHz one becomes 48 kHz, not 44.1 (nothing is made up, and nothing it could use
 is thrown away); an MP3 it plays is left alone; a FLAC above 96 kHz for the
 CDJ-3000 stays FLAC at 96 kHz.
 
-For `custom`: a file whose format is not in `from` is left. Otherwise the copy is
-`format`. `sample_rate` and `bit_depth`, where set, are **ceilings**, as `bitrate`
-is for a lossy copy: a source above one comes down to it, and a source at or
-below it keeps its own; unset, the source's own is kept. Either way the copy is
-held to what the format takes (MP3: 32/44.1/48 kHz), taking the highest of those
-at or below both the source's and the ceiling. So a selection of 96 kHz and 44.1
-kHz files converted at "48 kHz" becomes 48 kHz and 44.1 kHz copies. A file
-already what that makes is left.
+For `custom`: each file goes by the rule whose `from` has its format, and a file
+whose format is in no rule is left. The copy is that rule's `format`. Its
+`sample_rate` and `bit_depth`, where set, are **ceilings**, as `bitrate` is for
+a lossy copy: a source above one comes down to it, and a source at or below it
+keeps its own; unset, the source's own is kept. Either way the copy is held to
+what the format takes (MP3: 32/44.1/48 kHz), taking the highest of those at or
+below both the source's and the ceiling. So a selection of 96 kHz and 44.1 kHz
+files converted at "48 kHz" becomes 48 kHz and 44.1 kHz copies. A file already
+what that makes is left. With the rules above, a 24-bit/96 kHz FLAC becomes a
+24-bit/96 kHz AIFF, a 16-bit WAV a 16-bit AIFF, a 320 kbps M4A of AAC a 256 kbps
+MP3 and a 192 kbps one a 192 kbps MP3, and an M4A of ALAC or an MP3 is left.
 
 ### Never upwards
 
-No outcome, from a profile or from a custom choice, may claim more than the
-source has. Enforced in `Decide` (and held again over the plan it returns, by
-`ConversionRule.Upscale`), and checked once more on the finished copy, which is
-refused if its rate or depth is above its source's or it is lossless and its
-source is not:
+No outcome, from a profile, a rule or a choice made in the dialog, may claim
+more than the source has. Enforced in `Decide` (and held again over the plan it
+returns, by `ConversionRule.Upscale`), and checked once more on the finished
+copy, which is refused if its rate or depth is above its source's or it is
+lossless and its source is not. The UI says so once, at the top of the Mac
+app's Conversion tab, rather than beside every setting:
 
 - **No higher sample rate or bit depth than the source.** A 16-bit/44.1 kHz
-  file never becomes 24-bit or 48 kHz. A custom `sample_rate` or `bit_depth` is a
+  file never becomes 24-bit or 48 kHz. A rule's `sample_rate` or `bit_depth` is a
   ceiling, so asking for more than a file has leaves it at its own. Refused only
   where lowering cannot meet the target: a device or format that takes only
   rates or depths above the file's (a 22.05 kHz MP3 for the XDJ-RX2, which takes
@@ -172,7 +237,7 @@ source is not:
   above its own 22.05 kHz; a copy is never raised").
 - **No lossy source into a lossless format.** MP3, AAC, Ogg, Opus and WMA never
   become FLAC, AIFF, WAV or ALAC: the file would look lossless and is not, to the
-  operator and to this fork's own analyser, which flags exactly that. A custom
+  operator and to this fork's own analyser, which flags exactly that. A rule's
   lossless `format` for a lossy source is refused ("MP3 is lossy, and a FLAC
   made from it would pass for lossless").
 - **No lossy-to-lossy re-encode at a higher bitrate than the source's.** A 192
@@ -182,8 +247,8 @@ source is not:
   bitrate is used; failing that the container's, but only when the file carries
   no cover, whose bytes would read the bitrate high.)
 - **No lossy-to-lossy where it is not needed.** A lossy file the device plays as
-  it is, is left; a custom rule does not re-encode a lossy file already in its
-  format within its bitrate.
+  it is, is left; a rule does not re-encode a lossy file already in its format
+  within its bitrate.
 - **A lossy file a device cannot play at all** (Opus or WMA for the XDJ-RX2)
   becomes the profile's lossy target, MP3, at no higher bitrate than its own. It
   is refused only where that cannot be done without raising something.
@@ -223,8 +288,10 @@ are ...", "Name either a device profile or a format in the target, not both and
 not neither", "The target's sample rate must be one of 32000, 44100, 48000 for
 mp3, or unset", "The target's bit depth must be one of 16, 24 for flac, or
 unset", "The target's bitrate must be from 96 to 320 kbps". An exact format
-applies to every file sent with it, whatever its format (the files were chosen
-for it); tags and covers follow the options. **Never upwards holds per file
+applies to every file sent with it, whatever its format and whatever the rules
+(the files were chosen for it); tags and covers follow the options. Without a
+target, the configured one applies: with `custom`, each file by the rule for its
+format. **Never upwards holds per file
 exactly as for the configured target**: the rate, depth and bitrate asked for
 are ceilings (a file below one keeps its own), a lossy copy is held to the
 file's own bitrate, and what lowering cannot meet -- a lossless format for a
@@ -254,40 +321,88 @@ the page over the hub; until they do, nothing is drawn):
 - both open the Convert dialog.
 
 The dialog groups the files by extension (`.flac`, `.wav`, `.mp3` ...), up to
-100 files, and each group gets its own choice, made one of two ways:
+100 files. Where the server converts by rules (`target: custom`), it first asks
+the server what each file is (one preview with no target, which probes them),
+and an extension holding two types is split: an M4A of ALAC and one of AAC are
+two groups, `.m4a M4A (ALAC)` and `.m4a M4A (AAC)`, since each type has its own
+rule. Each group gets its own choice, made one of three ways:
 
 - **Exact format**: the format (AIFF, WAV, FLAC, ALAC: lossless; MP3, AAC:
   lossy), the sample rate ("Same rate as the source", or a rate the format takes),
-  and for a lossless format the bit depth ("Same depth as the source", 16, 24) or
-  for a lossy one the bitrate (320 down to 96 kbps). Each value reads "or the
-  source's if lower", because the server will not raise a file to meet it.
+  and for a lossless format the bit depth ("Same depth as the source", 16, 24,
+  and 32 for AIFF and WAV) or for a lossy one the bitrate (320 down to 96 kbps).
+  Each value reads "or the source's if lower", because the server will not raise
+  a file to meet it.
 - **Compatible with**: a device, from `GET /conversions/profiles` (so a profile
   added later appears with no change here).
+- **Leave as it is**: nothing is converted, and nothing is asked of the server.
 
 Each group's previews are asked again whenever its choice changes; an answer to
 a choice no longer made is dropped. Convert sends, per group, only the files its
 preview says will be converted, with that group's target, and names the total.
 
+### Where each group starts
+
+Where the server converts by rules, a group starts from the rule for its type,
+as the exact format that rule writes (its format, rate, depth and bitrate), and
+its head says "By your rule for FLAC"; changed, it says "For this time only, not
+your rule for FLAC", and the choice is not remembered, so the next conversion
+starts from the rule again. A type in no rule starts from the choice last used
+for its extension in this browser, or else is left as it is ("Left as it is: no
+rule converts M4A (ALAC)"). Where the server converts for a device, a group
+starts from the choice last used for its extension, or else that device. The
+rules are read from the options (`transfers.conversion.rulesInEffect`), never
+kept in the browser.
+
 ### Choices remembered per extension
 
-Each group starts from the choice last used for its extension in this browser,
-or else the configured target. On Convert, every group's choice is remembered for
-its extension. They are kept in `localStorage` under `slskd-conversion-choices`,
-one entry per lower-case extension, as the player keeps its volume, and the
-dialog says "Each file type's choice is remembered in this browser". Everything
-that reads or writes them is `src/web/src/lib/conversionChoices.js` (`choiceFor`,
-`rememberChoice`), so they could move to the server without the dialog changing.
-Every read is checked for shape: an entry written by an older version, by hand,
-or naming a profile that no longer exists reads as nothing, and the group starts
-from the configured target.
+On Convert, the choice of each group whose type has no rule is remembered for
+its extension (every group's, where the server converts for a device). They are
+kept in `localStorage` under `slskd-conversion-choices`, one entry per
+lower-case extension, as the player keeps its volume, and the dialog says where
+each type starts. Everything that reads or writes them is
+`src/web/src/lib/conversionChoices.js` (`choiceFor`, `rememberChoice`), so they
+could move to the server without the dialog changing. Every read is checked for
+shape: an entry written by an older version, by hand, or naming a profile that
+no longer exists reads as nothing, and the group starts as if none were there.
+
+### The Mac app's Conversion tab
+
+Settings, Conversion, in the Mac app:
+
+- At the top, "Offer to convert finished downloads", and the one place the
+  never-upwards rule is stated: a copy is never at a higher sample rate, bit
+  depth or bitrate than its source, a lossy file never becomes a lossless one,
+  and every limit on the tab is a ceiling a file already under keeps its own.
+- **Convert for**: a DJ player (from the server's profiles), or "A format of my
+  choosing", which shows the rules. Each rule is a section, "Rule 1", "Rule 2"
+  ...: "When a file is" with a tick box per type (FLAC, WAV, AIFF, M4A (ALAC),
+  M4A (AAC), MP3, OGG, Opus, WMA, APE, WavPack), "Convert to" the format, then
+  that format's ceilings: "Bit depth, at most" (keep the file's own, 16, 24, and
+  32 for AIFF and WAV) for a lossless format, "Sample rate, at most" (keep the
+  file's own, or 44.1 to 192 kHz; MP3 up to 48, AAC up to 96), and "Bitrate, at
+  most" (320 down to 96 kbps) for MP3 and AAC; and Remove Rule. A type another
+  rule has is greyed out and reads "FLAC, in rule 1". Add Rule adds one with the
+  first type no rule has ticked, or none when every type has a rule.
+- **As downloads finish**: converting each download as it finishes, by its rule
+  or for the player.
+- **Copies**: where they go, the original, tags and cover.
+
+The app sends the rules as `SLSKD_CONVERSION_RULES` (`none` when there are
+none), only when they differ from the server's default rule, FLAC to AIFF.
+Settings saved by an older app, with one format and a bitrate, are read as the
+one rule it always sent: FLAC to that format, at that bitrate. Where
+`slskd.yml` sets rules of its own (`transfers.conversion.custom.rules`), which
+win, the tab says so under "Convert for", with the rules the server has.
 
 ## On completion
 
 `ConversionService` subscribes to `DownloadFileCompleteEvent`, raised once the
 file has been moved into place and its path recorded. With `enabled` and
 `on_completion` both on, at the time each download finishes, it queues that
-download (`automatic: true`); a file that is not audio (a cover, a cue sheet) is
-skipped without a status. With either off the handler returns at once; the only
+download (`automatic: true`) for the configured target: with `custom`, by the
+rule for its format, and a format in no rule is left as it is. A file that is
+not audio (a cover, a cue sheet) is skipped without a status. With either off the handler returns at once; the only
 difference a default server has is that subscriber existing.
 
 ## Concurrency and priority
@@ -356,6 +471,8 @@ for covers `mjpeg` and the `scale` filter (swscale); and `aresample`.
 - Conversion state kept across restarts (today it is in memory; the copies
   stay).
 - The remembered choices kept on the server, per user, rather than per browser.
+- A rules editor in the browser, for the Docker image; today its rules are set in
+  `slskd.yml`.
 - An iPhone profile, once Apple's own pages settle FLAC and the Music app; more
   players (CDJ-2000NXS2, XDJ-RX3, Denon) from their manuals.
 - Dither when reducing bit depth (today ffmpeg truncates 24 to 16 bits).

@@ -27,8 +27,9 @@ adds* have the detail, branch by branch; the options are in
   analysis of what is wrong with a track (built in or an external service).
 - **Compare** says which finished downloads are the same recording, from the
   audio (built in or an external service).
-- **Audio conversion** with ffmpeg, to a format or for a named DJ player, on
-  demand or as a download finishes. Off by default.
+- **Audio conversion** with ffmpeg, by rules per file type (FLAC and WAV to
+  AIFF, M4A to MP3 ...) or for a named DJ player, on demand or as a download
+  finishes. Off by default.
 - **Share links** let people without an account download copies of finished
   downloads, until the link expires; links can be mailed.
 - **Mail and notifications** (ntfy, Pushbullet and mail) by event, plus
@@ -260,13 +261,14 @@ Off, the button is not drawn.
 
 ### Audio conversion
 
-A finished download converted with ffmpeg, to a chosen format or for a named device, on demand or as it finishes. Off by
+A finished download converted with ffmpeg, by rules per file type or for a named device, on demand or as it finishes. Off by
 default (`transfers.conversion.enabled`). The design, the options and each device profile's maker source are in
 `docs/audio-conversion.md`.
 
 | Branch | What it does | Upstream |
 |---|---|---|
 | `feat/audio-conversion` | The options, three device profiles (Pioneer XDJ-RX2, CDJ-3000, Serato DJ Pro) from their makers' documents, a pure decision rule that never raises a rate, depth or bitrate and never turns lossy audio into a lossless format, and a one-at-a-time queue that runs ffmpeg under `nice` on one thread and checks each copy before it touches the original. `POST /api/v0/conversions` queues by download id, `POST /api/v0/conversions/preview` says what each would become, both for an optional per-request target (a profile, or a format with its rate, depth and bitrate, checked as the options are), and each row carries its `conversion`. A Convert control on finished rows and selections in both views opens a dialog that groups the files by extension, lets each group choose an exact format or a device, previews source and copy live, each labelled lossless or lossy, and remembers each extension's choice in the browser. | Ours. |
+| (conversion rules) | `target: custom` is a list of rules, `transfers.conversion.custom.rules` in YAML or `SLSKD_CONVERSION_RULES` / `--conversion-rules` on one line (`flac,wav to aiff bit_depth=24; aac to mp3 bitrate=256`, read strictly): each names its source formats (an M4A is ALAC or AAC, two types) and the format they become, with that format's ceilings. A source format may be in one rule only, refused naming both rules; a format in no rule is left; the older single `custom.format`/`from` and `bitrate` are read as one rule. The options list the rules in effect (`rulesInEffect`). The Convert dialog splits an extension by type where the server says it holds two, starts each group from its type's rule (or the choice remembered for its extension, or leaves it), and offers "Leave as it is". The Mac app's Conversion tab edits the rules (a type ticked in one rule cannot be ticked in another), migrates stored settings to one rule, and states once, at the top, that nothing is raised; the per-format repeats and the dialog's note are gone. | Ours. |
 
 ### Share links
 

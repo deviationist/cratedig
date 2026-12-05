@@ -90,7 +90,8 @@ namespace slskd.Configuration
                 {
                     var key = ConfigurationPath.Combine(path, property.Name.ToLowerInvariant());
 
-                    if (property.PropertyType.Namespace.StartsWith(Namespace))
+                    // an array of the application's own types is a value like any other array, as the defaults have it
+                    if (!property.PropertyType.IsArray && property.PropertyType.Namespace.StartsWith(Namespace))
                     {
                         Map(property.PropertyType, key, property.GetValue(instance));
                     }

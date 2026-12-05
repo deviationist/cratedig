@@ -168,7 +168,29 @@ func conversion(_ json: String) -> DesktopSettings.Conversion? {
 check(conversion(base + "}") == DesktopSettings.Conversion(), "settings from before conversion existed take its defaults")
 check(conversion(base + "}")?.enabled == true, "and offer Convert, as the desktop preset does")
 check(conversion(base + #", "conversion": {"enabled": false}}"#)?.enabled == false, "turned off, it stays off")
-check(conversion(base + #", "conversion": {"format": "mp3"}}"#)?.bitrate == 320, "a field not yet written takes its default")
+check(conversion(base + #", "conversion": {"format": "mp3"}}"#)?.rules.first?.bitrate == 320, "a field not yet written takes its default")
+
+// settings from before rules: the one format, which the app always sent for FLAC files, becomes the one rule
+typealias Rule = DesktopSettings.Conversion.Rule
+check(conversion(base + "}")?.rules == [Rule(from: ["flac"], format: "aiff")], "no stored conversion is the server's own rule, FLAC to AIFF")
+check(conversion(base + #", "conversion": {"format": "mp3", "bitrate": 256}}"#)?.rules == [Rule(from: ["flac"], format: "mp3", bitrate: 256)],
+      "a stored MP3 at 256 kbps becomes the rule FLAC to MP3 at 256 kbps")
+check(conversion(base + #", "conversion": {"format": "wav", "target": "custom"}}"#)?.rules == [Rule(from: ["flac"], format: "wav")],
+      "a stored WAV becomes the rule FLAC to WAV")
+check(conversion(base + #", "conversion": {"format": "opus"}}"#)?.rules == [Rule(from: ["flac"], format: "aiff")],
+      "a stored format the server does not write is AIFF")
+check(conversion(base + #", "conversion": {"rules": [{"from": ["aac"], "format": "mp3", "bitrate": 192}, {"from": ["wav"], "format": "flac", "bitDepth": 16}]}}"#)?.rules
+      == [Rule(from: ["aac"], format: "mp3", bitrate: 192), Rule(from: ["wav"], format: "flac", bitDepth: 16)],
+      "stored rules are read back as they were")
+if let migrated = conversion(base + #", "conversion": {"format": "mp3", "bitrate": 256}}"#),
+   let saved = try? JSONEncoder().encode(migrated),
+   let again = try? JSONDecoder().decode(DesktopSettings.Conversion.self, from: saved) {
+    check(again == migrated, "and a migrated conversion is saved as rules, which read back the same")
+    let keys = (try? JSONSerialization.jsonObject(with: saved) as? [String: Any])?.keys.sorted() ?? []
+    check(keys.contains("rules") && !keys.contains("format") && !keys.contains("bitrate"), "the rules are what is saved: \(keys)")
+} else {
+    check(false, "a migrated conversion saves and reads back")
+}
 
 var choice = DesktopSettings.Conversion()
 check(choice.environment.isEmpty, "the defaults send the server nothing: its own configuration has the say")
@@ -176,11 +198,82 @@ choice.enabled = false
 choice.onCompletion = true
 check(choice.environment == ["SLSKD_CONVERSION": "false"], "off is all that is sent when Convert is off")
 choice = DesktopSettings.Conversion()
-choice.format = "mp3"
-choice.bitrate = 256
+choice.rules = [Rule(from: ["flac"], format: "aiff", bitrate: 192)]
+check(choice.environment.isEmpty, "rules that do what the server's default does send nothing: a bitrate means nothing to AIFF")
+choice.rules = [Rule(from: ["flac"], format: "mp3", bitrate: 256)]
 choice.tags = false
-check(choice.environment == ["SLSKD_CONVERSION_FORMAT": "mp3", "SLSKD_CONVERSION_BITRATE": "256", "SLSKD_CONVERSION_TAGS": "false"],
-      "a choice is sent only where it differs")
+check(choice.environment == ["SLSKD_CONVERSION_RULES": "flac to mp3 bitrate=256", "SLSKD_CONVERSION_TAGS": "false"],
+      "a choice is sent only where it differs: \(choice.environment)")
+
+// a DJ's rules, on one line as the server reads SLSKD_CONVERSION_RULES
+choice = DesktopSettings.Conversion()
+choice.rules = [
+    Rule(from: ["wav", "flac"], format: "aiff", bitDepth: 24),
+    Rule(from: ["aac"], format: "mp3", bitrate: 256),
+    Rule(from: ["alac"], format: "aiff", sampleRate: 48_000),
+]
+check(choice.environment["SLSKD_CONVERSION_RULES"] == "flac,wav to aiff bit_depth=24; aac to mp3 bitrate=256; alac to aiff sample_rate=48000",
+      "rules are sent on one line, types in Settings' order: \(choice.environment["SLSKD_CONVERSION_RULES"] ?? "nothing")")
+check(choice.environment["SLSKD_CONVERSION_FORMAT"] == nil && choice.environment["SLSKD_CONVERSION_BITRATE"] == nil,
+      "and the older single format is no longer sent")
+choice.rules = []
+check(choice.environment["SLSKD_CONVERSION_RULES"] == "none", "no rules at all is sent as none, not as the default rule")
+choice.rules = [Rule(from: [], format: "wav"), Rule(from: ["flac", "wav"], format: "mp3", bitDepth: 24, sampleRate: 96_000, bitrate: 400),
+                Rule(from: ["wav", "ogg"], format: "flac", bitDepth: 32)]
+check(choice.rulesLine == "flac,wav to mp3 bitrate=320",
+      "nothing the server would refuse is sent: no rule without a type, no type twice, no lossy type to a lossless format, no depth or rate the format has not got: \(choice.rulesLine)")
+
+// a type is in one rule at most
+choice = DesktopSettings.Conversion()
+let first = choice.rules[0].id
+choice.addRule()
+let second = choice.rules[1].id
+check(choice.rules[1].from == ["wav"], "a new rule starts with the first type no rule has: \(choice.rules[1].from)")
+check(choice.ruleNumber(holding: "flac", except: second) == 1, "FLAC is said to be in rule 1")
+check(choice.ruleNumber(holding: "flac", except: first) == nil, "and not in another rule, to rule 1 itself")
+choice.setType("flac", on: true, inRule: second)
+check(choice.rules[1].from == ["wav"], "a type another rule has cannot be ticked")
+choice.setType("mp3", on: true, inRule: second)
+check(choice.rules[1].from == ["wav"], "a lossy type cannot be ticked in a rule to a lossless format (AIFF)")
+choice.rules[1].format = "mp3"
+choice.setType("aac", on: true, inRule: second)
+choice.setType("flac", on: false, inRule: first)
+choice.setType("flac", on: true, inRule: second)
+check(choice.rules[1].from == ["flac", "wav", "aac"] && choice.rules[0].from.isEmpty,
+      "to MP3, a lossy type can be ticked; and once untick from rule 1, FLAC can go in rule 2: \(choice.rules.map(\.from))")
+choice.rules[1] = Rule(from: ["flac", "aac", "mp3"], format: "aiff").fitted()
+check(choice.rules[1].from == ["flac"], "a rule turned to a lossless format lets its lossy types go: \(choice.rules[1].from)")
+var lossyLeft = DesktopSettings.Conversion()
+lossyLeft.rules = [Rule(from: ["flac", "wav", "aiff", "alac", "ape", "wv"])]
+lossyLeft.addRule()
+check(lossyLeft.rules[1].from == ["aac"] && lossyLeft.rules[1].format == "mp3",
+      "with only lossy types left, a new rule starts with one, to MP3: \(lossyLeft.rules[1].from) \(lossyLeft.rules[1].format)")
+var full = DesktopSettings.Conversion()
+full.rules = [Rule(from: DesktopSettings.Conversion.sourceTypes.map(\.name))]
+full.addRule()
+check(full.rules.count == 2 && full.rules[1].from.isEmpty, "with every type in a rule, a new one starts with none ticked")
+full.removeRule(full.rules[0].id)
+check(full.rules.count == 1 && full.rules[0].from.isEmpty, "a rule is removed by itself, not by its place")
+
+// what slskd.yml overrides: the rules the server has, against those Settings sends
+func rulesOverride(_ settings: DesktopSettings.Conversion, _ inEffect: [[String: Any]]) -> String? {
+    var desktop = DesktopSettings(port: 5030, webUsername: "cratedig", webPassword: "p", jwtKey: "k")
+    desktop.conversion = settings
+    return desktop.overridden(by: ["transfers": ["conversion": ["enabled": true, "onCompletion": false, "rulesInEffect": inEffect]]])["conversionRules"]
+}
+var owned = DesktopSettings.Conversion()
+owned.rules = [Rule(from: ["flac", "wav"], format: "aiff", bitDepth: 24), Rule(from: ["aac"], format: "mp3", bitrate: 256)]
+check(rulesOverride(owned, [["from": ["aac"], "format": "mp3", "bitrate": 256, "bitDepth": NSNull()],
+                            ["from": ["wav", "flac"], "format": "aiff", "bitDepth": 24, "bitrate": NSNull()]]) == nil,
+      "the server's rules, the same in another order, are no override")
+check(rulesOverride(owned, [["from": ["flac"], "format": "wav", "bitrate": NSNull()]]) == "FLAC to WAV",
+      "rules slskd.yml sets are an override, said in words: \(rulesOverride(owned, [["from": ["flac"], "format": "wav"]]) ?? "none")")
+check(rulesOverride(owned, [["from": ["flac", "wav"], "format": "aiff", "bitDepth": 24], ["from": ["aac"], "format": "mp3", "bitrate": 320]])
+      == "FLAC and WAV to AIFF, at most 24-bit; M4A (AAC) to MP3, at most 320 kbps",
+      "a bitrate of its own is an override too")
+var player = owned
+player.target = "pioneer-xdj-rx2"
+check(rulesOverride(player, [["from": ["flac"], "format": "wav"]]) == nil, "rules are not compared while a player is chosen")
 choice = DesktopSettings.Conversion()
 choice.destination = "folder"
 check(choice.environment["SLSKD_CONVERSION_DESTINATION"] == nil, "a folder of their own only once one is chosen")

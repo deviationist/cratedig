@@ -718,19 +718,23 @@ private struct DownloadsSettings: View {
     }
 }
 
-/// Converting finished downloads (docs/audio-conversion.md): whether Convert is offered, what it converts for, and
-/// what becomes of the copies and the originals.
+/// Converting finished downloads (docs/audio-conversion.md): whether Convert is offered, what it converts for (a DJ
+/// player, or rules of the user's own: which file types become which format), and what becomes of the copies and the
+/// originals. That a copy is never better than its source is said once, at the top.
 private struct ConversionSettings: View {
     @ObservedObject var model: SettingsModel
 
-    private var choice: DesktopSettings.Conversion { model.conversion }
+    private typealias Conversion = DesktopSettings.Conversion
+
+    private var choice: Conversion { model.conversion }
 
     var body: some View {
         SettingsPage(model: model) {
             Section {
                 Toggle("Offer to convert finished downloads", isOn: $model.conversion.enabled)
                 OverrideNote(model: model, setting: "conversionEnabled")
-                Explanation("Convert, on a finished download or a selection, makes a copy in another format, or in one a DJ player plays, and never a better one than the file it comes from: a lossy file never becomes lossless, and nothing is raised above its source.")
+                Explanation("Convert, on a finished download or a selection, makes a copy in another format, or in one a DJ player plays.")
+                Explanation("A copy is never better than the file it comes from: never at a higher sample rate, bit depth or bitrate, and a lossy file (MP3, AAC, OGG, Opus, WMA) never becomes a lossless one. Every limit below is a ceiling: a file already under it keeps its own.")
             }
 
             Section("Convert for") {
@@ -739,38 +743,44 @@ private struct ConversionSettings: View {
                         Text(profile.label).tag(profile.name)
                     }
                     // a player chosen before, which the server no longer lists, still shows as it was chosen
-                    if choice.target != DesktopSettings.Conversion.custom,
+                    if choice.target != Conversion.custom,
                        !model.profiles.contains(where: { $0.name == choice.target }) {
                         Text(choice.target).tag(choice.target)
                     }
                     Divider()
-                    Text("A format of my choosing").tag(DesktopSettings.Conversion.custom)
+                    Text("A format of my choosing").tag(Conversion.custom)
                 }
 
-                if choice.target == DesktopSettings.Conversion.custom {
-                    Picker("Format", selection: $model.conversion.format) {
-                        ForEach(DesktopSettings.Conversion.formats, id: \.self) { format in
-                            Text(format.uppercased()).tag(format)
-                        }
-                    }
-
-                    if DesktopSettings.Conversion.lossy.contains(choice.format) {
-                        Picker("Bitrate, at most", selection: $model.conversion.bitrate) {
-                            ForEach(DesktopSettings.Conversion.bitrates, id: \.self) { bitrate in
-                                Text("\(bitrate) kbps").tag(bitrate)
-                            }
-                        }
-                    }
-                    Explanation(DesktopSettings.Conversion.lossy.contains(choice.format)
-                        ? "\(choice.format.uppercased()) is lossy: a copy is never above this bitrate, nor above its source's own."
-                        : "\(choice.format.uppercased()) is lossless: a lossy file is never converted to it.")
+                if choice.target == Conversion.custom {
+                    Explanation("Each rule converts the file types ticked in it. A type can be in one rule only, and a type in no rule is left as it is.")
+                    OverrideNote(model: model, setting: "conversionRules")
                 } else {
                     Explanation("Only what the player cannot play is converted, to the best it takes.")
                 }
+            }
+            .disabled(!choice.enabled)
 
+            if choice.target == Conversion.custom {
+                ForEach(Array(choice.rules.enumerated()), id: \.element.id) { offset, rule in
+                    RuleSection(model: model, number: offset + 1, id: rule.id)
+                }
+                .disabled(!choice.enabled)
+
+                Section {
+                    HStack {
+                        Spacer()
+                        Button("Add Rule") { model.conversion.addRule() }
+                    }
+                }
+                .disabled(!choice.enabled)
+            }
+
+            Section("As downloads finish") {
                 Toggle("Convert each download as it finishes", isOn: $model.conversion.onCompletion)
                 OverrideNote(model: model, setting: "conversionOnCompletion")
-                Explanation("The Convert dialog starts with this choice, and each conversion can make its own.")
+                Explanation(choice.target == Conversion.custom
+                    ? "By the rule for its type. The Convert dialog starts each file from that rule too, and each conversion can make its own choice."
+                    : "For the player above. The Convert dialog starts with it too, and each conversion can make its own choice.")
             }
             .disabled(!choice.enabled)
 
@@ -813,6 +823,96 @@ private struct ConversionSettings: View {
         .onChange(of: model.conversion.destination) { _, destination in
             if destination == "folder", model.conversion.original == "replace" {
                 model.conversion.original = "keep"
+            }
+        }
+    }
+}
+
+/// One of the user's conversion rules: "When a file is [types], convert to [format]", with that format's ceilings, and
+/// a way to remove it. A type another rule has cannot be ticked, and says which rule has it.
+private struct RuleSection: View {
+    @ObservedObject var model: SettingsModel
+    let number: Int
+    let id: UUID
+
+    private typealias Conversion = DesktopSettings.Conversion
+
+    private var rule: Conversion.Rule {
+        model.conversion.rules.first { $0.id == id } ?? Conversion.Rule()
+    }
+
+    // looked up by id, not by place, so removing a rule above never points this one at another
+    private var edited: Binding<Conversion.Rule> {
+        Binding(
+            get: { rule },
+            set: { changed in
+                guard let index = model.conversion.rules.firstIndex(where: { $0.id == id }) else { return }
+                model.conversion.rules[index] = changed.fitted()
+            })
+    }
+
+    private func ticked(_ type: String) -> Binding<Bool> {
+        Binding(
+            get: { rule.from.contains(type) },
+            set: { on in model.conversion.setType(type, on: on, inRule: id) })
+    }
+
+    var body: some View {
+        Section("Rule \(number)") {
+            LabeledContent("When a file is") {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), alignment: .leading)], alignment: .leading, spacing: 6) {
+                    ForEach(Conversion.sourceTypes, id: \.name) { type in
+                        let holder = model.conversion.ruleNumber(holding: type.name, except: id)
+                        Toggle(isOn: ticked(type.name)) {
+                            Text(holder.map { "\(type.label), in rule \($0)" } ?? type.label)
+                        }
+                        .toggleStyle(.checkbox)
+                        .disabled(holder != nil || !rule.takes(type.name))
+                    }
+                }
+            }
+
+            Picker("Convert to", selection: edited.format) {
+                ForEach(Conversion.formats, id: \.self) { format in
+                    Text(format.uppercased()).tag(format)
+                }
+            }
+
+            if !rule.isLossy {
+                Picker("Bit depth, at most", selection: edited.bitDepth) {
+                    Text("Keep the file\u{2019}s own").tag(Int?.none)
+                    ForEach(Conversion.Rule.bitDepths(for: rule.format), id: \.self) { depth in
+                        Text("\(depth)-bit").tag(Int?.some(depth))
+                    }
+                }
+            }
+
+            Picker("Sample rate, at most", selection: edited.sampleRate) {
+                Text("Keep the file\u{2019}s own").tag(Int?.none)
+                ForEach(Conversion.Rule.sampleRates(for: rule.format), id: \.self) { rate in
+                    Text(Conversion.Rule.kilohertz(rate)).tag(Int?.some(rate))
+                }
+            }
+
+            if rule.isLossy {
+                Picker("Bitrate, at most", selection: edited.bitrate) {
+                    ForEach(Conversion.bitrates, id: \.self) { bitrate in
+                        Text("\(bitrate) kbps").tag(bitrate)
+                    }
+                }
+            }
+
+            if !rule.isLossy {
+                Explanation("Lossy types (MP3, M4A (AAC), OGG, Opus, WMA) cannot become \(rule.format.uppercased()): convert them to MP3 or AAC in a rule of their own.")
+            }
+
+            if rule.from.isEmpty {
+                Explanation("Tick a file type for this rule to convert anything.")
+            }
+
+            HStack {
+                Spacer()
+                Button("Remove Rule", role: .destructive) { model.conversion.removeRule(id) }
             }
         }
     }

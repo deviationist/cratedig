@@ -70,37 +70,58 @@ public class ConversionTargetRequest
 }
 
 /// <summary>
-///     What files are converted for, resolved from the options: a device profile, or the plain format choice.
+///     One rule of a custom target: the source formats it applies to, the format their copies are written in, and that
+///     format's ceilings.
 /// </summary>
+/// <param name="From">The source formats it applies to.</param>
+/// <param name="Format">The format a copy is written in.</param>
+/// <param name="SampleRate">The highest sample rate of a copy, or null to keep the source's.</param>
+/// <param name="BitDepth">The highest bit depth of a lossless copy, or null to keep the source's.</param>
+/// <param name="Bitrate">The highest bitrate of a lossy copy, in kbps.</param>
+public record CustomRule(IReadOnlyList<string> From, string Format, int? SampleRate, int? BitDepth, int Bitrate);
+
+/// <summary>
+///     What files are converted for, resolved from the options: a device profile, or the custom target's rules.
+/// </summary>
+/// <remarks>
+///     A custom target is either <see cref="Rules"/>, a rule per group of source formats as configured, or the single
+///     rule <see cref="Format"/>, <see cref="From"/>, <see cref="SampleRate"/>, <see cref="BitDepth"/> and
+///     <see cref="Bitrate"/> make, as an exact format asked for with one request is.
+/// </remarks>
 public record ConversionTarget
 {
     /// <summary>
-    ///     Gets the device profile, or null for the plain format choice.
+    ///     Gets the device profile, or null for the custom target.
     /// </summary>
     public DeviceProfile Profile { get; init; }
 
     /// <summary>
-    ///     Gets the format a copy is written in, for the plain format choice.
+    ///     Gets the custom target's rules, or null for the single rule the properties below make.
+    /// </summary>
+    public IReadOnlyList<CustomRule> Rules { get; init; }
+
+    /// <summary>
+    ///     Gets the format a copy is written in, for the single rule.
     /// </summary>
     public string Format { get; init; } = AudioFormats.Aiff;
 
     /// <summary>
-    ///     Gets the source formats the plain format choice applies to.
+    ///     Gets the source formats the single rule applies to.
     /// </summary>
     public IReadOnlyList<string> From { get; init; } = [AudioFormats.Flac];
 
     /// <summary>
-    ///     Gets the highest sample rate the plain format choice allows, or null to keep the source's.
+    ///     Gets the highest sample rate the single rule allows, or null to keep the source's.
     /// </summary>
     public int? SampleRate { get; init; }
 
     /// <summary>
-    ///     Gets the highest bit depth the plain format choice allows, or null to keep the source's.
+    ///     Gets the highest bit depth the single rule allows, or null to keep the source's.
     /// </summary>
     public int? BitDepth { get; init; }
 
     /// <summary>
-    ///     Gets the bitrate of a lossy copy, in kbps.
+    ///     Gets the bitrate of a lossy copy, in kbps, for the single rule; and the default of a request that names none.
     /// </summary>
     public int Bitrate { get; init; } = 320;
 
@@ -122,6 +143,9 @@ public record ConversionTarget
     public static ConversionTarget Of(Options.TransfersOptions.ConversionOptions options) => new()
     {
         Profile = options.UsesProfile ? DeviceProfiles.Find(options.Target) : null,
+        Rules = options.RulesInEffect
+            .Select(rule => new CustomRule(rule.From, rule.Format, rule.SampleRate, rule.BitDepth, rule.Bitrate ?? options.Bitrate))
+            .ToList(),
         Format = options.Custom.Format,
         From = options.Custom.From ?? [],
         SampleRate = options.Custom.SampleRate,
@@ -196,6 +220,7 @@ public record ConversionTarget
         return target with
         {
             Profile = null,
+            Rules = null,
             Format = format,
             From = AudioFormats.Readable,
             SampleRate = request.SampleRate,
@@ -204,10 +229,35 @@ public record ConversionTarget
     }
 
     /// <summary>
-    ///     The target in a few words: "for Pioneer DJ XDJ-RX2", or "to AIFF".
+    ///     The target in a few words: "for Pioneer DJ XDJ-RX2", "to AIFF", or, for rules writing more than one format,
+    ///     "by the rule for its format".
     /// </summary>
     /// <returns>The words.</returns>
-    public string Describe() => Profile is not null ? $"for {Profile.Label}" : $"to {(Format == AudioFormats.Alac ? "ALAC" : Format?.ToUpperInvariant())}";
+    public string Describe()
+    {
+        if (Profile is not null)
+        {
+            return $"for {Profile.Label}";
+        }
+
+        var formats = Rules?.Select(rule => rule.Format).Distinct().ToList() ?? [Format];
+        return formats.Count == 1 ? $"to {(formats[0] == AudioFormats.Alac ? "ALAC" : formats[0]?.ToUpperInvariant())}" : "by the rule for its format";
+    }
+
+    /// <summary>
+    ///     The rule a source format is converted by, or null when it is in none and is left as it is.
+    /// </summary>
+    /// <param name="format">The source's format.</param>
+    /// <returns>The rule, or null.</returns>
+    public CustomRule RuleFor(string format)
+    {
+        if (Rules is not null)
+        {
+            return Rules.FirstOrDefault(rule => rule.From?.Contains(format) ?? false);
+        }
+
+        return (From?.Contains(format) ?? false) ? new CustomRule(From, Format, SampleRate, BitDepth, Bitrate) : null;
+    }
 
     /// <summary>
     ///     What is wrong with a plain format choice, in words for the operator; empty when nothing is.
@@ -697,12 +747,15 @@ public static class ConversionRule
 
     private static ConversionPlan DecideCustom(SourceAudio source, ConversionTarget target)
     {
-        if (!target.From.Contains(source.Format))
+        // each format by its own rule; a format in none is left as it is
+        var rule = target.RuleFor(source.Format);
+
+        if (rule is null)
         {
             return ConversionPlan.Leave($"{Name(source.Format)} is not one of the formats conversion applies to");
         }
 
-        var format = target.Format;
+        var format = rule.Format;
 
         // a rate or depth asked for is a ceiling, as a bitrate is: a source above it comes down to it, and one at or
         // below it keeps its own, so a selection of 96 and 44.1 kHz files asked for 48 kHz becomes 48 and 44.1. the
@@ -710,15 +763,15 @@ public static class ConversionRule
         // the source's, which never raises anything
         var rates = AudioFormats.RatesOf(format);
 
-        if (target.SampleRate is int ceiling)
+        if (rule.SampleRate is int ceiling)
         {
             rates = rates is not null
                 ? rates.Where(r => r <= ceiling).ToList()
                 : source.SampleRate > ceiling ? [ceiling] : null;
         }
 
-        IReadOnlyList<int> depths = target.BitDepth is int deepest ? AudioFormats.DepthsOf(format).Where(d => d <= deepest).ToList() : null;
-        var plan = Shape(source, target, format, rates, depths, target.Bitrate, $"{Name(source.Format)} is converted to {Name(format)}", "to " + Name(format));
+        IReadOnlyList<int> depths = rule.BitDepth is int deepest ? AudioFormats.DepthsOf(format).Where(d => d <= deepest).ToList() : null;
+        var plan = Shape(source, target, format, rates, depths, rule.Bitrate,$"{Name(source.Format)} is converted to {Name(format)}", "to " + Name(format));
 
         if (!plan.Convert)
         {
@@ -730,7 +783,7 @@ public static class ConversionRule
         var same = format == source.Format && plan.SampleRate == source.SampleRate && plan.Channels == source.Channels
             && (source.Lossless
                 ? plan.BitDepth == source.BitDepth && !source.FloatingPoint
-                : source.Bitrate is int kbps && kbps <= target.Bitrate);
+                : source.Bitrate is int kbps && kbps <= rule.Bitrate);
 
         return same ? ConversionPlan.Leave($"it is already {AudioSummary.Of(source).Description}") : plan;
     }

@@ -14,6 +14,8 @@ import {
   preview,
   profiles,
   qualityOf,
+  typeLabel,
+  typesOf,
   verdictOf,
 } from './conversion';
 
@@ -84,6 +86,39 @@ describe('groupByExtension', () => {
       'c.FLAC',
     ]);
     expect(groupByExtension(undefined)).toEqual([]);
+  });
+
+  it('splits an extension holding two types, so each group has one rule', () => {
+    expect.hasAssertions();
+
+    const rows = [done('a.m4a'), done('b.m4a'), done('c.m4a'), done('d.flac')];
+    const types = typesOf([
+      { id: 'a.m4a', source: { format: 'alac' } },
+      { id: 'b.m4a', source: { format: 'aac' } },
+      { id: 'c.m4a', source: { format: 'alac' } },
+      { id: 'd.flac', source: { format: 'flac' } },
+      { id: 'gone.flac', reason: 'its file is gone', source: null },
+    ]);
+
+    expect(types).toEqual({
+      'a.m4a': 'alac',
+      'b.m4a': 'aac',
+      'c.m4a': 'alac',
+      'd.flac': 'flac',
+    });
+
+    const groups = groupByExtension(rows, types);
+
+    expect(
+      groups.map((group) => [group.extension, group.type, group.files.length]),
+    ).toEqual([
+      ['flac', 'flac', 1],
+      ['m4a', 'aac', 1],
+      ['m4a', 'alac', 2],
+    ]);
+    expect(typeLabel('alac')).toBe('M4A (ALAC)');
+    expect(typeLabel('aac')).toBe('M4A (AAC)');
+    expect(typeLabel('midi')).toBeNull();
   });
 });
 

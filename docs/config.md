@@ -831,25 +831,40 @@ transfers:
 
 ## Audio Conversion
 
-A finished download can be converted with ffmpeg, from its row or a selection, or as it finishes: to a chosen format, or for a
-device (`target: pioneer-xdj-rx2`, say), in which case only what that device cannot play is converted. A copy never claims more
-than its source: no higher rate, depth or bitrate, and never a lossy file into a lossless format. It is **off by default**. The
-Convert dialog chooses a format or a device for each conversion, remembered per file extension in the browser; `target` is what the
-automatic rule converts for, and where the dialog starts. Every option, the device profiles and their sources, and the rule are in
+A finished download can be converted with ffmpeg, from its row or a selection, or as it finishes: by rules of your own, each
+naming the file types it converts and the format they become (`target: custom`), or for a device (`target: pioneer-xdj-rx2`,
+say), in which case only what that device cannot play is converted. A source format may be in one rule only, and a format in no
+rule is left as it is. A copy never claims more than its source: no higher rate, depth or bitrate, and never a lossy file into a
+lossless format. It is **off by default**. The Convert dialog starts each file type from its rule (a type with no rule from the
+choice remembered for its extension in the browser, or left), and each conversion can choose its own; `target` is what the
+automatic rule converts for. Every option, the device profiles and their sources, and the rule are in
 [audio-conversion.md](audio-conversion.md).
 
 | Command-Line                  | Environment Variable              | Description                                      |
 | ----------------------------- | --------------------------------- | ------------------------------------------------ |
 | `--conversion`                | `SLSKD_CONVERSION`                | Allow finished downloads to be converted         |
 | `--conversion-on-completion`  | `SLSKD_CONVERSION_ON_COMPLETION`  | Convert each download as it finishes             |
-| `--conversion-target`         | `SLSKD_CONVERSION_TARGET`         | `custom`, or the device profile to convert for   |
-| `--conversion-format`         | `SLSKD_CONVERSION_FORMAT`         | The format a copy is written in, for `custom`    |
-| `--conversion-bitrate`        | `SLSKD_CONVERSION_BITRATE`        | Highest bitrate of an MP3 or AAC copy, in kbps   |
+| `--conversion-target`         | `SLSKD_CONVERSION_TARGET`         | `custom` (the rules), or the device profile to convert for |
+| `--conversion-rules`          | `SLSKD_CONVERSION_RULES`          | The rules on one line (below), or `none`         |
+| `--conversion-format`         | `SLSKD_CONVERSION_FORMAT`         | The single rule's format, where no rules are set |
+| `--conversion-bitrate`        | `SLSKD_CONVERSION_BITRATE`        | Highest bitrate of an MP3 or AAC copy, in kbps: the single rule's, and that of a rule that names none |
 | `--conversion-tags`           | `SLSKD_CONVERSION_TAGS`           | Carry the source's tags over to a copy           |
 | `--conversion-artwork`        | `SLSKD_CONVERSION_ARTWORK`        | Carry the source's cover over to a copy          |
 | `--conversion-destination`    | `SLSKD_CONVERSION_DESTINATION`    | Where a copy goes: `beside` or `folder`          |
 | `--conversion-dir`            | `SLSKD_CONVERSION_DIR`            | The folder copies go to with `folder`            |
 | `--conversion-original`       | `SLSKD_CONVERSION_ORIGINAL`       | The original once copied: `keep`, `replace`, `remove` |
+
+`SLSKD_CONVERSION_RULES` and `--conversion-rules` take the rules on one line: rules separated by `;`, each
+`<formats> to <format>` followed by any of `sample_rate=<Hz>`, `bit_depth=<bits>` and `bitrate=<kbps>`, separated by spaces, with
+the source formats separated by commas. Case and spaces around `,`, `;` and `=` do not matter; `none` alone is no rules. For
+example `flac,wav to aiff bit_depth=24; aac to mp3 bitrate=256` (an M4A is `alac` or `aac`, by what it holds). It is read
+strictly: an empty rule, a missing `to`, an unknown or repeated setting, or a value that is not a whole number refuses the
+configuration with what is wrong, and what is read is checked as the YAML list is.
+
+Which rules apply: `custom.rules` in YAML where it names any, which wins over the one line from the environment and from the
+command line alike; else the one line; else the single rule the older keys make (`custom.format`, `custom.from`,
+`custom.sample_rate`, `custom.bit_depth` and `bitrate`), so a configuration written before rules keeps working, as one rule. With
+nothing set, that is one rule: FLAC to AIFF.
 
 #### **YAML**
 ```yaml
@@ -857,10 +872,15 @@ transfers:
   conversion:
     enabled: false
     on_completion: false
-    target: custom          # or a device profile, e.g. pioneer-xdj-rx2
+    target: custom          # the rules; or a device profile, e.g. pioneer-xdj-rx2
     custom:
-      format: aiff          # aiff, wav, flac, alac, mp3 or aac
-      from: [flac]
+      rules:
+        - from: [flac, wav] # any of flac wav aiff alac aac mp3 ogg opus wma ape wv; each in one rule only
+          format: aiff      # aiff, wav, flac, alac, mp3 or aac
+          bit_depth: 24     # at most; also sample_rate. Unset keeps the source's
+        - from: [aac]       # an M4A holding AAC
+          format: mp3
+          bitrate: 256      # at most, 96 to 320, MP3 and AAC only
     destination: beside     # or folder, with directory
     original: keep          # keep, replace or remove
 ```

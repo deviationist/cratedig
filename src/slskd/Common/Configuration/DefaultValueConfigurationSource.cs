@@ -110,7 +110,9 @@ namespace slskd.Configuration
                 {
                     var key = ConfigurationPath.Combine(path, property.Name.ToLowerInvariant());
 
-                    if (property.PropertyType.Namespace.StartsWith(Namespace))
+                    // an array of the application's own types (a list of rules, say) is a value like any other array,
+                    // not a section to descend into: an array has no defaults of its own to read
+                    if (!property.PropertyType.IsArray && property.PropertyType.Namespace.StartsWith(Namespace))
                     {
                         Map(property.PropertyType, key);
                     }

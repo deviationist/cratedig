@@ -458,7 +458,10 @@ folders needs Finder's picker and macOS's folder permissions.
   each as wide as the widest (every item given all the labels to size for):
   General (appearance, Open Advanced), Account, Sharing, Downloads, Conversion
   (whether Convert is offered, converting each download as it finishes, what
-  for, where copies go, the original, tags and cover) and Network (the router
+  for: a DJ player or the user's rules, one section per rule with the file
+  types it converts, the format and its ceilings, a type in one rule only;
+  where copies go, the original, tags and cover; that nothing is raised is said
+  once, at the top; `docs/audio-conversion.md`) and Network (the router
   port, slots and speed limits). One set of changes across the tabs, applied
   together; the window reopens on the tab last open, and the account's banners
   open Account. The debug bridge's `POST /settings` opens a tab and returns a

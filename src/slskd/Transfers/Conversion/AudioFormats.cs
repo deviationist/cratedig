@@ -121,6 +121,14 @@ public static class AudioFormats
     public static bool IsLossy(string format) => format is Mp3 or Aac;
 
     /// <summary>
+    ///     Whether a source type a rule names is lossy: MP3, AAC, Ogg, Opus and WMA (a WMA Lossless file, which is rare,
+    ///     goes with them, as a type is one choice). A rule never sends one to a lossless format.
+    /// </summary>
+    /// <param name="type">The source type, as <see cref="Readable"/> names it.</param>
+    /// <returns>Whether it is.</returns>
+    public static bool IsLossySource(string type) => type is Mp3 or Aac or Ogg or Opus or Wma;
+
+    /// <summary>
     ///     Whether a format's file can carry a cover. ffmpeg writes none into a WAV.
     /// </summary>
     /// <param name="format">The format.</param>

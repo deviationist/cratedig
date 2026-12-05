@@ -3,10 +3,16 @@ import {
   choiceFor,
   CHOICES_KEY,
   defaultChoice,
+  followsRules,
+  isLossySource,
+  isRuleChoice,
+  LEAVE,
   normalise,
   ratesFor,
   readChoice,
   rememberChoice,
+  ruleChoice,
+  ruleFor,
   switchMode,
   targetOf,
 } from './conversionChoices';
@@ -158,7 +164,12 @@ describe('normalise and changeFormat', () => {
       format: 'flac',
     });
 
-    expect(normalise({ ...aiff, bitDepth: 32 }).bitDepth).toBeNull();
+    // 32 bits as the server writes them: AIFF and WAV, not FLAC
+    expect(normalise({ ...aiff, bitDepth: 32 }).bitDepth).toBe(32);
+    expect(
+      normalise({ ...aiff, bitDepth: 32, format: 'flac' }).bitDepth,
+    ).toBeNull();
+    expect(normalise({ ...aiff, bitDepth: 20 }).bitDepth).toBeNull();
     expect(normalise({ format: 'opus', mode: 'format' })).toBeNull();
     expect(ratesFor('mp3')).toEqual([32_000, 44_100, 48_000]);
     expect(ratesFor('aac')).not.toContain(176_400);
@@ -191,7 +202,148 @@ describe('switchMode', () => {
   });
 });
 
+// a DJ's rules, as the server says they are in effect
+const RULES = [
+  { bitDepth: 24, bitrate: null, format: 'aiff', from: ['flac', 'wav'] },
+  { bitDepth: null, bitrate: 256, format: 'mp3', from: ['aac'] },
+];
+
+const byRules = (rulesInEffect = RULES) =>
+  configured({ rulesInEffect, target: 'custom', usesProfile: false });
+
+describe('starting from the rules', () => {
+  it('starts each type from its rule, as the exact format the rule writes', () => {
+    expect.hasAssertions();
+
+    const storage = memory();
+    const options = byRules();
+
+    expect(
+      choiceFor({ extension: 'flac', options, storage, type: 'flac' }),
+    ).toEqual({ ...aiff, bitDepth: 24 });
+    expect(
+      choiceFor({ extension: 'wav', options, storage, type: 'wav' }),
+    ).toEqual({ ...aiff, bitDepth: 24 });
+    expect(
+      choiceFor({ extension: 'm4a', options, storage, type: 'aac' }),
+    ).toEqual({
+      bitDepth: null,
+      bitrate: 256,
+      format: 'mp3',
+      mode: 'format',
+      sampleRate: null,
+    });
+  });
+
+  it('starts a type with no rule from its remembered choice, or leaves it', () => {
+    expect.hasAssertions();
+
+    const storage = memory();
+    const options = byRules();
+
+    // an M4A of ALAC is a type of its own, and no rule names it
+    expect(
+      choiceFor({ extension: 'm4a', options, storage, type: 'alac' }),
+    ).toEqual(LEAVE);
+    expect(
+      choiceFor({ extension: 'mp3', options, storage, type: 'mp3' }),
+    ).toEqual(LEAVE);
+
+    rememberChoice('mp3', { ...aiff, format: 'wav' }, storage);
+    expect(
+      choiceFor({ extension: 'mp3', options, storage, type: 'mp3' }),
+    ).toEqual({ ...aiff, format: 'wav' });
+
+    // a remembered choice never wins over a rule
+    rememberChoice(
+      'flac',
+      { mode: 'device', profile: 'serato-dj-pro' },
+      storage,
+    );
+    expect(
+      choiceFor({ extension: 'flac', options, storage, type: 'flac' }),
+    ).toEqual({ ...aiff, bitDepth: 24 });
+
+    // and with no rules at all, every type is left unless remembered
+    expect(
+      choiceFor({
+        extension: 'wav',
+        options: byRules([]),
+        storage,
+        type: 'wav',
+      }),
+    ).toEqual(LEAVE);
+  });
+
+  it('follows rules only where the server converts by them', () => {
+    expect.hasAssertions();
+
+    expect(followsRules(byRules())).toBe(true);
+    expect(
+      followsRules(
+        configured({
+          rulesInEffect: RULES,
+          target: 'serato-dj-pro',
+          usesProfile: true,
+        }),
+      ),
+    ).toBe(false);
+    expect(ruleFor(byRules(), 'aac')?.format).toBe('mp3');
+    expect(ruleFor(byRules(), 'alac')).toBeNull();
+    expect(ruleFor(byRules(), undefined)).toBeNull();
+  });
+
+  it('brings a bitrate between the steps down to the step below, as the server does', () => {
+    expect.hasAssertions();
+
+    expect(
+      ruleChoice({ bitrate: 250, format: 'aac', from: ['ogg'] }).bitrate,
+    ).toBe(224);
+    expect(
+      ruleChoice({ bitDepth: 32, format: 'wav', from: ['aiff'] }).bitDepth,
+    ).toBe(32);
+    expect(ruleChoice({ format: 'opus', from: ['flac'] })).toBeNull();
+  });
+
+  it('says whether a choice is still the rule, and goes back to the rule for an exact format', () => {
+    expect.hasAssertions();
+
+    const options = byRules();
+    const rule = ruleFor(options, 'flac');
+
+    expect(isRuleChoice({ ...aiff, bitDepth: 24 }, rule)).toBe(true);
+    expect(isRuleChoice({ ...aiff, bitDepth: 16 }, rule)).toBe(false);
+    expect(isRuleChoice(aiff, null)).toBe(false);
+
+    expect(
+      switchMode({
+        choice: LEAVE,
+        mode: 'format',
+        options,
+        profiles: PROFILES,
+        type: 'flac',
+      }),
+    ).toEqual({ ...aiff, bitDepth: 24 });
+    expect(
+      switchMode({
+        choice: aiff,
+        mode: 'leave',
+        options,
+        profiles: PROFILES,
+        type: 'flac',
+      }),
+    ).toEqual(LEAVE);
+  });
+});
+
 describe('targetOf', () => {
+  it('asks nothing of the server for files left as they are', () => {
+    expect.hasAssertions();
+
+    expect(targetOf(LEAVE)).toBeNull();
+    expect(normalise({ mode: 'leave' })).toEqual(LEAVE);
+  });
+
   it('sends a device by name, and a format with its parts', () => {
     expect.hasAssertions();
 
@@ -204,5 +356,17 @@ describe('targetOf', () => {
       format: 'aiff',
       sampleRate: 44_100,
     });
+  });
+});
+
+describe('lossy source types', () => {
+  it('are MP3, AAC, Ogg, Opus and WMA; an M4A is neither until the server says', () => {
+    for (const type of ['mp3', 'aac', 'ogg', 'opus', 'wma']) {
+      expect(isLossySource(type)).toBe(true);
+    }
+
+    for (const type of ['flac', 'wav', 'aiff', 'alac', 'ape', 'wv', 'm4a']) {
+      expect(isLossySource(type)).toBe(false);
+    }
   });
 });
