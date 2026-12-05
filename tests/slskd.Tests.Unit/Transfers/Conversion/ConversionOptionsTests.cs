@@ -126,7 +126,7 @@ public class ConversionOptionsTests
         Assert.False(new ConversionOptions().UsesProfile);
 
         var problems = Validate(new ConversionOptions { Target = "a-toaster" });
-        Assert.Contains(problems, p => p.StartsWith("The Target field must be custom or one of the device profiles: pioneer-xdj-rx2"));
+        Assert.Contains(problems, p => p.StartsWith("The Target field must be custom or one of the device profiles: " + string.Join(", ", global::slskd.Transfers.Conversion.DeviceProfiles.All.Select(d => d.Name))));
     }
 
     [Fact]

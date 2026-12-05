@@ -32,6 +32,7 @@
 
 namespace slskd.Tests.Unit.Transfers.Conversion;
 
+using System.Linq;
 using slskd.Transfers.Conversion;
 using Xunit;
 using static slskd.Options.TransfersOptions;
@@ -81,7 +82,6 @@ public class ConversionTargetRequestTests
     }
 
     [Theory]
-    [InlineData("a-toaster", null, null, null, null, "There is no device profile 'a-toaster'; the profiles are pioneer-xdj-rx2, pioneer-cdj-3000, serato-dj-pro")]
     [InlineData("pioneer-xdj-rx2", "aiff", null, null, null, "Name either a device profile or a format in the target, not both and not neither")]
     [InlineData(null, null, null, null, null, "Name either a device profile or a format in the target, not both and not neither")]
     [InlineData(null, "opus", null, null, null, "The target's format must be one of aiff, wav, flac, alac, mp3, aac")]
@@ -99,6 +99,16 @@ public class ConversionTargetRequestTests
 
         Assert.Null(target);
         Assert.Equal(expected, problem);
+    }
+
+    [Fact]
+    public void An_unknown_profile_is_refused_naming_every_profile_there_is()
+    {
+        var target = ConversionTarget.FromRequest(new ConversionTargetRequest { Profile = "a-toaster" }, Configured, out var problem);
+
+        Assert.Null(target);
+        Assert.Equal($"There is no device profile 'a-toaster'; the profiles are {string.Join(", ", DeviceProfiles.All.Select(p => p.Name))}", problem);
+        Assert.Contains("pioneer-xdj-rx2", problem);
     }
 
     // never upwards, whoever chose the target

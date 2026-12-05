@@ -488,6 +488,11 @@ public static class ConversionRule
     public const double DurationSlack = 1.0;
 
     /// <summary>
+    ///     The highest bitrate MPEG-2 Layer III (an MP3 at 16, 22.05 or 24 kHz) is made at, in kbps.
+    /// </summary>
+    public const int Mpeg2Layer3MaxBitrate = 160;
+
+    /// <summary>
     ///     The bitrates a lossy copy is made at, in kbps: MPEG-1 Layer III's own steps, used for AAC as well so the two
     ///     read alike.
     /// </summary>
@@ -830,6 +835,13 @@ public static class ConversionRule
             }
 
             var ceiling = source.Lossless ? bitrateCap : Math.Min(bitrateCap, source.Bitrate.Value);
+
+            // an MP3 below 32 kHz is MPEG-2 Layer III, which goes no higher than 160 kbps
+            if (format == AudioFormats.Mp3 && rate < 32000)
+            {
+                ceiling = Math.Min(ceiling, Mpeg2Layer3MaxBitrate);
+            }
+
             bitrate = HighestAtMost(ceiling, LossyBitrates);
 
             if (bitrate is null)
@@ -902,7 +914,11 @@ public static class ConversionRule
             parts.Add(string.Join("/", playing.BitDepths) + "-bit");
         }
 
-        if (playing.MaxBitrate is int kbps)
+        if (playing.MinBitrate is int least && playing.MaxBitrate is int most)
+        {
+            parts.Add($"{least} to {most} kbps");
+        }
+        else if (playing.MaxBitrate is int kbps)
         {
             parts.Add($"up to {kbps} kbps");
         }
