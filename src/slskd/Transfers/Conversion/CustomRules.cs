@@ -94,7 +94,7 @@ public static partial class CustomRules
         }
         else
         {
-            rules = [new ConversionRuleOptions { From = custom.From, Format = custom.Format, SampleRate = custom.SampleRate, BitDepth = custom.BitDepth }];
+            rules = [new ConversionRuleOptions { From = custom.FromInEffect, Format = custom.Format, SampleRate = custom.SampleRate, BitDepth = custom.BitDepth }];
         }
 
         return rules

@@ -289,9 +289,17 @@
 
 /* a skipped group: its settings stay as they were, greyed out, and come back
    when the box is unticked */
+/* a skipped group: all under its ways fades -- its settings, kept as they
+   were, and its files, each marked Skipped -- so it reads as left out at a
+   glance; its ways stay bright, to bring it back */
 .conversion-choice.conversion-skipped .conversion-fields {
-  opacity: 0.45;
   pointer-events: none;
+}
+
+.conversion-group-skipped .conversion-fields,
+.conversion-group-skipped .conversion-columns,
+.conversion-group-skipped .conversion-files {
+  opacity: 0.35;
 }
 
 .conversion-choice > .conversion-field-label {

@@ -456,15 +456,19 @@ conversion comes with tests for what it changes, in the file for its layer:
 | Server | `tests/slskd.Tests.Unit/Transfers/Conversion/ConversionRuleTests.cs` | The decision: convert, leave or refuse, never upwards (rate, depth, bitrate, lossy to lossless), each format's limits |
 | Server | `.../CustomRulesTests.cs` | Rules from `slskd.yml` and from the line grammar, one type in one rule, no lossy type to a lossless format, the old single rule read as one |
 | Server | `.../DeviceProfilesTests.cs` | Each device profile's formats and limits |
+| Server | `.../ConversionServiceEndToEndTests.cs`, `ConversionOwnersRulesTests.cs` | On completion, original kept, replaced or removed, folders, every failure leaving the original intact, cancelling, the queue, the copy's name; two rules end to end on real files |
+| Server | `.../ConversionsApiTests.cs`, `ConversionOptionsBindingTests.cs` | Every route's answers; every option from YAML, the environment and the command line, which wins, and validation |
 | Server | `.../ConversionServiceTests.cs` | Real files made with ffmpeg: preview, convert, the copy read back with ffprobe, its name, where it goes, the original kept, replaced or removed |
 | Server | `.../ConversionOptionsTests.cs`, `ConversionTargetRequestTests.cs`, `SourceAudioTests.cs` | Validation of the options, of a target asked for per request, and reading ffprobe's answer |
 | Web | `src/web/src/lib/conversion.test.js` | Words and parts shown: before and after, what changed, the sentence a screen reader hears |
 | Web | `src/web/src/lib/conversionChoices.test.js` | Where each group starts (rule, saved choice, leave), what is offered (no lossless for lossy files, nothing above the files' own), saving and forgetting a choice |
-| Web | `src/web/src/components/Conversion/Conversion.test.jsx` | The dialog itself, mounted with the API mocked |
+| Web | `src/web/src/components/Conversion/Conversion.test.jsx` | The dialog's parts, and the dialog mounted with the API mocked |
+| Web | `src/web/src/components/Conversion/ConvertDialog.test.jsx` | The dialog driven as a user would: where each group starts, switching ways, the selects' limits, Skip, Choose for each file, saving choices, what Convert sends, errors |
+| Web | `src/web/src/components/Conversion/ConvertButton.test.jsx`, `src/web/src/components/Transfers/TransferListConvert.test.jsx` | The selection's Convert button, and a row's Convert control and status in the Downloads table |
 | Mac app | `macos/Checks/main.swift` (`bin/check-macos`) | The Conversion tab's model: rules, one type in one rule, formats offered by what is ticked, what is sent to the server, settings saved before rules existed |
 
 Run them with `dotnet test tests/slskd.Tests.Unit --filter "FullyQualifiedName~Conversion"`,
-`CI=true npx craco test --watchAll=false src/lib/conversion src/components/Conversion`
+`CI=true npx craco test --watchAll=false src/lib/conversion src/components/Conversion src/components/Transfers/TransferListConvert`
 (in `src/web`) and `bin/check-macos`. The tests on real files need `ffmpeg` and
 `ffprobe` on the `PATH` and return early without them; CI installs both, so they
 always run there.
@@ -610,7 +614,9 @@ conversion starts from the rule again. A type in no rule starts from the choice 
 for its extension, or else is left as it is ("no rule converts M4A (ALAC)"), and
 its head says nothing, or "Your saved choice" where it started from one. Where
 the server converts for a device, a group starts from the choice saved for its
-extension, or else that device. A choice is saved only when "Remember this
+extension, or else that device. Compatible with, pressed, starts from the device
+last picked there, in any group and on any visit (kept apart from the saved
+choices), else the configured device, else the first. A choice is saved only when "Remember this
 choice for .m4a files" is ticked, under a group with no rule; the box starts
 ticked where a choice is already saved, and unticked it forgets it when Convert
 is pressed. (Saved in the page's own storage, in a browser or the Mac app

@@ -153,7 +153,9 @@ public class ConversionOptionsTests
     public void The_custom_choice_is_checked_format_by_format()
     {
         Assert.Contains("The Format field must be one of aiff, wav, flac, alac, mp3, aac", Validate(new ConversionCustomOptions { Format = "opus" }));
-        Assert.Contains("The From field must name at least one format", Validate(new ConversionCustomOptions { From = [] }));
+        // none named is the default, FLAC, as unset is: a list in slskd.yml arrives empty or not at all
+        Assert.Empty(Validate(new ConversionCustomOptions { From = [] }));
+        Assert.Equal(["flac"], new ConversionCustomOptions { From = [] }.FromInEffect);
         Assert.Contains(Validate(new ConversionCustomOptions { From = ["flac", "midi"] }), p => p.StartsWith("The From field contains 'midi'"));
         Assert.Contains("The SampleRate field must be one of 32000, 44100, 48000 for mp3, or unset", Validate(new ConversionCustomOptions { Format = "mp3", SampleRate = 96000 }));
         Assert.Contains("The BitDepth field does not apply to mp3, which is written at a bitrate; leave it unset", Validate(new ConversionCustomOptions { Format = "mp3", BitDepth = 24 }));

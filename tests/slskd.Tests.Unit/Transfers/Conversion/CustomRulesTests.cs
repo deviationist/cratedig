@@ -89,7 +89,7 @@ public class CustomRulesTests
         Assert.Equal(48000, rules[2].SampleRate);
 
         // the single rule's keys keep their defaults and are not used
-        Assert.Equal(["flac"], conversion.Custom.From);
+        Assert.Equal(["flac"], conversion.Custom.FromInEffect);
     }
 
     [Fact]
