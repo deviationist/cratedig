@@ -523,7 +523,30 @@ namespace slskd.Files
         /// <exception cref="UnauthorizedException">Thrown if the specified file, or the target of the specified link, is not contained within an application-controlled directory.</exception>
         /// <exception cref="NotFoundException">Thrown if the specified file does not exist.</exception>
         /// <exception cref="IOException">Thrown if the file can't be opened for some reason.</exception>
-        public virtual Stream OpenFile(string filename)
+        public virtual Stream OpenFile(string filename) => Open(filename, () => AllowedDirectories);
+
+        /// <summary>
+        ///     Opens the specified <paramref name="filename"/> for reading, as <see cref="OpenFile(string)"/> does, but
+        ///     only where it is contained within one of the specified <paramref name="directories"/> rather than the
+        ///     application-controlled directories.
+        /// </summary>
+        /// <remarks>
+        ///     For a file the application wrote into a directory of the operator's choosing, such as a converted copy in
+        ///     the conversion directory. The same checks apply: an absolute path with no traversal segments, contained
+        ///     as specified and once links are resolved, before the file is touched.
+        /// </remarks>
+        /// <param name="filename">The fully qualified filename of the file to open.</param>
+        /// <param name="directories">The directories it may be in; blank ones are ignored.</param>
+        /// <returns>A Stream from which the contents of the file can be read.</returns>
+        /// <exception cref="ArgumentException">Thrown if the specified filename is null, contains only whitespace, is relative, or contains traversal segments.</exception>
+        /// <exception cref="UnauthorizedException">Thrown if the specified file, or the target of the specified link, is not contained within one of the directories.</exception>
+        /// <exception cref="NotFoundException">Thrown if the specified file does not exist.</exception>
+        /// <exception cref="IOException">Thrown if the file can't be opened for some reason.</exception>
+        public virtual Stream OpenFileWithin(string filename, IEnumerable<string> directories)
+            => Open(filename, () => (directories ?? []).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => Path.GetFullPath(x)).ToList());
+
+        // the directories are read only once the name itself has passed its checks
+        private Stream Open(string filename, Func<IEnumerable<string>> directories)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(filename, nameof(filename));
 
@@ -538,10 +561,12 @@ namespace slskd.Files
                 throw new ArgumentException("Filenames containing traversal segments are not allowed", nameof(filename));
             }
 
+            var allowed = directories().ToList();
+
             // check containment *before* touching the filesystem. this is what guarantees that a file outside of the
             // allowed directories is never opened, and that a caller can't use the difference between 'forbidden' and
             // 'not found' to probe for the existence of files elsewhere on the system
-            if (!IsContainedInAllowedDirectory(filename))
+            if (!IsContainedIn(filename, allowed))
             {
                 throw new UnauthorizedException("Only files in application-controlled directories can be opened");
             }
@@ -550,7 +575,7 @@ namespace slskd.Files
             // anywhere at all, and opening the link would follow it, so the target must be contained as well
             var info = ResolveFileInfo(filename);
 
-            if (!IsContainedInAllowedDirectory(info.FullName))
+            if (!IsContainedIn(info.FullName, allowed))
             {
                 Log.Warning("Suspicious attempt to open a file which resolves to a location outside of the application-controlled directories. Requested file: {File}, resolved to: {Resolved}", filename, info.FullName);
                 throw new UnauthorizedException("Only files in application-controlled directories can be opened");
@@ -708,7 +733,9 @@ namespace slskd.Files
         /// </remarks>
         /// <param name="path">The fully qualified path to check.</param>
         /// <returns>A value indicating whether the path is contained within an application-controlled directory.</returns>
-        private bool IsContainedInAllowedDirectory(string path)
-            => AllowedDirectories.Any(allowed => path == allowed || path.StartsWith(allowed + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+        private static bool IsContainedIn(string path, IEnumerable<string> directories)
+            => directories.Any(allowed => path == allowed || path.StartsWith(allowed + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+
+        private bool IsContainedInAllowedDirectory(string path) => IsContainedIn(path, AllowedDirectories);
     }
 }

@@ -82,6 +82,7 @@ namespace slskd.Transfers.API
         /// <param name="conversionService">The conversions, whose state the list carries.</param>
         /// <param name="downloadFileBpm">The cache of what each file's own tags say of its tempo.</param>
         /// <param name="bpmTagWriter">What writes a measured BPM into a file without one, offered the rows that want one.</param>
+        /// <param name="conversionHistory">The conversions that replaced each download's file, which the list carries.</param>
         public TransfersController(
             TransferService transferService,
             IUserService userService,
@@ -95,13 +96,15 @@ namespace slskd.Transfers.API
             slskd.Player.PlayerService playerService = null,
             slskd.Transfers.Conversion.ConversionService conversionService = null,
             DownloadFileBpm downloadFileBpm = null,
-            slskd.Player.BpmTagWriter bpmTagWriter = null)
+            slskd.Player.BpmTagWriter bpmTagWriter = null,
+            slskd.Transfers.Conversion.ConversionHistory conversionHistory = null)
         {
             AnalysisStore = analysisStore;
             Player = playerService;
             Conversions = conversionService;
             FileBpm = downloadFileBpm;
             BpmTags = bpmTagWriter;
+            ConversionHistory = conversionHistory;
             Transfers = transferService;
             Users = userService;
             Files = fileService;
@@ -137,6 +140,7 @@ namespace slskd.Transfers.API
         private DownloadFileDuration FileDuration { get; }
         private DownloadFileBpm FileBpm { get; }
         private slskd.Player.BpmTagWriter BpmTags { get; }
+        private slskd.Transfers.Conversion.ConversionHistory ConversionHistory { get; }
         private slskd.Search.SearchExistence SearchExistence { get; }
         private slskd.Player.AnalysisStore AnalysisStore { get; }
         private slskd.Player.PlayerService Player { get; }
@@ -819,6 +823,84 @@ namespace slskd.Transfers.API
                 // answer that outlives the proof by half a minute would keep offering a button that cannot work
                 FileAvailability.Forget(filename);
 
+                return NotFound();
+            }
+        }
+
+        /// <summary>
+        ///     Gets the contents of a converted copy of the specified download, kept beside its original.
+        /// </summary>
+        /// <param name="username">The username of the download source.</param>
+        /// <param name="id">The id of the download.</param>
+        /// <param name="copyId">The id of the copy's entry in the download's conversion history.</param>
+        /// <returns></returns>
+        /// <remarks>
+        ///     The copy is named by its entry, and its path is the one the conversion recorded when it wrote it: no part
+        ///     of the path comes from the request. It is served only from the downloads directory or the configured
+        ///     conversion directory, the two places a copy is written, and checked there as a downloaded file is.
+        /// </remarks>
+        /// <response code="200">The request completed successfully.</response>
+        /// <response code="400">The specified id is not a valid id.</response>
+        /// <response code="403">Retrieval is disabled, or the recorded copy is not in the downloads or conversion directory.</response>
+        /// <response code="404">The download has no such copy, or its file is gone.</response>
+        [HttpGet("downloads/{username}/{id}/copies/{copyId}/file")]
+        [Authorize(Policy = AuthPolicy.Any, Roles = AuthRole.ReadWriteOrAdministrator)]
+        [ProducesResponseType(typeof(FileResult), 200)]
+        [ProducesResponseType(400)]
+        [ProducesResponseType(403)]
+        [ProducesResponseType(404)]
+        public IActionResult GetConvertedCopy([FromRoute, UrlEncoded, Required] string username, [FromRoute, Required] string id, [FromRoute, Required] long copyId)
+        {
+            if (Program.IsRelayAgent)
+            {
+                return Forbid();
+            }
+
+            if (!OptionsSnapshot.Value.RemoteFileRetrieval)
+            {
+                return Forbid();
+            }
+
+            if (!Guid.TryParse(id, out var guid))
+            {
+                return BadRequest();
+            }
+
+            var copy = ConversionHistory?.CopyOf(guid, copyId);
+
+            if (copy is null || string.IsNullOrWhiteSpace(copy.Path))
+            {
+                return NotFound();
+            }
+
+            var options = OptionsSnapshot.Value;
+            string[] directories = [options.Directories.Downloads, options.Transfers.Conversion.Directory];
+
+            try
+            {
+                var stream = Files.OpenFileWithin(copy.Path, directories);
+
+                if (!ContentTypeProvider.TryGetContentType(copy.Path, out var contentType))
+                {
+                    contentType = "application/octet-stream";
+                }
+
+                Log.Information("Serving converted copy {Copy} of download {Id} from '{File}'", copyId, guid, copy.Path);
+
+                return File(
+                    fileStream: stream,
+                    contentType: contentType,
+                    fileDownloadName: Path.GetFileName(copy.Path),
+                    enableRangeProcessing: true);
+            }
+            catch (Exception ex) when (ex is UnauthorizedException || ex is ArgumentException)
+            {
+                Log.Warning("Converted copy {Copy} of download {Id} is not one this application may serve: {Message}", copyId, guid, ex.Message);
+                return Forbid();
+            }
+            catch (NotFoundException)
+            {
+                Log.Debug("Converted copy {Copy} of download {Id} no longer exists at '{File}'", copyId, guid, copy.Path);
                 return NotFound();
             }
         }
@@ -1514,6 +1596,10 @@ namespace slskd.Transfers.API
 
             var writing = BpmTags?.Enabled == true;
 
+            // the conversions that replaced each download's file or made a copy of it, read for the lot in one query. a
+            // table that grows only by conversions, so nearly always empty or small
+            var histories = ConversionHistory?.Of(downloads.Select(d => d.Id));
+
             foreach (var download in downloads)
             {
                 slskd.Player.FileBpm tag = null;
@@ -1568,6 +1654,11 @@ namespace slskd.Transfers.API
                 // from memory, and only once something has been converted: with conversion off this is null for every
                 // row, and the list is what it always was
                 download.Conversion = Conversions?.StatusOf(download.Id);
+                // a copy kept beside its original says whether its file is still there: one look at the disk per copy,
+                // and only for the few downloads that have one
+                download.ConversionHistory = histories is not null && histories.TryGetValue(download.Id, out var steps)
+                    ? steps.Select(s => s.Kind == slskd.Transfers.Conversion.ConversionKinds.Copy ? s with { Exists = System.IO.File.Exists(s.Path) } : s).ToList()
+                    : [];
 
                 if (download.SearchId.HasValue && !await SearchExistence.ExistsAsync(download.SearchId.Value))
                 {

@@ -155,7 +155,9 @@ public record ConversionPreview(Guid Id, string Outcome, string Reason, AudioSum
 ///     </para>
 ///     <para>
 ///         Where each download stands is held in memory, for the downloads list to carry on its rows: a restart forgets
-///         it, and the copies it made stay where they are.
+///         it, and the copies it made stay where they are. Each copy made is also recorded in the download's history
+///         (<see cref="ConversionHistory"/>), which a restart keeps: one that replaced the download's file, or one kept
+///         beside it with its path.
 ///     </para>
 /// </remarks>
 public class ConversionService
@@ -173,6 +175,7 @@ public class ConversionService
     /// <param name="eventBus">The event bus, for the rule run as downloads finish.</param>
     /// <param name="playerService">The player, whose cached copies of a deleted original are dropped with it.</param>
     /// <param name="availability">The cache of which downloads still have their file.</param>
+    /// <param name="history">Where each conversion that replaces a download's file is recorded.</param>
     public ConversionService(
         IOptionsMonitor<Options> optionsMonitor,
         IDownloadService downloadService,
@@ -180,7 +183,8 @@ public class ConversionService
         IConversionTool tool,
         EventBus eventBus = null,
         PlayerService playerService = null,
-        DownloadFileAvailability availability = null)
+        DownloadFileAvailability availability = null,
+        ConversionHistory history = null)
     {
         OptionsMonitor = optionsMonitor;
         Downloads = downloadService;
@@ -188,6 +192,7 @@ public class ConversionService
         Tool = tool;
         Player = playerService;
         Availability = availability;
+        History = history;
 
         eventBus?.Subscribe<DownloadFileCompleteEvent>(nameof(ConversionService), OnDownloadComplete);
     }
@@ -203,6 +208,7 @@ public class ConversionService
     private IConversionTool Tool { get; }
     private PlayerService Player { get; }
     private DownloadFileAvailability Availability { get; }
+    private ConversionHistory History { get; }
     private ConcurrentDictionary<Guid, ConversionStatus> Statuses { get; } = new();
     private Channel<Queued> Queue { get; } = Channel.CreateUnbounded<Queued>(new UnboundedChannelOptions { SingleReader = true });
     private object QueueLock { get; } = new();
@@ -335,7 +341,8 @@ public class ConversionService
         try
         {
             var source = SourceAudio.Parse(await Tool.ProbeAsync(file.FullName, cancellationToken));
-            var plan = ConversionRule.Decide(source, target ?? ConversionTarget.Of(conversion));
+            target ??= ConversionTarget.Of(conversion);
+            var plan = ConversionRule.Decide(source, target);
 
             status = Set(id, status with { Source = AudioSummary.Of(source), Copy = plan.Copy });
 
@@ -353,6 +360,7 @@ public class ConversionService
             System.IO.Directory.CreateDirectory(Path.GetDirectoryName(destination));
 
             var staged = Path.Combine(Path.GetDirectoryName(destination), $".{Path.GetFileName(destination)}.{Guid.NewGuid():N}.part{plan.Extension}");
+            SourceAudio made;
 
             try
             {
@@ -360,8 +368,8 @@ public class ConversionService
 
                 // before the rename, and before the original is touched: ffmpeg's exit code alone has passed a file
                 // that stopped half way before now
-                var copy = SourceAudio.Parse(await Tool.ProbeAsync(staged, cancellationToken));
-                var refusal = ConversionRule.Refusal(plan, source, copy);
+                made = SourceAudio.Parse(await Tool.ProbeAsync(staged, cancellationToken));
+                var refusal = ConversionRule.Refusal(plan, source, made);
 
                 if (refusal is not null)
                 {
@@ -377,7 +385,9 @@ public class ConversionService
 
             ApplyMode(destination, options);
 
-            var (output, original) = await SettleOriginalAsync(id, download, file, destination, conversion.Original);
+            // both files as ffprobe read them, and what the copy was made for: the download's history, if it replaces
+            var step = new Made(ConversionHistoryTarget.Of(target, source, plan), source, made);
+            var (output, original) = await SettleOriginalAsync(id, download, file, destination, conversion.Original, step);
             var message = $"{plan.Copy.Description}, {plan.Reason}; {original}";
 
             Log.Information("Converted download {Id} to {Output}: {Message}", id, output, message);
@@ -516,10 +526,13 @@ public class ConversionService
         };
     }
 
-    private async Task<(string Output, string Words)> SettleOriginalAsync(Guid id, Transfer download, FileInfo original, string copy, string mode)
+    private async Task<(string Output, string Words)> SettleOriginalAsync(Guid id, Transfer download, FileInfo original, string copy, string mode, Made made)
     {
         if (mode is not ("replace" or "remove"))
         {
+            // a copy beside the download's file, or in a folder of its own: recorded with its path, or nothing would
+            // know where it went once the status held in memory is forgotten
+            Remember(id, ConversionKinds.Copy, download.LocalFilename, copy, made);
             return (copy, "the original is kept");
         }
 
@@ -547,6 +560,9 @@ public class ConversionService
         {
             // the copy is good and stays; only the clean-up failed, and the row says so
             Log.Warning("Converted download {Id}, but could not delete its original: {Message}", id, deleted.Message);
+
+            // the original is still the download's file, so the copy is a copy beside it
+            Remember(id, ConversionKinds.Copy, recorded, copy, made);
             return (copy, $"the original could not be deleted: {deleted.Message}");
         }
 
@@ -581,7 +597,36 @@ public class ConversionService
             Downloads.Update(current);
         }
 
+        Remember(id, ConversionKinds.Replace, recorded, output, made);
+
         return (output, "the original was replaced");
+    }
+
+    // the conversion, in the download's history: a replacement, or a copy and where it is. the copy is in place whether
+    // or not this is written, so a failure here is logged and is not the conversion's
+    private void Remember(Guid id, string kind, string converted, string output, Made made)
+    {
+        if (History is null)
+        {
+            return;
+        }
+
+        try
+        {
+            History.Record(id, new ConversionHistoryStep(
+                DateTime.UtcNow,
+                made.Target,
+                ConversionHistoryFile.Of(Path.GetFileName(converted), made.Source),
+                ConversionHistoryFile.Of(Path.GetFileName(output), made.Copy))
+            {
+                Kind = kind,
+                Path = kind == ConversionKinds.Copy ? output : null,
+            });
+        }
+        catch (Exception ex)
+        {
+            Log.Warning("Converted download {Id}, but could not record it in its history: {Message}", id, ex.Message);
+        }
     }
 
     private ConversionStatus Set(Guid id, ConversionStatus status)
@@ -625,4 +670,7 @@ public class ConversionService
 
     // one download waiting its turn, and what it was asked to be converted for (null: the configured target)
     private sealed record Queued(Guid Id, ConversionTarget Target);
+
+    // a copy made and checked: what it was made for, and both files as ffprobe read them
+    private sealed record Made(ConversionHistoryTarget Target, SourceAudio Source, SourceAudio Copy);
 }

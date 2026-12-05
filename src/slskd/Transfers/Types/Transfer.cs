@@ -36,6 +36,7 @@
 namespace slskd.Transfers;
 
 using System;
+using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Text.Json.Serialization;
@@ -295,6 +296,18 @@ public class Transfer
     /// </remarks>
     [NotMapped]
     public slskd.Transfers.Conversion.ConversionStatus Conversion { get; set; }
+
+    /// <summary>
+    ///     Gets or sets each conversion that replaced the file this download produced, oldest first: empty where none
+    ///     has, and null where it was not asked for.
+    /// </summary>
+    /// <remarks>
+    ///     Not persisted here: the steps are the <see cref="slskd.Transfers.Conversion.ConversionHistory"/>'s, and this is
+    ///     them read back. Filled in when the downloads list is served, so a row can name the file it is now, and the
+    ///     first step's <c>from</c> names what was downloaded.
+    /// </remarks>
+    [NotMapped]
+    public IReadOnlyList<slskd.Transfers.Conversion.ConversionHistoryStep> ConversionHistory { get; set; }
 
     /// <summary>
     ///     Gets or sets the text of the search this download was started from, as it was at the time.

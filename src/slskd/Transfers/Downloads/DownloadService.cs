@@ -286,6 +286,11 @@ namespace slskd.Transfers.Downloads
 
             context.Add(transfer);
             context.SaveChanges();
+
+            if (existing != default)
+            {
+                slskd.Transfers.Conversion.ConversionHistory.DropRemoved(context);
+            }
         }
 
         /// <summary>
@@ -992,6 +997,8 @@ namespace slskd.Transfers.Downloads
 
                 if (pruned > 0)
                 {
+                    // a removed download's conversion history goes with it
+                    slskd.Transfers.Conversion.ConversionHistory.DropRemoved(context);
                     Log.Debug("Pruned {Count} expired downloads with states {States}", pruned, statesSet);
                 }
 
@@ -1032,6 +1039,12 @@ namespace slskd.Transfers.Downloads
                     .Where(t => TransferStateCategories.Completed.Contains(t.State))
                     .Where(expression)
                     .ExecuteUpdate(r => r.SetProperty(c => c.Removed, true));
+
+                // a removed download's conversion history goes with it
+                if (count > 0)
+                {
+                    slskd.Transfers.Conversion.ConversionHistory.DropRemoved(context);
+                }
 
                 Log.Debug("Removed {Count} downloads by expression", count);
                 return count;

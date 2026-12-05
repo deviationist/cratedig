@@ -104,7 +104,7 @@ public class ConversionTool : IConversionTool
         {
             "-show_entries",
             "stream=index,codec_type,codec_name,sample_rate,sample_fmt,channels,bits_per_raw_sample,bits_per_sample,bit_rate,width,height"
-                + ":stream_disposition=attached_pic:format=format_name,duration,bit_rate",
+                + ":stream_disposition=attached_pic:format=format_name,duration,bit_rate,size",
             "-of", "json", path,
         }), MediaTool.ProbeTimeout, capture: true, cancellationToken);
 

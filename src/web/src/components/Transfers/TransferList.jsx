@@ -1,11 +1,14 @@
+import { currentNameOf } from '../../lib/conversionHistory';
 import * as desktopApp from '../../lib/desktopApp';
 import { byFileName } from '../../lib/player/queue';
 import * as shareLinks from '../../lib/shareLinks';
 import * as transfers from '../../lib/transfers';
-import { formatBytes, formatBytesAsUnit, getFileName } from '../../lib/util';
+import { formatBytes, formatBytesAsUnit } from '../../lib/util';
 import { ConvertRowButton } from '../Conversion/Conversion';
 import { OneTaggerRowButton } from '../OneTagger/OneTagger';
 import { RowBadge, RowPlay } from '../Player/Parts';
+import ConvertedMark from './ConvertedMark';
+import CopiesMark from './CopiesMark';
 import MissingFileMark from './MissingFileMark';
 import { ShowInFinderCell } from './ShowInFinderButton';
 import TransferDetails from './TransferDetails';
@@ -207,7 +210,7 @@ class TransferList extends Component {
       this.setState({ retrieving: file.id });
 
       await transfers.retrieveFile({
-        filename: getFileName(file.filename),
+        filename: currentNameOf(file),
         id: file.id,
         username,
       });
@@ -410,8 +413,10 @@ class TransferList extends Component {
                       <Table.Cell className="transferlist-filename">
                         <RowPlay file={f} />
                         <span {...desktopApp.fileDragProps(f)}>
-                          {getFileName(f.filename)}
+                          {currentNameOf(f)}
                         </span>
+                        <ConvertedMark file={f} />
+                        <CopiesMark file={f} />
                         <RowBadge file={f} />
                         <MissingFileMark file={f} />
                       </Table.Cell>
@@ -556,7 +561,12 @@ class TransferList extends Component {
                       <Table.Cell className="transferlist-detail">
                         <Popup
                           className="transfer-details-popup"
-                          content={<TransferDetails file={f} />}
+                          content={
+                            <TransferDetails
+                              file={f}
+                              retrievalEnabled={retrievalEnabled}
+                            />
+                          }
                           on="click"
                           popperModifiers={detailsPopperModifiers}
                           position="left center"

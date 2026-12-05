@@ -1,7 +1,15 @@
-import { bpmDescription } from '../../lib/transfers';
+import { copyBlocks, historyBlocks } from '../../lib/conversionHistory';
+import * as desktopApp from '../../lib/desktopApp';
+import {
+  bpmDescription,
+  describeRetrievalError,
+  retrieveCopy,
+} from '../../lib/transfers';
 import { formatBytes } from '../../lib/util';
 import { Timestamp } from '../Shared';
-import { Table } from 'semantic-ui-react';
+import React, { useState } from 'react';
+import { toast } from 'react-toastify';
+import { Button, Table } from 'semantic-ui-react';
 
 // Regex patterns for field name formatting
 const UPPERCASE_PATTERN = /([A-Z])/gu;
@@ -66,7 +74,168 @@ const formatValue = (key, value) => {
   return String(value);
 };
 
-const TransferDetails = ({ file }) => {
+// labels and values, as a definition list
+const Rows = ({ rows }) => (
+  <dl>
+    {rows.map(([label, value]) => (
+      <React.Fragment key={label}>
+        <dt>{label}</dt>
+        <dd>{value}</dd>
+      </React.Fragment>
+    ))}
+  </dl>
+);
+
+/**
+ * A download's conversion history: what was downloaded, then each conversion
+ * that replaced its file, with what it was made for and the file it made. The
+ * last is the file now.
+ * @param {object} params
+ * @param {object[]} params.blocks - The blocks, as `historyBlocks` gives them.
+ * @returns {object} The history.
+ */
+const History = ({ blocks }) => (
+  <section
+    aria-label="Conversion history"
+    className="transfer-history"
+  >
+    {blocks.map((block) => (
+      <div
+        className="transfer-history-step"
+        key={block.key}
+      >
+        <div className="transfer-history-title">
+          {block.title}
+          {block.at && (
+            <>
+              {' on '}
+              <Timestamp
+                at={block.at}
+                variant="full"
+              />
+            </>
+          )}
+          {block.now && (
+            <span className="transfer-history-now">the file now</span>
+          )}
+        </div>
+        <Rows rows={block.rows} />
+      </div>
+    ))}
+  </section>
+);
+
+/**
+ * What can be done with one copy: show it in Finder in the Mac app, download
+ * it in a browser where retrieval is on, or nothing where it is gone.
+ * @param {object} params
+ * @param {object} params.copy - The copy, as `copyBlocks` gives it.
+ * @param {object} params.file - The transfer.
+ * @param {boolean} [params.retrievalEnabled] - Whether files can be fetched to the browser.
+ * @returns {object|null} The action, or nothing.
+ */
+const CopyAction = ({ copy, file, retrievalEnabled }) => {
+  const [busy, setBusy] = useState(false);
+
+  if (!copy.exists) {
+    return <span className="transfer-history-gone">moved or deleted</span>;
+  }
+
+  if (desktopApp.canShowInFinder()) {
+    return (
+      <Button
+        basic
+        compact
+        content="Show in Finder"
+        icon="folder open outline"
+        onClick={() => desktopApp.showInFinder(copy.path)}
+        size="mini"
+      />
+    );
+  }
+
+  if (!retrievalEnabled || copy.id === undefined || copy.id === null) {
+    return null;
+  }
+
+  const download = async () => {
+    try {
+      setBusy(true);
+      await retrieveCopy({
+        copyId: copy.id,
+        filename: copy.name,
+        id: file.id,
+        username: file.username,
+      });
+    } catch (error) {
+      console.error(error);
+      toast.error(describeRetrievalError(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Button
+      basic
+      compact
+      content="Download"
+      disabled={busy}
+      icon="download"
+      loading={busy}
+      onClick={download}
+      size="mini"
+    />
+  );
+};
+
+/**
+ * A download's converted copies, kept beside it: one block each, with its
+ * date, what it was made for, its file and readings, and what can be done
+ * with it.
+ * @param {object} params
+ * @param {object[]} params.copies - The copies, as `copyBlocks` gives them.
+ * @param {object} params.file - The transfer.
+ * @param {boolean} [params.retrievalEnabled] - Whether files can be fetched to the browser.
+ * @returns {object} The copies.
+ */
+const Copies = ({ copies, file, retrievalEnabled }) => (
+  <section
+    aria-label="Copies"
+    className="transfer-history transfer-copies"
+  >
+    <div className="transfer-history-head">Copies</div>
+    {copies.map((copy) => (
+      <div
+        className="transfer-history-step transfer-copy"
+        key={copy.key}
+      >
+        <div className="transfer-history-title">
+          Copy
+          {copy.at && (
+            <>
+              {' made '}
+              <Timestamp
+                at={copy.at}
+                variant="full"
+              />
+            </>
+          )}
+        </div>
+        <Rows rows={copy.rows} />
+        <div className="transfer-copy-action">
+          <CopyAction
+            copy={copy}
+            file={file}
+            retrievalEnabled={retrievalEnabled}
+          />
+        </div>
+      </div>
+    ))}
+  </section>
+);
+
+const TransferDetails = ({ file, retrievalEnabled = false }) => {
   // Fields to display in the popup
   const fields = [
     'id',
@@ -97,6 +266,12 @@ const TransferDetails = ({ file }) => {
   // for a file with neither
   const tempo = bpmDescription(file);
 
+  // where a conversion replaced the file: none for a download never replaced
+  const history = historyBlocks(file);
+
+  // the copies kept beside it: none for a download never converted that way
+  const copies = copyBlocks(file);
+
   return (
     <div className="transfer-details">
       <Table
@@ -126,6 +301,14 @@ const TransferDetails = ({ file }) => {
           )}
         </Table.Body>
       </Table>
+      {history.length > 0 && <History blocks={history} />}
+      {copies.length > 0 && (
+        <Copies
+          copies={copies}
+          file={file}
+          retrievalEnabled={retrievalEnabled}
+        />
+      )}
     </div>
   );
 };

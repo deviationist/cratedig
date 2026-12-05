@@ -561,3 +561,76 @@
   flex: 0 0 auto;
   margin: 0;
 }
+
+/* the mark beside the name of a download a conversion replaced: muted, as
+   the BPM column's tag mark is */
+.transferlist-converted.icon {
+  margin: 0 0 0 4px;
+  font-size: 0.85em;
+  opacity: 0.55;
+}
+
+.flatlist-cell > .transferlist-converted.icon {
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+/* a download's conversion history, in its details popup: one block per step */
+.transfer-history {
+  margin-top: 0.75em;
+}
+
+.transfer-history-step + .transfer-history-step {
+  margin-top: 0.6em;
+}
+
+.transfer-history-title {
+  font-weight: bold;
+}
+
+.transfer-history-now {
+  margin-left: 0.5em;
+  font-weight: normal;
+  opacity: 0.7;
+}
+
+.transfer-history dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0 1em;
+  margin: 0.2em 0 0;
+}
+
+.transfer-history dt {
+  opacity: 0.7;
+}
+
+.transfer-history dd {
+  margin: 0;
+}
+
+/* a download's converted copies, in its details popup */
+.transfer-history-head {
+  font-weight: bold;
+  margin-bottom: 0.2em;
+}
+
+.transfer-copy-action {
+  margin-top: 0.3em;
+}
+
+.transfer-history-gone {
+  font-style: italic;
+  opacity: 0.7;
+}
+
+.transferlist-copies.icon {
+  margin: 0 0 0 4px;
+  font-size: 0.85em;
+  opacity: 0.55;
+}
+
+.flatlist-cell > .transferlist-copies.icon {
+  flex: 0 0 auto;
+  margin: 0;
+}

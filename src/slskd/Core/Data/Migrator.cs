@@ -75,6 +75,7 @@ public class Migrator
             { nameof(Z2026_10_29_ShareLinkRecipientsMigration), new Z2026_10_29_ShareLinkRecipientsMigration(connectionStrings: Databases) },
             { nameof(Z2026_10_30_AnalysisCacheMigration), new Z2026_10_30_AnalysisCacheMigration(connectionStrings: Databases) },
             { nameof(Z2026_12_04_BpmTagWritesMigration), new Z2026_12_04_BpmTagWritesMigration(connectionStrings: Databases) },
+            { nameof(Z2026_12_05_ConversionStepsMigration), new Z2026_12_05_ConversionStepsMigration(connectionStrings: Databases) },
         };
     }
 
