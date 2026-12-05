@@ -153,11 +153,20 @@ export const listenForMediaCommands = (handle) => {
  * buttons (App.css). A web view takes every click, so the menu tells the app
  * what a title bar would have heard: its height, so the buttons sit centred
  * in it, and a press or a double click on its empty space, so the window
- * moves or zooms. On an item, a link or a button, a click is the page's own.
+ * moves or zooms. On an item, a link or a button, a click is the page's own,
+ * but a press that moves the mouse while held moves the window, as it would
+ * from a Mac title bar: never WebKit's drag of the link, whose picture is the
+ * link's text and address.
  */
 const HEADER_CLASS = 'cratedig-header';
 const OWN_CONTROLS =
   'a, button, input, select, textarea, label, [role="button"], [role="menuitem"], .item, .dropdown';
+// what takes typing or opens a list of its own: a press there stays the
+// page's, moved or not
+const FIELDS = 'input, select, textarea, [contenteditable], .dropdown';
+// how far, in pixels, a press on an item moves before it is the window's and
+// not a click
+const MOVE_THRESHOLD = 4;
 
 const post = (message) =>
   channel()?.postMessage({ action: 'window', ...message });
@@ -186,8 +195,39 @@ export const isHeaderSpace = (target, header) => {
 };
 
 /**
+ * Whether `target` is one of the header's items (a link, a button, a menu
+ * item) that a press may move the window from once the mouse moves, rather
+ * than its empty space or a field.
+ * @param {EventTarget} target - Where the press landed.
+ * @param {Element} header - The menu.
+ * @returns {boolean} True for an item a click is the page's on.
+ */
+export const isHeaderItem = (target, header) => {
+  if (!(target instanceof Element) || !header.contains(target)) {
+    return false;
+  }
+
+  const control = target.closest(OWN_CONTROLS);
+  if (!control || !header.contains(control)) {
+    return false;
+  }
+
+  const field = target.closest(FIELDS);
+  return !field || !header.contains(field);
+};
+
+// WebKit's own drag of a link or a picture in the header, should anything
+// start one: as the window's title bar it carries nothing
+const dragStart = (event) => {
+  if (ownsWindowHeader()) {
+    event.preventDefault();
+  }
+};
+
+/**
  * Tells the app `header`'s height, again whenever it changes, and passes on
- * presses and double clicks on its empty space.
+ * presses and double clicks on its empty space, and presses on its items
+ * that move the mouse while held.
  * @param {Element} header - The menu.
  * @returns {Function} What stops it.
  */
@@ -197,15 +237,74 @@ export const listenForWindowHeader = (header) => {
   const onSpace = (event) =>
     ownsWindowHeader() && isHeaderSpace(event.target, header);
 
-  // the second press of a double click is the double click's, not a drag
+  // a press on an item, until it is let go of or has moved the window; and
+  // whether it moved the window, so the click its release makes is not one
+  let held;
+  let moved = false;
+
+  const letGo = () => {
+    held = undefined;
+  };
+
+  const follow = (event) => {
+    if (!held) {
+      return;
+    }
+
+    // let go of where the page did not see it
+    if (event.buttons % 2 === 0) {
+      letGo();
+      return;
+    }
+
+    const distance = Math.hypot(
+      event.clientX - held.clientX,
+      event.clientY - held.clientY,
+    );
+    if (distance < MOVE_THRESHOLD) {
+      return;
+    }
+
+    letGo();
+    moved = true;
+    post({ op: 'drag' });
+  };
+
+  const pressItem = (event) => {
+    // nothing selected, no focus moved and no drag of the link's own: the
+    // item's click still comes with the release, and a move is the window's
+    event.preventDefault();
+    held = { clientX: event.clientX, clientY: event.clientY };
+  };
+
   const press = (event) => {
-    if (event.button !== 0 || event.detail > 1 || !onSpace(event)) {
+    moved = false;
+    if (event.button !== 0 || !ownsWindowHeader()) {
+      return;
+    }
+
+    if (isHeaderItem(event.target, header)) {
+      pressItem(event);
+      return;
+    }
+
+    // the second press of a double click is the double click's, not a drag
+    if (event.detail > 1 || !isHeaderSpace(event.target, header)) {
       return;
     }
 
     // nothing selected, no focus moved: the press is the window's
     event.preventDefault();
     post({ op: 'drag' });
+  };
+
+  // the press moved the window: its release is not a click on the item
+  const click = (event) => {
+    if (moved) {
+      moved = false;
+      event.preventDefault();
+      event.stopPropagation();
+    }
   };
 
   const doubleClick = (event) => {
@@ -215,6 +314,10 @@ export const listenForWindowHeader = (header) => {
   };
 
   header.addEventListener('mousedown', press);
+  document.addEventListener('mousemove', follow);
+  document.addEventListener('mouseup', letGo);
+  header.addEventListener('click', click, true);
+  header.addEventListener('dragstart', dragStart, true);
   header.addEventListener('dblclick', doubleClick);
   const observer =
     typeof ResizeObserver === 'undefined'
@@ -225,6 +328,10 @@ export const listenForWindowHeader = (header) => {
 
   return () => {
     header.removeEventListener('mousedown', press);
+    document.removeEventListener('mousemove', follow);
+    document.removeEventListener('mouseup', letGo);
+    header.removeEventListener('click', click, true);
+    header.removeEventListener('dragstart', dragStart, true);
     header.removeEventListener('dblclick', doubleClick);
     observer?.disconnect();
   };
@@ -284,6 +391,32 @@ export const fileDragProps = (file) =>
     : {};
 
 /**
+ * Whether a point is on the text of `element` as drawn, rather than on the
+ * rest of its box: in a narrow window a download's name stretches across
+ * its row, and only the name itself carries the file.
+ * @param {Element} element - The name.
+ * @param {number} x - The point, from the viewport's left.
+ * @param {number} y - The point, from the viewport's top.
+ * @returns {boolean} True on the text, or where the page cannot tell.
+ */
+const isOnText = (element, x, y) => {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  const lines =
+    typeof range.getClientRects === 'function'
+      ? Array.from(range.getClientRects())
+      : [];
+
+  return (
+    lines.length === 0 ||
+    lines.some(
+      (line) =>
+        x >= line.left && x <= line.right && y >= line.top && y <= line.bottom,
+    )
+  );
+};
+
+/**
  * A press on a marked name: the app is told which file it is on.
  * @param {MouseEvent} event - The press.
  */
@@ -292,7 +425,7 @@ const pressOnFileName = (event) => {
     event.button === 0 && event.target instanceof Element
       ? event.target.closest('[data-drag-file]')
       : null;
-  if (!name) {
+  if (!name || !isOnText(name, event.clientX, event.clientY)) {
     return;
   }
 

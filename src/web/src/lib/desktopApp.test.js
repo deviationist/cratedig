@@ -3,6 +3,7 @@ import {
   fileDragProps,
   focusWhenThere,
   hasFileToShow,
+  isHeaderItem,
   isHeaderSpace,
   listenForFileDrags,
   listenForFind,
@@ -20,6 +21,19 @@ const finished = {
   direction: 'Download',
   localFilename: '/Users/me/Downloads/cratedig/Album/01 Track.flac',
   state: 'Completed, Succeeded',
+};
+
+const mouse = (type, target, init = {}) => {
+  const event = new MouseEvent(type, {
+    bubbles: true,
+    button: 0,
+    buttons: type === 'mouseup' || type === 'click' ? 0 : 1,
+    cancelable: true,
+    detail: 1,
+    ...init,
+  });
+  target.dispatchEvent(event);
+  return event;
 };
 
 const press = (target, detail = 1) =>
@@ -207,6 +221,135 @@ describe("the menu as the Mac app's title bar", () => {
     expect(windowMessages()).toEqual([]);
   });
 
+  describe('a press on an item', () => {
+    let link;
+    let navigate;
+
+    beforeEach(() => {
+      link = header.querySelector('a');
+      // the page's own handling of the click, as React's at the document
+      navigate = jest.fn();
+      document.addEventListener('click', navigate);
+    });
+
+    afterEach(() => {
+      document.removeEventListener('click', navigate);
+    });
+
+    it('is an item, not empty space, and a field is neither', () => {
+      header.insertAdjacentHTML(
+        'beforeend',
+        '<input class="field" /><div class="ui dropdown item"><span class="text">x</span></div>',
+      );
+
+      expect(isHeaderItem(item, header)).toBe(true);
+      expect(isHeaderItem(link, header)).toBe(true);
+      expect(isHeaderItem(space, header)).toBe(false);
+      expect(isHeaderItem(header.querySelector('.field'), header)).toBe(false);
+      expect(
+        isHeaderItem(header.querySelector('.dropdown .text'), header),
+      ).toBe(false);
+      expect(isHeaderItem(document.body, header)).toBe(false);
+    });
+
+    it('that moves while held moves the window, and is not a click', () => {
+      stop = listenForWindowHeader(header);
+      const down = mouse('mousedown', item, { clientX: 10, clientY: 10 });
+
+      // no drag of the link's own, no selection
+      expect(down.defaultPrevented).toBe(true);
+
+      mouse('mousemove', item, { clientX: 12, clientY: 11 });
+
+      expect(windowMessages()).toEqual([]);
+
+      mouse('mousemove', item, { clientX: 16, clientY: 10 });
+      mouse('mousemove', item, { clientX: 30, clientY: 10 });
+
+      expect(windowMessages()).toEqual([{ action: 'window', op: 'drag' }]);
+
+      mouse('mouseup', item, { clientX: 30, clientY: 10 });
+      const click = mouse('click', item, { clientX: 30, clientY: 10 });
+
+      expect(click.defaultPrevented).toBe(true);
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('let go of without moving is a click', () => {
+      stop = listenForWindowHeader(header);
+      mouse('mousedown', item, { clientX: 10, clientY: 10 });
+      mouse('mousemove', item, { clientX: 11, clientY: 11 });
+      mouse('mouseup', item, { clientX: 11, clientY: 11 });
+      const click = mouse('click', item, { clientX: 11, clientY: 11 });
+
+      expect(windowMessages()).toEqual([]);
+      expect(click.defaultPrevented).toBe(false);
+      expect(navigate).toHaveBeenCalledTimes(1);
+    });
+
+    it('moves nothing after it is let go of', () => {
+      stop = listenForWindowHeader(header);
+      mouse('mousedown', item, { clientX: 10, clientY: 10 });
+      mouse('mouseup', item, { clientX: 10, clientY: 10 });
+      mouse('click', item, { clientX: 10, clientY: 10 });
+      mouse('mousemove', item, { buttons: 0, clientX: 40, clientY: 10 });
+      // a release the page did not see: the button is up in the next move
+      mouse('mousedown', item, { clientX: 10, clientY: 10 });
+      mouse('mousemove', item, { buttons: 0, clientX: 40, clientY: 10 });
+      mouse('mousemove', item, { clientX: 60, clientY: 10 });
+
+      expect(windowMessages()).toEqual([]);
+      expect(navigate).toHaveBeenCalledTimes(1);
+    });
+
+    it('after one that moved the window is a click again', () => {
+      stop = listenForWindowHeader(header);
+      mouse('mousedown', item, { clientX: 10, clientY: 10 });
+      mouse('mousemove', item, { clientX: 30, clientY: 10 });
+      // the window's drag took the release: no mouseup, no click
+      mouse('mousedown', item, { clientX: 10, clientY: 10 });
+      mouse('mouseup', item, { clientX: 10, clientY: 10 });
+      mouse('click', item, { clientX: 10, clientY: 10 });
+
+      expect(windowMessages()).toEqual([{ action: 'window', op: 'drag' }]);
+      expect(navigate).toHaveBeenCalledTimes(1);
+    });
+
+    it("never starts WebKit's drag of a link in the header", () => {
+      stop = listenForWindowHeader(header);
+      const drag = new Event('dragstart', { bubbles: true, cancelable: true });
+      link.dispatchEvent(drag);
+
+      expect(drag.defaultPrevented).toBe(true);
+    });
+
+    it('changes nothing while the app has its own title bar', () => {
+      document.documentElement.classList.remove('cratedig-header');
+      stop = listenForWindowHeader(header);
+      const down = mouse('mousedown', item, { clientX: 10, clientY: 10 });
+      mouse('mousemove', item, { clientX: 40, clientY: 10 });
+      mouse('mouseup', item, { clientX: 40, clientY: 10 });
+      const click = mouse('click', item, { clientX: 40, clientY: 10 });
+      const drag = new Event('dragstart', { bubbles: true, cancelable: true });
+      link.dispatchEvent(drag);
+
+      expect(down.defaultPrevented).toBe(false);
+      expect(windowMessages()).toEqual([]);
+      expect(click.defaultPrevented).toBe(false);
+      expect(navigate).toHaveBeenCalledTimes(1);
+      expect(drag.defaultPrevented).toBe(false);
+    });
+
+    it('stops following the mouse when asked', () => {
+      stop = listenForWindowHeader(header);
+      mouse('mousedown', item, { clientX: 10, clientY: 10 });
+      stop();
+      mouse('mousemove', item, { clientX: 40, clientY: 10 });
+
+      expect(windowMessages()).toEqual([]);
+    });
+  });
+
   it('passes a double click on empty space, and no drag for its second press', () => {
     stop = listenForWindowHeader(header);
     press(space);
@@ -327,6 +470,41 @@ describe('dragging a download out of the Mac app', () => {
       .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
 
     expect(postMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes a press on the name's text only, not the rest of its box", () => {
+    document.body.innerHTML = `<span data-drag-file="${finished.localFilename}">01 Track.flac</span>`;
+    const createRange = document.createRange.bind(document);
+    const spy = jest.spyOn(document, 'createRange').mockImplementation(() => {
+      const range = createRange();
+      range.getClientRects = () => [
+        { bottom: 20, left: 0, right: 100, top: 0 },
+      ];
+      return range;
+    });
+    const stop = listenForFileDrags();
+    const pressAt = (clientX) => {
+      const event = new MouseEvent('mousedown', {
+        bubbles: true,
+        button: 0,
+        cancelable: true,
+        clientX,
+        clientY: 10,
+      });
+      document.querySelector('span').dispatchEvent(event);
+      return event;
+    };
+
+    expect(pressAt(300).defaultPrevented).toBe(false);
+    expect(postMessage).not.toHaveBeenCalled();
+
+    expect(pressAt(50).defaultPrevented).toBe(true);
+    expect(postMessage.mock.calls).toEqual([
+      [{ action: 'dragFile', path: finished.localFilename }],
+    ]);
+
+    stop();
+    spy.mockRestore();
   });
 
   it('leaves a double click and an Option press to the page, so the name can be selected', () => {

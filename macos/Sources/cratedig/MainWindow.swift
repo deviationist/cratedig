@@ -162,8 +162,14 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     var downloadsFolder: () -> URL? = { nil }
 
     /// The page's press is on a download's name: the file, if `FileDrag` allows it, goes with a drag that follows.
+    /// Only while the button is still down: the page says so after the web view has had the press, and a press let go
+    /// of before then must not leave the file for the next one.
     fileprivate func armFileDrag(_ path: String?) {
         guard let pageView = webView as? PageWebView else { return }
+        guard NSEvent.pressedMouseButtons & 1 == 1 else {
+            pageView.armed = nil
+            return
+        }
         pageView.armed = path.flatMap { path in downloadsFolder().flatMap { FileDrag.file(for: path, inside: $0) } }
     }
 

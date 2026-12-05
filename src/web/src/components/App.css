@@ -370,6 +370,14 @@ html.cratedig-header .ui.sidebar.navigation {
     padding-left: var(--cratedig-header-inset, 88px);
 }
 
+/* As the title bar the menu carries nothing: a press on a link that moves
+   moves the window (lib/desktopApp), never WebKit's drag of the link, whose
+   picture is the link's text and address. */
+html.cratedig-header .ui.sidebar.navigation a,
+html.cratedig-header .ui.sidebar.navigation img {
+    -webkit-user-drag: none;
+}
+
 /* As the window's title bar, the menu's icons at a web page's size outweighed
    the window around them: smaller there, in items of the same size, so the
    bar keeps its height and every item its clickable area, with more room

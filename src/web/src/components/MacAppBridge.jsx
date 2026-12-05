@@ -53,8 +53,9 @@ const MacAppBridge = ({ options }) => {
     [],
   );
 
-  // the menu as the window's title bar: its height, and presses on its empty
-  // space (lib/desktopApp); rendered beside the menu, so the menu is there
+  // the menu as the window's title bar: its height, presses on its empty
+  // space, and presses on its items that move (lib/desktopApp); rendered
+  // beside the menu, so the menu is there
   useEffect(() => {
     const header = document.querySelector('.ui.sidebar.navigation');
     if (!desktopApp.inMacApp() || !header) {
