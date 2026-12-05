@@ -328,4 +328,29 @@ describe('dragging a download out of the Mac app', () => {
 
     expect(postMessage).toHaveBeenCalledTimes(1);
   });
+
+  it('leaves a double click and an Option press to the page, so the name can be selected', () => {
+    document.body.innerHTML = `<span data-drag-file="${finished.localFilename}"><b>01 Track.flac</b></span>`;
+    const stop = listenForFileDrags();
+    const pressName = (init) => {
+      const event = new MouseEvent('mousedown', {
+        bubbles: true,
+        button: 0,
+        cancelable: true,
+        ...init,
+      });
+      document.querySelector('b').dispatchEvent(event);
+      return event;
+    };
+
+    expect(pressName({ detail: 2 }).defaultPrevented).toBe(false);
+    expect(pressName({ detail: 3 }).defaultPrevented).toBe(false);
+    expect(pressName({ altKey: true }).defaultPrevented).toBe(false);
+    expect(postMessage).not.toHaveBeenCalled();
+
+    expect(pressName({ detail: 1 }).defaultPrevented).toBe(true);
+    expect(postMessage).toHaveBeenCalledTimes(1);
+
+    stop();
+  });
 });
