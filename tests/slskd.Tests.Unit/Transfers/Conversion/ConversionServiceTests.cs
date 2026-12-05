@@ -173,7 +173,13 @@ public class ConversionServiceTests : IDisposable
         Assert.Equal(ConversionOutcomes.Convert, preview.Outcome);
         Assert.Equal("FLAC, lossless, 16-bit, 44.1 kHz", preview.Source.Description);
         Assert.Equal("AIFF, lossless, 16-bit, 44.1 kHz", preview.Copy.Description);
+        // the preview names the copy as converting then does
+        Assert.Equal("05 Tone.aiff", preview.CopyName);
         Assert.Equal(ConversionStates.Done, status.State);
+        Assert.Equal(preview.CopyName, Path.GetFileName(status.Output));
+
+        // asked again, that name is taken: the next copy's name says so
+        Assert.Equal("05 Tone (converted).aiff", Assert.Single(await service.PreviewAsync([download.Id])).CopyName);
 
         // the file itself, read back by ffprobe: not raised to 96 kHz
         var audio = Probe(status.Output).GetProperty("streams").EnumerateArray().First(s => s.GetProperty("codec_type").GetString() == "audio");

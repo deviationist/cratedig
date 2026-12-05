@@ -3,8 +3,9 @@ import {
   ChoiceForm,
   ConvertButton,
   ConvertDialog,
-  ConvertNote,
+  convertLabel,
   PreviewRow,
+  RuleNote,
   SourceAndCopy,
 } from './Conversion';
 import React from 'react';
@@ -34,7 +35,44 @@ const form = (choice, profiles = PROFILES) =>
     />,
   );
 
+// the first group of an open dialog, and the format its Format select shows
+const group = () => document.querySelector('.conversion-group');
+const shownFormat = () =>
+  group().querySelector('[aria-label="Format"] .divider.text').textContent;
+
 describe('ChoiceForm', () => {
+  it('offers no rate or depth above what the files have, a copy never being raised', () => {
+    expect.hasAssertions();
+
+    const html = renderToStaticMarkup(
+      <ChoiceForm
+        ceilings={{
+          bitDepth: 24,
+          bitrate: null,
+          same: { bitDepth: 24, sampleRate: 44_100 },
+          sampleRate: 44_100,
+        }}
+        choice={{
+          bitDepth: null,
+          bitrate: null,
+          format: 'flac',
+          mode: 'format',
+          sampleRate: 96_000,
+        }}
+        onChoice={noop}
+        onMode={noop}
+        profiles={PROFILES}
+      />,
+    );
+
+    // the one rate every file has is "the source's", as one option
+    expect(html).toContain('44.1 kHz (unchanged)');
+    expect(html).not.toContain('>Same as the source<');
+    expect(html).not.toContain('96 kHz');
+    expect(html).not.toContain('48 kHz');
+    expect(html).toContain('24-bit (unchanged)');
+  });
+
   it('offers lossy files only the lossy formats: a lossy file never becomes lossless', () => {
     expect.hasAssertions();
 
@@ -75,9 +113,32 @@ describe('ChoiceForm', () => {
 
     expect(html).toContain('Exact format');
     expect(html).toContain('aria-label="Format"');
-    expect(html).toContain('Same rate as the source');
-    expect(html).toContain('Same depth as the source');
+    expect(html).toContain('aria-label="Sample rate"');
+    expect(html).toContain('aria-label="Bit depth"');
+    // each field says what it chooses above it, and its options are short
+    expect(html).toContain('>Sample rate<');
+    expect(html).toContain('>Bit depth<');
+    expect(html).toContain('Same as the source');
+    expect(html).not.toContain('Same rate as the source');
     expect(html).not.toContain('aria-label="Bitrate"');
+  });
+
+  it('says which way of choosing is in use, to a screen reader as well', () => {
+    expect.hasAssertions();
+
+    const html = form({
+      bitDepth: null,
+      bitrate: null,
+      format: 'aiff',
+      mode: 'format',
+      sampleRate: null,
+    });
+
+    // titled as the selects are
+    expect(html).toContain('>Convert to<');
+    expect(html).toContain('aria-label="Convert to"');
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Exact format</u);
+    expect(html).toMatch(/aria-pressed="false"[^>]*>Compatible with</u);
   });
 
   it('offers a lossy format a bitrate instead of a depth', () => {
@@ -99,14 +160,39 @@ describe('ChoiceForm', () => {
     expect(html).not.toContain('aria-label="Bit depth"');
   });
 
-  it('offers to leave the files as they are, with nothing more to choose', () => {
+  it('has no Leave button, and for files left by no rule shows no settings and neither way pressed', () => {
     expect.hasAssertions();
 
     const html = form({ mode: 'leave' });
 
-    expect(html).toMatch(/<button[^>]*active[^>]*>Leave as it is<\/button>/u);
+    expect(html).not.toContain('Leave as it is');
+    expect(html).not.toContain('aria-pressed="true"');
     expect(html).not.toContain('aria-label="Format"');
     expect(html).not.toContain('aria-label="Device"');
+  });
+
+  it('greys a skipped group out, its settings kept as they were', () => {
+    expect.hasAssertions();
+
+    const html = renderToStaticMarkup(
+      <ChoiceForm
+        choice={{
+          bitDepth: null,
+          bitrate: null,
+          format: 'flac',
+          mode: 'format',
+          sampleRate: null,
+        }}
+        disabled
+        onChoice={noop}
+        onMode={noop}
+        profiles={PROFILES}
+      />,
+    );
+
+    expect(html).toContain('conversion-skipped');
+    expect(html).toContain('aria-disabled="true"');
+    expect(html).toContain('FLAC');
   });
 
   it('offers 32 bits for AIFF and WAV, which the server writes, and not for FLAC', () => {
@@ -182,12 +268,19 @@ const labels = (html) =>
     (match) => match[1],
   );
 
-const inTable = (row) =>
-  renderToStaticMarkup(
-    <table>
-      <tbody>{row}</tbody>
-    </table>,
-  );
+// the words a markup shows, without its tags
+const text = (html) => html.replaceAll(/<[^>]+>/gu, '');
+
+const inList = (row) => renderToStaticMarkup(<ul>{row}</ul>);
+
+// a part of a preview row, by its class
+const part = (html, name) => {
+  const element = document.createElement('div');
+
+  element.innerHTML = html;
+
+  return element.querySelector(`.${name}`);
+};
 
 describe('SourceAndCopy', () => {
   it('labels the source and the copy, each beside its format', () => {
@@ -201,10 +294,12 @@ describe('SourceAndCopy', () => {
     );
 
     expect(labels(html)).toEqual(['lossless', 'lossless']);
-    expect(html).toContain('FLAC');
-    expect(html).toContain('24-bit, 96 kHz');
-    expect(html).toContain('AIFF');
-    expect(html).toContain('24-bit, 48 kHz');
+    expect(text(html)).toContain('FLAC');
+    expect(text(html)).toContain('24-bit, 96 kHz');
+    expect(text(html)).toContain('AIFF');
+    expect(text(html)).toContain('24-bit, 48 kHz');
+    // the arrow is drawn, not said
+    expect(html).toMatch(/aria-hidden="true"[^>]*conversion-arrow/u);
   });
 
   it('never draws a copy of a lossy file as lossless, even if told it is', () => {
@@ -219,37 +314,108 @@ describe('SourceAndCopy', () => {
 
     expect(labels(html)).toEqual(['lossy', 'lossy']);
     // and a lossy line shows a bitrate, never a depth that would read as one
-    expect(html).toContain('128 kbps, 44.1 kHz');
+    expect(text(html)).toContain('128 kbps, 44.1 kHz');
     expect(html).not.toContain('24-bit');
   });
 });
 
 describe('PreviewRow', () => {
-  it('shows the source and what it would become before anything is converted', () => {
+  const converted = {
+    copy: aiff,
+    id: 'a',
+    outcome: 'convert',
+    reason: 'Pioneer DJ XDJ-RX2 does not play FLAC',
+    source: flac,
+  };
+
+  it('shows the source before and the copy after, side by side', () => {
     expect.hasAssertions();
 
-    const html = inTable(
+    const html = inList(
       <PreviewRow
-        answer={{
-          copy: aiff,
-          id: 'a',
-          outcome: 'convert',
-          reason: 'Pioneer DJ XDJ-RX2 does not play FLAC',
-          source: flac,
-        }}
+        answer={converted}
+        name="01 Track.flac"
+      />,
+    );
+    const before = part(html, 'conversion-before');
+    const after = part(html, 'conversion-after');
+
+    expect(html).toContain('01 Track.flac');
+    expect(before.textContent).toBe('01 Track.flacFLAClossless24-bit, 96 kHz');
+    // no name from the server: the copy is named as a new file
+    expect(after.textContent).toBe('New fileAIFFlossless24-bit, 48 kHz');
+    expect(labels(html)).toEqual(['lossless', 'lossless']);
+    expect(text(html)).toContain('Pioneer DJ XDJ-RX2 does not play FLAC');
+  });
+
+  it('marks what the copy changes, and nothing it keeps', () => {
+    expect.hasAssertions();
+
+    const after = part(
+      inList(
+        <PreviewRow
+          answer={converted}
+          name="01 Track.flac"
+        />,
+      ),
+      'conversion-after',
+    );
+
+    expect(
+      [...after.querySelectorAll('.conversion-changed')].map(
+        (element) => element.textContent,
+      ),
+    ).toEqual(['AIFF', '48 kHz']);
+  });
+
+  it('gives a screen reader the pair as one sentence, before then after', () => {
+    expect.hasAssertions();
+
+    const html = inList(
+      <PreviewRow
+        answer={converted}
         name="01 Track.flac"
       />,
     );
 
-    expect(html).toContain('01 Track.flac');
-    expect(labels(html)).toEqual(['lossless', 'lossless']);
-    expect(html).toContain('Pioneer DJ XDJ-RX2 does not play FLAC');
+    expect(part(html, 'conversion-sr').textContent).toBe(
+      'FLAC, lossless, 24-bit, 96 kHz, becomes AIFF, lossless, 24-bit, 48 kHz',
+    );
+    // what is drawn is hidden from it, so it is not read twice
+    expect(
+      part(html, 'conversion-before-after').getAttribute('aria-hidden'),
+    ).toBe('true');
+  });
+
+  it('shows a file left as it is, with the reason, where its copy would be', () => {
+    expect.hasAssertions();
+
+    const html = inList(
+      <PreviewRow
+        answer={{
+          copy: null,
+          id: 'c',
+          outcome: 'leave',
+          reason: 'it is already AIFF, lossless, 24-bit, 48 kHz',
+          source: aiff,
+        }}
+        name="03 Track.aiff"
+      />,
+    );
+
+    expect(part(html, 'conversion-after').textContent).toBe('Left as it is');
+    expect(part(html, 'conversion-reason').textContent).toBe(
+      'it is already AIFF, lossless, 24-bit, 48 kHz',
+    );
+    expect(part(html, 'conversion-sr').textContent).toBe(
+      'AIFF, lossless, 24-bit, 48 kHz, left as it is: it is already AIFF, lossless, 24-bit, 48 kHz',
+    );
   });
 
   it('shows a refusal with the source alone and the reason', () => {
     expect.hasAssertions();
 
-    const html = inTable(
+    const html = inList(
       <PreviewRow
         answer={{
           copy: null,
@@ -264,9 +430,44 @@ describe('PreviewRow', () => {
     );
 
     expect(labels(html)).toEqual(['lossy']);
-    expect(html).toContain(
-      'Not converted: MP3 is lossy, and a FLAC made from it would pass for lossless',
+    expect(part(html, 'conversion-after').textContent).toBe('Not converted');
+    expect(part(html, 'conversion-reason').textContent).toBe(
+      'MP3 is lossy, and a FLAC made from it would pass for lossless',
     );
+  });
+
+  it('shows a long name whole on hover, since it may be cut short', () => {
+    expect.hasAssertions();
+
+    const name = `${'A very long track name '.repeat(6)}.flac`;
+    const shown = part(
+      inList(
+        <PreviewRow
+          answer={converted}
+          name={name}
+        />,
+      ),
+      'conversion-name',
+    );
+
+    expect(shown.getAttribute('title')).toBe(name);
+  });
+
+  it('names the copy in the after box, as the server would name it', () => {
+    expect.hasAssertions();
+
+    const html = renderToStaticMarkup(
+      <ul>
+        <PreviewRow
+          answer={{ ...converted, copyName: 'Track.flac' }}
+          name="Track.aiff"
+        />
+      </ul>,
+    );
+
+    expect(html).toContain('title="Track.aiff"');
+    expect(html).toContain('title="Track.flac"');
+    expect(html).toContain(', as Track.flac');
   });
 });
 
@@ -301,25 +502,59 @@ describe('ConvertButton', () => {
   });
 });
 
-describe('ConvertNote', () => {
+describe('RuleNote', () => {
+  const rule = { bitDepth: 24, bitrate: null, format: 'aiff', from: ['flac'] };
+  const byRule = {
+    bitDepth: 24,
+    bitrate: 320,
+    format: 'aiff',
+    mode: 'format',
+    sampleRate: null,
+  };
+  const note = (props) => text(renderToStaticMarkup(<RuleNote {...props} />));
+
+  it('says at the group head where its choice comes from', () => {
+    expect.hasAssertions();
+
+    // with a rule, the pressed way says it: no note
+    expect(note({ choice: byRule, rule, rules: true, type: 'flac' })).toBe('');
+    // a type with no rule needs no words, unless it started from a saved choice
+    expect(note({ choice: byRule, rules: true, type: 'alac' })).toBe('');
+    expect(
+      note({ choice: byRule, rules: true, saved: true, type: 'alac' }),
+    ).toBe('Your saved choice');
+    expect(
+      note({ choice: byRule, rules: false, saved: true, type: 'flac' }),
+    ).toBe('Your saved choice');
+    // nothing to say: no rules, nothing saved
+    expect(note({ choice: byRule, rules: false, type: 'flac' })).toBe('');
+  });
+
   it('no longer repeats that nothing is raised, which Settings says once', () => {
     expect.hasAssertions();
 
-    for (const rules of [true, false]) {
-      const html = renderToStaticMarkup(<ConvertNote rules={rules} />);
+    const said = note({ choice: byRule, rule, rules: true, type: 'flac' });
 
-      expect(html).not.toContain('higher sample rate');
-      expect(html).not.toContain('never becomes a lossless');
-    }
-
-    expect(renderToStaticMarkup(<ConvertNote rules />)).toContain(
-      'Each file type starts from your rule for it',
-    );
-    expect(renderToStaticMarkup(<ConvertNote rules={false} />)).toContain(
-      'remembered in this browser',
-    );
+    expect(said).not.toContain('higher sample rate');
+    expect(said).not.toContain('never becomes a lossless');
   });
 });
+
+describe('convertLabel', () => {
+  it('says what the button will do: n files, nothing, or still asking', () => {
+    expect.hasAssertions();
+
+    expect(convertLabel({ count: 0, pending: false })).toBe(
+      'Nothing to convert',
+    );
+    expect(convertLabel({ count: 1, pending: false })).toBe('Convert 1 file');
+    expect(convertLabel({ count: 7, pending: false })).toBe('Convert 7 files');
+    expect(convertLabel({ count: 0, pending: true })).toBe('Checking files');
+  });
+});
+
+// the dialog's Convert button, drawn into the page's body through a portal
+const submit = () => document.body.querySelector('.conversion-submit');
 
 // what the dialog asked the server to preview, in order
 const previews = () =>
@@ -337,6 +572,12 @@ describe('ConvertDialog', () => {
       format: 'flac',
       lossless: true,
       sampleRate: 96_000,
+    },
+    'a2.flac': {
+      bitDepth: 16,
+      format: 'flac',
+      lossless: true,
+      sampleRate: 44_100,
     },
     'b.wav': {
       bitDepth: 24,
@@ -419,6 +660,112 @@ describe('ConvertDialog', () => {
     container.remove();
   });
 
+  it('keeps a group’s Exact format settings when Your rule is pressed and back again', async () => {
+    expect.hasAssertions();
+
+    await open({
+      transfers: {
+        conversion: {
+          enabled: true,
+          rulesInEffect: [
+            {
+              bitDepth: 24,
+              bitrate: null,
+              format: 'aiff',
+              from: ['flac', 'wav'],
+            },
+          ],
+          target: 'custom',
+          usesProfile: false,
+        },
+      },
+    });
+
+    const press = async (words) => {
+      const button = [...group().querySelectorAll('button')].find(
+        (each) => each.textContent === words,
+      );
+
+      await act(async () => {
+        button.click();
+      });
+    };
+
+    await press('Exact format');
+
+    // WAV, picked from the Format menu
+    const wav = [
+      ...group().querySelectorAll('[aria-label="Format"] .item'),
+    ].find((item) => item.querySelector('.text')?.textContent === 'WAV');
+
+    await act(async () => {
+      wav.click();
+    });
+
+    expect(shownFormat()).toBe('WAV');
+
+    await press('Your rule');
+
+    expect(shownFormat()).toBe('AIFF');
+
+    await press('Exact format');
+
+    expect(shownFormat()).toBe('WAV');
+  });
+
+  it('lets a group of several files be chosen for each file, and put back together', async () => {
+    expect.hasAssertions();
+
+    await open({
+      transfers: {
+        conversion: {
+          enabled: true,
+          rulesInEffect: [
+            {
+              bitDepth: 24,
+              bitrate: null,
+              format: 'aiff',
+              from: ['flac', 'wav'],
+            },
+          ],
+          target: 'custom',
+          usesProfile: false,
+        },
+      },
+    });
+
+    const flacs = () =>
+      [...document.querySelectorAll('.conversion-group')].filter((each) =>
+        each.textContent.startsWith('.flac'),
+      );
+    const box = () =>
+      document.querySelector('.conversion-split input[type="checkbox"]');
+
+    // one group for the two FLAC files, offering to split
+    expect(flacs()).toHaveLength(1);
+    expect(flacs()[0].textContent).toContain('2 files');
+    expect(flacs()[0].textContent).toContain('Choose for each file');
+
+    await act(async () => {
+      box().click();
+    });
+
+    // one item per file, each with its own choice and none offering to split
+    expect(flacs()).toHaveLength(2);
+    expect(flacs().every((each) => each.textContent.includes('1 file'))).toBe(
+      true,
+    );
+    expect(document.body.textContent).toContain(
+      '2 files, each chosen on its own',
+    );
+
+    await act(async () => {
+      box().click();
+    });
+
+    expect(flacs()).toHaveLength(1);
+  });
+
   it('starts each file from the rule for its type, and leaves a type with none', async () => {
     expect.hasAssertions();
 
@@ -457,7 +804,7 @@ describe('ConvertDialog', () => {
     };
 
     // FLAC and WAV by their shared rule; an M4A of AAC by its own
-    expect(asked['a.flac']).toEqual(toAiff);
+    expect(asked['a.flac,a2.flac']).toEqual(toAiff);
     expect(asked['b.wav']).toEqual(toAiff);
     expect(asked['c.m4a']).toEqual({
       bitDepth: null,
@@ -470,16 +817,46 @@ describe('ConvertDialog', () => {
     expect(asked).not.toHaveProperty('d.m4a');
     expect(asked).not.toHaveProperty('e.mp3');
 
-    const text = document.body.textContent;
+    const shown = document.body.textContent;
 
-    expect(text).toContain('M4A (AAC)');
-    expect(text).toContain('M4A (ALAC)');
-    expect(text).toContain('By your rule for FLAC');
-    expect(text).toContain('By your rule for M4A (AAC)');
-    expect(text).toContain('Left as it is: no rule converts M4A (ALAC)');
-    expect(text).toContain('Left as it is: no rule converts MP3');
-    expect(text).toContain('Convert 3 files');
-    expect(text).not.toContain('higher sample rate');
+    expect(shown).toContain('M4A (AAC)');
+    expect(shown).toContain('M4A (ALAC)');
+    // a type with a rule starts on Your rule, pressed; one without has none
+    expect(shown).not.toContain('By your rule');
+    expect(shown).not.toContain('No rule for');
+    expect(
+      [...document.querySelectorAll('button[aria-pressed="true"]')].map(
+        (button) => button.textContent,
+      ),
+    ).toEqual(['Your rule', 'Your rule', 'Your rule']);
+    // with more than one group, each can be skipped, counted
+    expect(shown).toContain('Skip this file');
+    expect(shown).toContain('Remember this choice for .m4a files');
+    expect(shown).toContain('left as it is: no rule converts M4A (ALAC)');
+    expect(shown).toContain('left as it is: no rule converts MP3');
+    expect(shown).not.toContain('higher sample rate');
+    expect(submit().textContent).toBe('Convert 4 files');
+    expect(submit().disabled).toBe(false);
+  });
+
+  it('says there is nothing to convert, and offers nothing, when every file is left', async () => {
+    expect.hasAssertions();
+
+    await open({
+      transfers: {
+        conversion: {
+          enabled: true,
+          rulesInEffect: [],
+          target: 'custom',
+          usesProfile: false,
+        },
+      },
+    });
+
+    expect(submit().textContent).toBe('Nothing to convert');
+    expect(submit().disabled).toBe(true);
+    // its button is the app's primary one, as the dialog's one action
+    expect(submit().className).toContain('primary');
   });
 
   it('starts a type with no rule from the choice remembered for its extension', async () => {

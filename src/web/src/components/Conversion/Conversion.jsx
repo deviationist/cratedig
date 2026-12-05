@@ -3,10 +3,17 @@ import * as conversion from '../../lib/conversion';
 import * as choices from '../../lib/conversionChoices';
 import { errorMessage } from '../../lib/errors';
 import { getFileName } from '../../lib/util';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { toast } from 'react-toastify';
 import {
   Button,
+  Checkbox,
   Dropdown,
   Icon,
   Label,
@@ -14,26 +21,34 @@ import {
   Modal,
   Popup,
   Segment,
-  Table,
 } from 'semantic-ui-react';
+
+const NO_CHANGES = Object.freeze({});
 
 /**
  * Some audio in one line: its format, a lossless or lossy label beside it, and
- * its depth or bitrate and rate.
+ * its depth or bitrate and rate. Parts marked as changed stand out, so a copy
+ * shows at a glance what converting does to it.
  * @param {object} params
+ * @param {object} [params.changes] - Which parts differ from the source's, as
+ * `conversion.changesOf` gives them.
  * @param {object} [params.summary] - The server's summary of the audio.
  * @param {'lossless'|'lossy'} [params.quality] - The label, where the caller
  * has worked it out; the summary's own otherwise.
  * @returns {object} The line, or nothing for no audio.
  */
-export const AudioLine = ({ quality, summary }) => {
+export const AudioLine = ({ changes = NO_CHANGES, quality, summary }) => {
   const parts = conversion.audioParts(summary, quality);
 
   if (!parts) return null;
 
+  const marked = (part) => (changes[part] ? ' conversion-changed' : '');
+
   return (
     <span className="conversion-audio">
-      <span className="conversion-format">{parts.format}</span>
+      <span className={`conversion-format${marked('format')}`}>
+        {parts.format}
+      </span>
       <Label
         basic
         className={`conversion-quality conversion-${parts.quality}`}
@@ -43,7 +58,19 @@ export const AudioLine = ({ quality, summary }) => {
         {parts.quality}
       </Label>
       {parts.detail && (
-        <span className="conversion-detail">{parts.detail}</span>
+        <span className="conversion-detail">
+          {parts.size && (
+            <span className={`conversion-size${marked('size')}`}>
+              {parts.size}
+            </span>
+          )}
+          {parts.size && parts.rate && ', '}
+          {parts.rate && (
+            <span className={`conversion-rate${marked('rate')}`}>
+              {parts.rate}
+            </span>
+          )}
+        </span>
       )}
     </span>
   );
@@ -63,10 +90,12 @@ export const SourceAndCopy = ({ copy, source }) => (
     {copy && (
       <>
         <Icon
+          aria-hidden="true"
           className="conversion-arrow"
           name="long arrow alternate right"
         />
         <AudioLine
+          changes={conversion.changesOf({ copy, source })}
           quality={conversion.copyQualityOf({ copy, source })}
           summary={copy}
         />
@@ -151,7 +180,7 @@ export const ConvertButton = ({
 
   return (
     <Button
-      color="olive"
+      color="violet"
       content={content}
       icon="exchange"
       onClick={() => onConvertRequested(convertible)}
@@ -159,9 +188,18 @@ export const ConvertButton = ({
   );
 };
 
+// what a file that is not converted shows where its copy would be
+const OUTCOME_ICONS = {
+  leave: { name: 'minus circle' },
+  refuse: { color: 'orange', name: 'ban' },
+  unavailable: { color: 'red', name: 'warning circle' },
+};
+
 /**
- * One download in the dialog: its name, its source and the copy it would get,
- * and what will happen, in the server's words.
+ * One download in the dialog: its name, then what it is before and what it
+ * becomes after, side by side, and why. A file not converted shows, in the
+ * copy's place, that it is left or refused, with the reason beneath. A screen
+ * reader is given the pair as one sentence, before then after.
  * @param {object} params
  * @param {object} params.answer - The server's preview.
  * @param {string} params.name - The file's name.
@@ -169,21 +207,74 @@ export const ConvertButton = ({
  */
 export const PreviewRow = ({ answer, name }) => {
   const verdict = conversion.verdictOf(answer);
+  const copy = verdict.kind === 'convert' ? answer.copy : null;
+  const outcome = OUTCOME_ICONS[verdict.kind];
 
   return (
-    <Table.Row
-      className={`conversion-preview conversion-${verdict.kind}`}
-      negative={verdict.kind === 'refuse'}
-    >
-      <Table.Cell>
-        <div className="conversion-name">{name}</div>
-        <SourceAndCopy
-          copy={answer.copy}
-          source={answer.source}
+    <li className={`conversion-preview conversion-${verdict.kind}`}>
+      <div className="conversion-sr">
+        {conversion.spokenPreview(answer)}
+        {copy && answer.copyName ? `, as ${answer.copyName}` : ''}
+      </div>
+      <div
+        aria-hidden="true"
+        className="conversion-before-after"
+      >
+        <div className="conversion-side conversion-before">
+          <div
+            className="conversion-name"
+            title={name}
+          >
+            {name}
+          </div>
+          {answer.source ? (
+            <AudioLine summary={answer.source} />
+          ) : (
+            <span className="conversion-outcome">Not readable</span>
+          )}
+        </div>
+        <Icon
+          className="conversion-arrow"
+          name="long arrow alternate right"
         />
-        <div className="conversion-verdict">{verdict.words}</div>
-      </Table.Cell>
-    </Table.Row>
+        <div className="conversion-side conversion-after">
+          {copy && (
+            <div
+              className="conversion-name"
+              title={answer.copyName ?? undefined}
+            >
+              {answer.copyName ?? 'New file'}
+            </div>
+          )}
+          {copy ? (
+            <AudioLine
+              changes={conversion.changesOf(answer)}
+              quality={conversion.copyQualityOf(answer)}
+              summary={copy}
+            />
+          ) : (
+            <span className="conversion-outcome">
+              {outcome && (
+                <Icon
+                  color={outcome.color}
+                  name={outcome.name}
+                />
+              )}
+              {verdict.title ?? 'Converted'}
+            </span>
+          )}
+        </div>
+      </div>
+      {verdict.reason && (
+        // the sentence above already says why a file is not converted
+        <div
+          aria-hidden={verdict.kind === 'convert' ? undefined : 'true'}
+          className="conversion-reason"
+        >
+          {verdict.reason}
+        </div>
+      )}
+    </li>
   );
 };
 
@@ -203,7 +294,7 @@ const FORMAT_OPTIONS = choices.FORMATS.map((format) => ({
 }));
 
 const depthOptions = (format) => [
-  { key: SAME, text: 'Same depth as the source', value: SAME },
+  { key: SAME, text: 'Same as the source', value: SAME },
   ...choices.depthsFor(format).map((depth) => ({
     key: depth,
     text: `${depth}-bit`,
@@ -218,7 +309,7 @@ const BITRATE_OPTIONS = choices.BITRATES.map((kbps) => ({
 }));
 
 const rateOptions = (format) => [
-  { key: SAME, text: 'Same rate as the source', value: SAME },
+  { key: SAME, text: 'Same as the source', value: SAME },
   ...choices.ratesFor(format).map((rate) => ({
     key: rate,
     text: kilohertzText(rate),
@@ -228,11 +319,107 @@ const rateOptions = (format) => [
 
 const valueOf = (value) => (value === SAME ? null : value);
 
+// what a select shows for a choice above what its files have: the highest
+// offered, or the source's own, which is what the copy gets either way
+const shownValue = (options, value) => {
+  if (value === null || value === undefined) return SAME;
+  if (options.some((option) => option.value === value)) return value;
+  const offered = options
+    .map((option) => option.value)
+    .filter((offeredValue) => typeof offeredValue === 'number');
+
+  return offered.length > 0 &&
+    offered.every((offeredValue) => offeredValue < value)
+    ? options.some((option) => option.value === SAME)
+      ? SAME
+      : Math.max(...offered)
+    : value;
+};
+
+// room an open menu wants (Semantic's tallest selection menu, 16rem, and its
+// border), and the least it is given; with less below than it wants and more
+// above, it opens upward
+const MENU_ROOM = 270;
+const MENU_LEAST = 120;
+const MENU_MARGIN = 12;
+
+/**
+ * A labelled selection in the dialog. Its open menu draws over the dialog's
+ * edges rather than inside it, as a native select's does: it opens downward,
+ * or upward where there is more room above in the window, and is never taller
+ * than the room it has.
+ * @param {object} params
+ * @param {string} params.label - What it chooses, shown above it and named to a screen reader.
+ * @returns {object} The field.
+ */
+const Field = ({ label, ...props }) => {
+  const box = useRef(null);
+  const [room, setRoom] = useState({ height: null, upward: false });
+
+  const measure = () => {
+    const edges = box.current?.getBoundingClientRect();
+
+    if (!edges) return;
+
+    const below = window.innerHeight - edges.bottom - MENU_MARGIN;
+    const above = edges.top - MENU_MARGIN;
+    const upward = below < MENU_ROOM && above > below;
+
+    setRoom({
+      height: Math.max(MENU_LEAST, upward ? above : below),
+      upward,
+    });
+  };
+
+  return (
+    <div
+      className="conversion-field"
+      ref={box}
+      style={
+        room.height ? { '--conversion-menu-room': `${room.height}px` } : null
+      }
+    >
+      <span
+        aria-hidden="true"
+        className="conversion-field-label"
+      >
+        {label}
+      </span>
+      <Dropdown
+        aria-label={label}
+        fluid
+        onOpen={measure}
+        selection
+        upward={room.upward}
+        {...props}
+      />
+    </div>
+  );
+};
+
+// the ways a group can go: by its rule where it has one, an exact format, a
+// device, and skipped where the dialog has more than one group (with one,
+// skipping it leaves nothing to convert, which is Cancel)
+const modesOf = ({ hasRule, skipLabel }) =>
+  [
+    hasRule && { content: 'Your rule', mode: 'rule' },
+    { content: 'Exact format', mode: 'format' },
+    { content: 'Compatible with', mode: 'device' },
+    skipLabel && { content: skipLabel, mode: 'skip' },
+  ].filter(Boolean);
+
 /**
  * How one group of files is to be converted: an exact format with its rate
  * and depth or bitrate, compatible with a device, or not at all.
  * @param {object} params
+ * @param {object} [params.ceilings] - The highest rate, depth and bitrate the
+ *   group's files have (`sourceCeilings`), where known.
  * @param {object} params.choice - The choice, as `lib/conversionChoices` shapes it.
+ * @param {boolean} [params.disabled] - Whether the group is skipped: its
+ *   settings shown as they are, greyed out.
+ * @param {boolean} [params.hasRule] - Whether a rule covers the group's type.
+ * @param {string} [params.skipLabel] - The words of the Skip button, where
+ *   skipping is offered.
  * @param {boolean} [params.lossySource] - Whether the group's files are lossy.
  * @param {Function} params.onChoice - Takes the changed choice.
  * @param {Function} params.onMode - Takes the way of choosing switched to.
@@ -240,138 +427,172 @@ const valueOf = (value) => (value === SAME ? null : value);
  * @returns {object} The form.
  */
 export const ChoiceForm = ({
+  ceilings = {},
   choice,
+  disabled: skipped = false,
+  hasRule = false,
   lossySource = false,
   onChoice,
   onMode,
   profiles,
+  skipLabel,
 }) => {
   const device = choice.mode === 'device';
   const leave = choice.mode === 'leave';
   const lossless = choices.isLosslessFormat(choice.format);
+  // nothing above what the group's files have: a copy is never raised
+  const same = ceilings.same ?? {};
+  const rates = choices.mergeSame(
+    choices.upTo(rateOptions(choice.format), ceilings.sampleRate),
+    same.sampleRate,
+  );
+  const depths = choices.mergeSame(
+    choices.upTo(depthOptions(choice.format), ceilings.bitDepth),
+    same.bitDepth,
+  );
+  const bitrates = choices.upTo(BITRATE_OPTIONS, ceilings.bitrate);
   // a lossy file never becomes lossless: only the lossy formats are offered
   const formats = lossySource
     ? FORMAT_OPTIONS.filter((option) => !choices.isLosslessFormat(option.value))
     : FORMAT_OPTIONS;
   const change = (part) => onChoice(choices.changeFormat(choice, part));
+  const current = skipped
+    ? 'skip'
+    : choice.byRule
+      ? 'rule'
+      : device
+        ? 'device'
+        : leave
+          ? null
+          : 'format';
 
   return (
-    <div className="conversion-choice">
-      <Button.Group size="tiny">
-        <Button
-          active={!device && !leave}
-          content="Exact format"
-          onClick={() => onMode('format')}
-          type="button"
-        />
-        <Button
-          active={device}
-          content="Compatible with"
-          disabled={(profiles?.length ?? 0) === 0}
-          onClick={() => onMode('device')}
-          type="button"
-        />
-        <Button
-          active={leave}
-          content="Leave as it is"
-          onClick={() => onMode('leave')}
-          type="button"
-        />
+    <div
+      aria-disabled={skipped || undefined}
+      className={`conversion-choice${skipped ? ' conversion-skipped' : ''}`}
+    >
+      <span
+        aria-hidden="true"
+        className="conversion-field-label"
+      >
+        Convert to
+      </span>
+      <Button.Group
+        aria-label="Convert to"
+        className="conversion-modes"
+        role="group"
+        size="tiny"
+      >
+        {modesOf({ hasRule, skipLabel }).map(({ content, mode }) => {
+          const pressed = current === mode;
+          const disabled = mode === 'device' && (profiles?.length ?? 0) === 0;
+
+          // Semantic's own Button sets aria-pressed only as a toggle, which
+          // paints it green; the same classes on a plain button say which way
+          // is in use without that
+          return (
+            <button
+              aria-pressed={pressed}
+              className={[
+                'ui',
+                pressed && 'active primary',
+                disabled && 'disabled',
+                'button',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+              disabled={disabled}
+              key={mode}
+              onClick={() => onMode(mode)}
+              type="button"
+            >
+              {content}
+            </button>
+          );
+        })}
       </Button.Group>
       {leave ? null : device ? (
-        <Dropdown
-          aria-label="Device"
-          onChange={(_event, { value }) =>
-            onChoice({ mode: 'device', profile: value })
-          }
-          options={(profiles ?? []).map((profile) => ({
-            key: profile.name,
-            text: profile.label,
-            value: profile.name,
-          }))}
-          selection
-          value={choice.profile}
-        />
+        <div className="conversion-fields conversion-fields-device">
+          <Field
+            label="Device"
+            onChange={(_event, { value }) =>
+              onChoice({ mode: 'device', profile: value })
+            }
+            options={(profiles ?? []).map((profile) => ({
+              key: profile.name,
+              text: profile.label,
+              value: profile.name,
+            }))}
+            value={choice.profile}
+          />
+        </div>
       ) : (
-        <>
-          <Dropdown
-            aria-label="Format"
-            compact
+        <div className="conversion-fields">
+          <Field
+            label="Format"
             onChange={(_event, { value }) => change({ format: value })}
             options={formats}
-            placeholder="Format"
-            selection
+            placeholder="Choose"
             value={lossySource && lossless ? null : choice.format}
           />
-          <Dropdown
-            aria-label="Sample rate"
+          <Field
+            label="Sample rate"
             onChange={(_event, { value }) =>
               change({ sampleRate: valueOf(value) })
             }
-            options={rateOptions(choice.format)}
-            selection
-            value={choice.sampleRate ?? SAME}
+            options={rates}
+            value={shownValue(rates, choice.sampleRate)}
           />
           {lossless ? (
-            <Dropdown
-              aria-label="Bit depth"
+            <Field
+              label="Bit depth"
               onChange={(_event, { value }) =>
                 change({ bitDepth: valueOf(value) })
               }
-              options={depthOptions(choice.format)}
-              selection
-              value={choice.bitDepth ?? SAME}
+              options={depths}
+              value={shownValue(depths, choice.bitDepth)}
             />
           ) : (
-            <Dropdown
-              aria-label="Bitrate"
+            <Field
+              label="Bitrate"
               onChange={(_event, { value }) => change({ bitrate: value })}
-              options={BITRATE_OPTIONS}
-              selection
-              value={choice.bitrate}
+              options={bitrates}
+              value={shownValue(bitrates, choice.bitrate)}
             />
           )}
-        </>
+        </div>
       )}
     </div>
   );
 };
 
 /**
- * The words above the dialog's groups: where each file type starts.
+ * A group's head note: "Your saved choice", for a type with no rule that
+ * started from one. Otherwise nothing: the pressed way says where the choice
+ * comes from.
  * @param {object} params
- * @param {boolean} params.rules - Whether the server converts by rules.
- * @returns {object} The words.
- */
-export const ConvertNote = ({ rules }) => (
-  <p className="conversion-why">
-    {rules
-      ? 'Each file type starts from your rule for it, and a choice made here for such a type is for this time only. A type with no rule starts from the choice last used for it in this browser, or is left as it is.'
-      : 'Each file type’s choice is remembered in this browser.'}
-  </p>
-);
-
-/**
- * Whether a group goes by the rule for its type, or by a choice made for this
- * once, where there is a rule for it.
- * @param {object} params
- * @param {object} params.choice - The group's choice.
  * @param {object} [params.rule] - The rule for the group's type.
- * @param {string} [params.type] - The group's type.
- * @returns {object} The words, or nothing where there is no rule.
+ * @param {boolean} [params.saved] - Whether it started from a saved choice.
+ * @returns {?object} The words, or nothing.
  */
-export const RuleNote = ({ choice, rule, type }) => {
-  if (!rule) return null;
+export const RuleNote = ({ rule, saved }) =>
+  // the pressed way says the rest: Your rule, or a one-off
+  !rule && saved ? (
+    <span className="conversion-rule">Your saved choice</span>
+  ) : null;
 
-  const label = conversion.typeLabel(type) ?? type;
+// the Skip button's words, counted
+const skipWords = (count) =>
+  count === 1 ? 'Skip this file' : `Skip these ${count} files`;
 
-  return (
-    <span className="conversion-rule">
-      {choices.isRuleChoice(choice, rule)
-        ? `By your rule for ${label}`
-        : `For this time only, not your rule for ${label}`}
-    </span>
-  );
+// why a group's files are left as they are, where its choice converts nothing
+const leftBecause = ({ known, label, rule, skipped }) => {
+  if (skipped) return 'skipped';
+
+  // where the server converts by rules, a type with none is left by them
+  return known && !rule
+    ? `no rule converts ${label ?? 'its type'}`
+    : 'chosen here';
 };
 
 /**
@@ -387,9 +608,19 @@ export const RuleNote = ({ choice, rule, type }) => {
  * dialog opened, by id, where it was asked: its source, for files left.
  * @param {Function} params.onChoice - Takes the group's changed choice.
  * @param {Function} params.onMode - Takes the way of choosing switched to.
- * @param {Function} params.onPreviewed - Told the ids the server would convert, empty while it is asked.
+ * @param {Function} params.onPreviewed - Told the ids the server would
+ * convert, or null while it is asked.
+ * @param {Function} [params.onRemember] - Takes whether to save the choice.
+ * @param {Function} [params.onSplit] - Splits the group into one item per
+ *   file, where it has more than one and is not one of those items already.
  * @param {object[]} [params.profiles] - The device profiles, once known.
+ * @param {boolean} [params.remember] - Whether the choice is to be saved.
  * @param {object} [params.rule] - The rule for the files' type, where there is one.
+ * @param {boolean} [params.saved] - Whether it started from a saved choice.
+ * @param {boolean} [params.rules] - Whether the server converts by rules.
+ * @param {boolean} [params.skipped] - Whether its files are skipped.
+ * @param {boolean} [params.showSkip] - Whether skipping is offered: with more
+ *   than one group, since with one Cancel does it.
  * @param {string} [params.type] - The files' type, where the server has said.
  * @returns {object} The group.
  */
@@ -402,23 +633,37 @@ const ConvertGroup = ({
   onChoice,
   onMode,
   onPreviewed,
+  onRemember,
+  onSplit,
   profiles,
+  remember,
   rule,
+  rules,
+  saved,
+  showSkip = false,
+  skipped = false,
   type,
 }) => {
   const [previews, setPreviews] = useState(null);
+  // asking the server about a new choice: the rows it had stay on screen,
+  // dimmed, until the answer replaces them, so the group never empties and
+  // the dialog keeps its height
+  const [checking, setChecking] = useState(false);
   const [failed, setFailed] = useState(null);
-  const asked = JSON.stringify(choice);
-  const target = choices.targetOf(choice);
+  // a skipped group asks nothing and converts nothing, its choice kept as it is
+  const used = skipped ? choices.LEAVE : choice;
+  const asked = JSON.stringify(used);
+  const target = choices.targetOf(used);
 
   useEffect(() => {
     // a later choice's answer replaces this one; an earlier one that arrives
     // after it is dropped, so the list never shows a choice no longer made
     let live = true;
 
-    setPreviews(null);
+    setChecking(Boolean(target));
     setFailed(null);
-    onPreviewed(groupKey, []);
+    // files left as they are need no answer: nothing is converted
+    onPreviewed(groupKey, target ? null : []);
 
     const ask = async () => {
       try {
@@ -429,13 +674,16 @@ const ConvertGroup = ({
 
         if (!live) return;
         setPreviews(answer);
+        setChecking(false);
         onPreviewed(groupKey, conversion.convertedIds(answer));
       } catch (error) {
-        if (live) setFailed(errorMessage(error));
+        if (!live) return;
+        setChecking(false);
+        setFailed(errorMessage(error));
+        onPreviewed(groupKey, []);
       }
     };
 
-    // files left as they are need no answer: nothing is converted
     if (target) ask();
 
     return () => {
@@ -451,25 +699,25 @@ const ConvertGroup = ({
 
   // where the server converts by rules, a type with none is left by them; any
   // other group left was left by the choice made here
-  const why =
-    known && !rule ? `no rule converts ${label ?? 'its type'}` : 'chosen here';
+  const why = leftBecause({ known, label, rule, skipped });
   // a file the server could not read when the dialog opened (gone, say) says
   // so, rather than that it is left
-  const shown = target
-    ? previews
-    : files.map((file) => {
-        const answer = known?.[file.id];
+  const left = files.map((file) => {
+    const answer = known?.[file.id];
 
-        return answer && !answer.source && !answer.outcome
-          ? answer
-          : {
-              copy: null,
-              id: file.id,
-              outcome: 'leave',
-              reason: why,
-              source: answer?.source,
-            };
-      });
+    return answer && !answer.source && !answer.outcome
+      ? answer
+      : {
+          copy: null,
+          id: file.id,
+          outcome: 'leave',
+          reason: why,
+          source: answer?.source,
+        };
+  });
+  // a new choice's first answer is awaited with the files as they are shown,
+  // dimmed: never an empty group
+  const shown = target ? previews ?? left : left;
 
   return (
     <Segment className="conversion-group">
@@ -486,31 +734,58 @@ const ConvertGroup = ({
         <RuleNote
           choice={choice}
           rule={rule}
+          rules={rules}
+          saved={saved}
           type={type}
         />
+        {onSplit && files.length > 1 && (
+          <Checkbox
+            checked={false}
+            className="conversion-split"
+            label="Choose for each file"
+            onChange={() => onSplit()}
+          />
+        )}
       </div>
       <ChoiceForm
+        ceilings={choices.sourceCeilings(
+          files.map((file) => known?.[file.id]?.source),
+        )}
         choice={choice}
+        disabled={skipped}
+        hasRule={Boolean(rule)}
         lossySource={choices.isLossySource(type ?? extension)}
         onChoice={onChoice}
         onMode={onMode}
         profiles={profiles}
+        skipLabel={showSkip ? skipWords(files.length) : undefined}
       />
-      {failed && <p className="conversion-failed">{failed}</p>}
-      {!shown && !failed && (
-        <Loader
-          active
-          inline="centered"
-          size="small"
+      {/* a type with a rule starts from it every time; for one without, the
+          choice is kept for next time only when asked */}
+      {!rule && !skipped && onRemember && (
+        <Checkbox
+          checked={Boolean(remember)}
+          className="conversion-remember"
+          label={`Remember this choice for .${extension} files`}
+          onChange={(_event, { checked }) => onRemember?.(checked)}
         />
       )}
-      {shown && (
-        <Table
-          basic="very"
-          compact
-          unstackable
-        >
-          <Table.Body>
+      {failed && <p className="conversion-failed">{failed}</p>}
+      {shown.length > 0 && (
+        <>
+          <div
+            aria-hidden="true"
+            className="conversion-columns"
+          >
+            <span>Before</span>
+            <span />
+            <span>After</span>
+          </div>
+          <ul
+            aria-busy={checking || undefined}
+            aria-label={`${extension ? `.${extension}` : 'Files'}: before and after`}
+            className={`conversion-files${checking ? ' conversion-checking' : ''}`}
+          >
             {shown.map((answer) => (
               <PreviewRow
                 answer={answer}
@@ -518,11 +793,25 @@ const ConvertGroup = ({
                 name={names.get(answer.id) ?? answer.id}
               />
             ))}
-          </Table.Body>
-        </Table>
+          </ul>
+        </>
       )}
     </Segment>
   );
+};
+
+/**
+ * What the dialog's Convert button says: how many files it converts, that
+ * there is nothing to convert, or that the server is still being asked.
+ * @param {object} params
+ * @param {number} params.count - The files the server said it would convert.
+ * @param {boolean} params.pending - Whether a group's answer is still awaited.
+ * @returns {string} The words.
+ */
+export const convertLabel = ({ count, pending }) => {
+  if (pending) return 'Checking files';
+  if (count === 0) return 'Nothing to convert';
+  return count === 1 ? 'Convert 1 file' : `Convert ${count} files`;
 };
 
 /**
@@ -557,6 +846,17 @@ export const ConvertDialog = ({ files, onClose, options }) => {
   const [chosen, setChosen] = useState(null);
   const [ready, setReady] = useState({});
   const [sending, setSending] = useState(false);
+  // per group without a rule: whether its choice is saved for next time, and
+  // whether it started from one (then the box starts ticked)
+  const [remember, setRemember] = useState({});
+  const [saved, setSaved] = useState({});
+  // groups whose files are left out of this conversion
+  const [skipped, setSkipped] = useState({});
+  // groups split into one item per file, each with its own choice
+  const [split, setSplit] = useState({});
+  // what each group last had under Exact format and under Compatible with,
+  // while the dialog is open, so going back to one finds it as it was left
+  const [lastBy, setLastBy] = useState({});
 
   useEffect(() => {
     let live = true;
@@ -595,12 +895,26 @@ export const ConvertDialog = ({ files, onClose, options }) => {
           : null,
       );
       setGroups(grouped);
-      setChosen(
+      const started = Object.fromEntries(
+        grouped.map(({ extension, key }) => [
+          key,
+          choices.hasSavedChoice(extension),
+        ]),
+      );
+      setSaved(started);
+      setRemember(started);
+      const starts = Object.fromEntries(
+        grouped.map(({ extension, key, type }) => [
+          key,
+          choices.choiceFor({ extension, options, profiles: names, type }),
+        ]),
+      );
+      setChosen(starts);
+      setLastBy(
         Object.fromEntries(
-          grouped.map(({ extension, key, type }) => [
-            key,
-            choices.choiceFor({ extension, options, profiles: names, type }),
-          ]),
+          Object.entries(starts)
+            .filter(([, choice]) => !choice?.byRule && choice?.mode !== 'leave')
+            .map(([key, choice]) => [key, { [choice.mode]: choice }]),
         ),
       );
     };
@@ -619,25 +933,117 @@ export const ConvertDialog = ({ files, onClose, options }) => {
     [],
   );
 
-  const choose = (key, choice) =>
+  const choose = (key, choice) => {
     setChosen((previous) => ({ ...previous, [key]: choice }));
 
-  const ids = (groups ?? []).flatMap(({ key }) => ready[key] ?? []);
+    const way = choice?.byRule ? null : choice?.mode;
+
+    if (way === 'format' || way === 'device') {
+      setLastBy((previous) => ({
+        ...previous,
+        [key]: { ...previous[key], [way]: choice },
+      }));
+    }
+  };
+
+  // a press on one of a group's ways: Your rule, Exact format, Compatible with
+  // or Skip. pressing the way it was on before it was skipped only brings it
+  // back; Exact format from the rule keeps the rule's values, as a one-off
+  const switchTo = ({ key, mode, type }) => {
+    const current = chosen[key];
+
+    if (mode === 'skip') {
+      setSkipped((previous) => ({ ...previous, [key]: true }));
+      return;
+    }
+
+    const was = current?.byRule
+      ? 'rule'
+      : current?.mode === 'device'
+        ? 'device'
+        : 'format';
+    const back = skipped[key] && mode === was;
+    setSkipped((previous) => ({ ...previous, [key]: false }));
+
+    if (back) return;
+
+    const last = lastBy[key]?.[mode];
+
+    if (mode === 'rule') {
+      choose(key, choices.followingRule(choices.ruleFor(options, type)));
+    } else if (last) {
+      choose(key, last);
+    } else if (mode === 'format' && current?.byRule) {
+      choose(key, choices.normalise(current));
+    } else {
+      choose(
+        key,
+        choices.switchMode({
+          choice: current,
+          mode,
+          options,
+          profiles: (profiles ?? []).map((profile) => profile.name),
+          type,
+        }),
+      );
+    }
+  };
+
+  // what the dialog converts in: each group, or for a split one, one item per
+  // file, keyed under the group's
+  const units = (groups ?? []).flatMap((group) =>
+    split[group.key]
+      ? group.files.map((file) => ({
+          ...group,
+          files: [file],
+          key: `${group.key}/${file.id}`,
+          parent: group.key,
+        }))
+      : [{ ...group, parent: null }],
+  );
+
+  // a group split: each file starts from the group's choice, as it was, and
+  // the group's own is kept for when they are put back together
+  const splitGroup = (group) => {
+    const copy = (map) =>
+      Object.fromEntries(
+        group.files.map((file) => [
+          `${group.key}/${file.id}`,
+          map[`${group.key}/${file.id}`] ?? map[group.key],
+        ]),
+      );
+
+    setChosen((previous) => ({ ...previous, ...copy(previous) }));
+    setLastBy((previous) => ({ ...previous, ...copy(previous) }));
+    setSkipped((previous) => ({ ...previous, ...copy(previous) }));
+    setSplit((previous) => ({ ...previous, [group.key]: true }));
+  };
+
+  const ids = units.flatMap(({ key }) => ready[key] ?? []);
+  // a group's answer is awaited until it says which files it converts
+  const pending = !chosen || units.some(({ key }) => ready[key] == null);
 
   const send = async () => {
     setSending(true);
 
     try {
       // a type with a rule starts from it every time: a choice made for it here
-      // is for this time only
-      for (const { extension, key, type } of groups) {
-        if (!choices.ruleFor(options, type)) {
-          choices.rememberChoice(extension, chosen[key]);
+      // is for this time only. one without is saved only when asked, and a
+      // saved one unticked is forgotten
+      for (const { extension, key, parent, type } of units) {
+        // a skipped group changes nothing saved either, nor does one file of
+        // a split group: a choice is kept for a type, not a file
+        if (!parent && !skipped[key] && !choices.ruleFor(options, type)) {
+          if (remember[key]) {
+            choices.rememberChoice(extension, chosen[key]);
+          } else {
+            choices.forgetChoice(extension);
+          }
         }
       }
 
       const responses = await Promise.all(
-        groups
+        units
           .filter(({ key }) => (ready[key] ?? []).length > 0)
           .map(({ key }) =>
             conversion.convert(ready[key], choices.targetOf(chosen[key])),
@@ -653,6 +1059,39 @@ export const ConvertDialog = ({ files, onClose, options }) => {
     }
   };
 
+  const renderUnit = ({ extension, files: grouped, key, parent, type }) => (
+    <ConvertGroup
+      choice={chosen[key]}
+      extension={extension}
+      files={grouped}
+      groupKey={key}
+      key={key}
+      known={known}
+      onChoice={(choice) => choose(key, choice)}
+      onMode={(mode) => switchTo({ key, mode, type: type ?? extension })}
+      onPreviewed={onPreviewed}
+      onRemember={
+        parent
+          ? undefined
+          : (checked) =>
+              setRemember((previous) => ({ ...previous, [key]: checked }))
+      }
+      onSplit={
+        parent
+          ? undefined
+          : () => splitGroup((groups ?? []).find((group) => group.key === key))
+      }
+      profiles={profiles}
+      remember={remember[key]}
+      rule={choices.ruleFor(options, type)}
+      rules={rules}
+      saved={parent ? false : saved[key]}
+      showSkip={units.length > 1}
+      skipped={Boolean(skipped[key])}
+      type={type}
+    />
+  );
+
   return (
     <Modal
       className="conversion-dialog"
@@ -661,12 +1100,15 @@ export const ConvertDialog = ({ files, onClose, options }) => {
       size="small"
     >
       <Modal.Header>
-        {shown.length === 1
-          ? 'Convert 1 file'
-          : `Convert ${shown.length} files`}
+        Convert
+        <span className="conversion-header-count">
+          {shown.length === 1 ? '1 file' : `${shown.length} files`}
+        </span>
       </Modal.Header>
-      <Modal.Content scrolling>
-        <ConvertNote rules={rules} />
+      {/* not a scrolling content: its overflow would clip an open menu, which
+          draws over the dialog's edges instead; a long list of files scrolls
+          within its group */}
+      <Modal.Content>
         {files.length > shown.length && (
           <p className="conversion-why">
             {`The first ${shown.length} of ${files.length} are shown and converted; convert the rest in another go.`}
@@ -680,45 +1122,47 @@ export const ConvertDialog = ({ files, onClose, options }) => {
           />
         )}
         {chosen &&
-          groups.map(({ extension, files: grouped, key, type }) => (
-            <ConvertGroup
-              choice={chosen[key]}
-              extension={extension}
-              files={grouped}
-              groupKey={key}
-              key={key}
-              known={known}
-              onChoice={(choice) => choose(key, choice)}
-              onMode={(mode) =>
-                choose(
-                  key,
-                  choices.switchMode({
-                    choice: chosen[key],
-                    mode,
-                    options,
-                    profiles: (profiles ?? []).map((profile) => profile.name),
-                    type,
-                  }),
-                )
-              }
-              onPreviewed={onPreviewed}
-              profiles={profiles}
-              rule={choices.ruleFor(options, type)}
-              type={type}
-            />
-          ))}
+          (groups ?? []).map((group) =>
+            split[group.key] ? (
+              <div
+                className="conversion-split-set"
+                key={group.key}
+              >
+                <div className="conversion-split-bar">
+                  <span>
+                    {`${group.extension ? `.${group.extension}` : 'No extension'}, ${group.files.length} files, each chosen on its own`}
+                  </span>
+                  <Checkbox
+                    checked
+                    className="conversion-split"
+                    label="Choose for each file"
+                    onChange={() =>
+                      setSplit((previous) => ({
+                        ...previous,
+                        [group.key]: false,
+                      }))
+                    }
+                  />
+                </div>
+                {units
+                  .filter((unit) => unit.parent === group.key)
+                  .map((unit) => renderUnit(unit))}
+              </div>
+            ) : (
+              renderUnit({ ...group, parent: null })
+            ),
+          )}
       </Modal.Content>
       <Modal.Actions>
         <Button onClick={onClose}>Cancel</Button>
         <Button
-          color="olive"
-          content={
-            ids.length === 1 ? 'Convert 1 file' : `Convert ${ids.length} files`
-          }
-          disabled={ids.length === 0 || sending}
+          className="conversion-submit"
+          content={convertLabel({ count: ids.length, pending })}
+          disabled={pending || ids.length === 0 || sending}
           icon="exchange"
           loading={sending}
           onClick={send}
+          primary
         />
       </Modal.Actions>
     </Modal>

@@ -72,6 +72,85 @@ const LOSSY_SOURCES = new Set(['aac', 'mp3', 'ogg', 'opus', 'wma']);
 export const isLossySource = (type) => LOSSY_SOURCES.has(type);
 
 /**
+ * The highest sample rate, bit depth and bitrate among a group's files, where
+ * every file's is known: no copy is raised above its source, so nothing above
+ * these is worth offering. Null for one not known for every file. `same`
+ * holds a value every file has alike, which "same as the source" then is.
+ * @param {object[]} sources - The files' sources, as the server describes them.
+ * @returns {object} The ceilings, and `same`.
+ */
+export const sourceCeilings = (sources) => {
+  const highest = (key) => {
+    const values = sources
+      .map((source) => source?.[key])
+      .filter((value) => Number.isFinite(value) && value > 0);
+
+    return values.length > 0 && values.length === sources.length
+      ? Math.max(...values)
+      : null;
+  };
+
+  const alike = (key) => {
+    const top = highest(key);
+
+    return top !== null && sources.every((source) => source[key] === top)
+      ? top
+      : null;
+  };
+
+  return {
+    bitDepth: highest('bitDepth'),
+    bitrate: highest('bitrate'),
+    same: {
+      bitDepth: alike('bitDepth'),
+      bitrate: alike('bitrate'),
+      sampleRate: alike('sampleRate'),
+    },
+    sampleRate: highest('sampleRate'),
+  };
+};
+
+/**
+ * "Same as the source" and the one value every file has, as one option: the
+ * value's own, marked as the source's own ("44.1 kHz (unchanged)").
+ * @param {object[]} options - The options, the first "same as the source".
+ * @param {?number} same - The value every file has, where they agree.
+ * @returns {object[]} The options.
+ */
+export const mergeSame = (options, same) => {
+  const match = options.find((option) => option.value === same);
+
+  if (!Number.isFinite(same) || !match) return options;
+
+  return options
+    .filter((option) => option !== match)
+    .map((option) =>
+      typeof option.value === 'number'
+        ? option
+        : { ...option, text: `${match.text} (unchanged)` },
+    );
+};
+
+/**
+ * Options at or below a ceiling, the "same as the source" one kept; all of
+ * them where the ceiling is not known or would leave none.
+ * @param {object[]} options - The options, each with a numeric `value` or SAME.
+ * @param {?number} ceiling - The highest worth offering.
+ * @returns {object[]} The options offered.
+ */
+export const upTo = (options, ceiling) => {
+  if (!Number.isFinite(ceiling)) return options;
+
+  const kept = options.filter(
+    (option) => typeof option.value !== 'number' || option.value <= ceiling,
+  );
+
+  return kept.some((option) => typeof option.value === 'number')
+    ? kept
+    : options;
+};
+
+/**
  * The sample rates a format can be written at, as the server takes them.
  * @param {string} format - The format.
  * @returns {number[]} The rates, in Hz.
@@ -262,6 +341,33 @@ export const readChoice = (extension, { profiles, storage = store() } = {}) =>
   normalise(readAll(storage)[keyOf(extension)], profiles);
 
 /**
+ * Whether a choice is saved for files of this extension.
+ * @param {string} extension - The extension, without its dot.
+ * @param {object} [storage] - The store.
+ * @returns {boolean} Whether one is.
+ */
+export const hasSavedChoice = (extension, storage = store()) =>
+  Boolean(keyOf(extension) && readAll(storage)[keyOf(extension)]);
+
+/**
+ * Forgets the choice saved for files of this extension, where there is one.
+ * @param {string} extension - The extension, without its dot.
+ * @param {object} [storage] - The store.
+ */
+export const forgetChoice = (extension, storage = store()) => {
+  if (!hasSavedChoice(extension, storage)) return;
+
+  const rest = { ...readAll(storage) };
+  delete rest[keyOf(extension)];
+
+  try {
+    storage?.setItem(CHOICES_KEY, JSON.stringify(rest));
+  } catch {
+    // a full or blocked store keeps it, which costs nothing
+  }
+};
+
+/**
  * Remembers a choice for files of this extension in this browser.
  * @param {string} extension - The extension, without its dot.
  * @param {object} choice - The choice.
@@ -295,12 +401,25 @@ export const rememberChoice = (extension, choice, storage = store()) => {
  * @param {string} [params.type] - The files' type, where the server has said.
  * @returns {object} The choice.
  */
+/**
+ * The choice that follows a rule, marked as following it (`byRule`), which
+ * the dialog shows as "Your rule" pressed. Any change to it goes through
+ * `normalise`, which drops the mark: an edited rule is a one-off.
+ * @param {object} [rule] - The rule.
+ * @returns {?object} The choice, or null without a rule.
+ */
+export const followingRule = (rule) => {
+  const choice = rule ? ruleChoice(rule) : null;
+
+  return choice ? { ...choice, byRule: true } : null;
+};
+
 export const choiceFor = ({ extension, options, profiles, storage, type }) => {
   if (followsRules(options)) {
     const rule = ruleFor(options, type);
 
     return (
-      (rule && ruleChoice(rule)) ??
+      followingRule(rule) ??
       readChoice(extension, { profiles, storage }) ??
       LEAVE
     );
@@ -311,6 +430,17 @@ export const choiceFor = ({ extension, options, profiles, storage, type }) => {
     defaultChoice(options, profiles)
   );
 };
+
+/**
+ * An exact-format choice with one part changed, the rest kept where they still
+ * make sense for the format.
+ * @param {object} choice - The choice as it is.
+ * @param {object} change - The part changed: `format`, `sampleRate`,
+ * `bitDepth` or `bitrate`.
+ * @returns {object} The choice.
+ */
+export const changeFormat = (choice, change) =>
+  normalise({ ...choice, ...change, mode: 'format' }) ?? choice;
 
 /**
  * A choice switched to another way of choosing: to a device, the configured
@@ -341,19 +471,13 @@ export const switchMode = ({ choice, mode, options, profiles, type }) => {
 
   if (rule) return ruleChoice(rule) ?? normalise(FALLBACK);
 
-  return configured.mode === 'format' ? configured : normalise(FALLBACK);
-};
+  const start = configured.mode === 'format' ? configured : normalise(FALLBACK);
 
-/**
- * An exact-format choice with one part changed, the rest kept where they still
- * make sense for the format.
- * @param {object} choice - The choice as it is.
- * @param {object} change - The part changed: `format`, `sampleRate`,
- * `bitDepth` or `bitrate`.
- * @returns {object} The choice.
- */
-export const changeFormat = (choice, change) =>
-  normalise({ ...choice, ...change, mode: 'format' }) ?? choice;
+  // a lossy file never becomes lossless: a lossy group starts at MP3 instead
+  return isLossySource(type) && isLosslessFormat(start.format)
+    ? changeFormat(start, { format: 'mp3' })
+    : start;
+};
 
 /**
  * Whether a choice does what the rule does, so the dialog can say the files

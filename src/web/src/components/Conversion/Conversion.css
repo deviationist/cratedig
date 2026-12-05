@@ -1,9 +1,13 @@
-/* a format, its lossless or lossy label, and the rest, on one line */
+/* Colours come from the theme (App.css, `:root.dark`); each fallback is what
+   light mode, which defines none of these, already uses. */
+
+/* a format, its lossless or lossy label, and the rest, on one line where it
+   fits and wrapped where it does not: nothing here is cut off */
 .conversion-audio {
   align-items: center;
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 0.35em;
-  white-space: nowrap;
 }
 
 .conversion-format {
@@ -15,8 +19,31 @@
   text-transform: lowercase;
 }
 
+/* Semantic paints a basic label's background white, with !important, which
+   in the dark theme is a white pill on a dark dialog. The label is its
+   coloured border and text; behind it, whatever it sits on. */
+.conversion-audio .ui.basic.label.conversion-quality {
+  background: transparent !important;
+}
+
 .conversion-detail {
-  opacity: 0.8;
+  white-space: nowrap;
+}
+
+/* what a copy changes from its source: full strength and marked, where what
+   it keeps is quieter */
+.conversion-after .conversion-detail > span:not(.conversion-changed),
+.conversion-pair .conversion-audio + .conversion-audio .conversion-detail > span:not(.conversion-changed) {
+  opacity: 0.75;
+}
+
+/* the mark is a shadow rather than padding, so it takes no room and the comma
+   after a changed value stays beside it */
+.conversion-changed {
+  background: var(--slskd-subtle-background, rgba(0, 0, 0, 0.06));
+  border-radius: 0.2em;
+  box-shadow: 0 0 0 0.2em var(--slskd-subtle-background, rgba(0, 0, 0, 0.06));
+  font-weight: 700;
 }
 
 .conversion-pair {
@@ -36,14 +63,8 @@
   gap: 0.4em;
 }
 
-.conversion-name {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.conversion-verdict,
 .conversion-why {
-  opacity: 0.85;
+  color: var(--slskd-color-subtle, rgba(0, 0, 0, 0.6));
 }
 
 .conversion-failed {
@@ -54,47 +75,265 @@
   cursor: pointer;
 }
 
-/* one extension's files in the dialog: a head, the choice, the previews */
+/* the dialog's header: what it does, then how many files it was opened with */
+.conversion-header-count {
+  color: var(--slskd-color-subtle, rgba(0, 0, 0, 0.6));
+  font-size: 0.8em;
+  font-weight: normal;
+  margin-left: 0.6em;
+}
+
+/* one extension's files in the dialog: a head, the choice, the files */
 .ui.segment.conversion-group {
   margin: 0 0 1em;
+}
+
+.ui.segment.conversion-group:last-child {
+  margin-bottom: 0;
 }
 
 .conversion-group-head {
   align-items: baseline;
   display: flex;
-  gap: 0.6em;
-  margin-bottom: 0.6em;
+  flex-wrap: wrap;
+  gap: 0.25em 0.6em;
+  margin-bottom: 0.75em;
 }
 
 .conversion-extension {
+  font-size: 1.1em;
+  font-weight: 700;
+}
+
+.conversion-count,
+.conversion-type {
+  color: var(--slskd-color-subtle, rgba(0, 0, 0, 0.6));
+}
+
+/* where the group's choice comes from, at the head's far end */
+.conversion-rule {
+  color: var(--slskd-color-subtle, rgba(0, 0, 0, 0.6));
+  font-size: 0.9em;
+  margin-left: auto;
+}
+
+/* the way of choosing, then its fields */
+.conversion-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75em;
+  margin-bottom: 1em;
+}
+
+.conversion-choice .ui.buttons.conversion-modes {
+  align-self: flex-start;
+  flex-wrap: wrap;
+}
+
+/* three fields side by side, each as wide as a third, wrapping on a narrow
+   screen; one, a device, across */
+.conversion-fields {
+  display: grid;
+  gap: 0.75em;
+  grid-template-columns: repeat(auto-fit, minmax(9em, 1fr));
+}
+
+.conversion-fields-device {
+  grid-template-columns: 1fr;
+}
+
+.conversion-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3em;
+  min-width: 0;
+}
+
+.conversion-field-label {
+  color: var(--slskd-color-subtle, rgba(0, 0, 0, 0.6));
+  font-size: 0.85em;
   font-weight: 600;
 }
 
-.conversion-count {
-  opacity: 0.75;
+/* Semantic gives a selection dropdown a 14em least width, which put the third
+   field past the dialog's edge; each takes its column instead */
+.conversion-field .ui.selection.dropdown {
+  min-width: 0;
 }
 
-/* the files' type, where the extension does not say it (an M4A of ALAC) */
-.conversion-type {
-  opacity: 0.85;
+/* an open menu is never taller than the room the field measured for it in the
+   window (see Field), so it draws past the dialog without leaving the window */
+.conversion-field .ui.selection.dropdown .menu {
+  max-height: min(16rem, var(--conversion-menu-room, 16rem));
 }
 
-/* whether the group goes by the rule for its type, at the head's far end */
-.conversion-rule {
-  font-size: 0.9em;
-  margin-left: auto;
-  opacity: 0.75;
+/* A selection menu's items are divided by Semantic's #fafafa, a light rule on
+   the dark menu; the theme's own border colour instead. */
+.conversion-dialog .ui.selection.dropdown .menu > .item {
+  border-top-color: var(--slskd-tertiary-border-color, #fafafa);
 }
 
-/* the way of choosing, then its fields, wrapping on a narrow screen */
-.conversion-choice {
+/* "lossless" or "lossy" beside each format: Semantic's rgba(0,0,0,.4) is
+   faint in light and black on the dark menu. The subtle colour at rest, and
+   the item's own on the highlighted item, whose background is the emphasis
+   colour in the dark theme. */
+.conversion-dialog .ui.dropdown .menu > .item > .description {
+  color: var(--slskd-color-subtle, rgba(0, 0, 0, 0.6));
+}
+
+.conversion-dialog .ui.dropdown .menu > .item:hover > .description,
+.conversion-dialog .ui.dropdown .menu > .selected.item > .description {
+  color: inherit;
+}
+
+/* "Before" and "After" over the files, on the same columns as each pair */
+.conversion-columns,
+.conversion-before-after {
   align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5em;
-  margin-bottom: 0.5em;
+  display: grid;
+  gap: 0.6em;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
 }
 
-.conversion-choice .ui.selection.dropdown {
-  min-width: 10em;
+.conversion-columns {
+  color: var(--slskd-color-subtle, rgba(0, 0, 0, 0.6));
+  font-size: 0.8em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  margin-bottom: 0.3em;
+  text-transform: uppercase;
+}
+
+/* the files, which scroll within the group past a dozen or so: the dialog's
+   content does not scroll, so its menus are not clipped */
+.conversion-files {
+  list-style: none;
+  margin: 0;
+  max-height: 24em;
+  overflow-y: auto;
+  padding: 0;
+}
+
+.conversion-preview {
+  border-top: 1px solid var(--slskd-divider-color);
+  padding: 0.6em 0;
+  /* holds the screen-reader sentence, which is positioned, to its row */
+  position: relative;
+}
+
+.conversion-preview:last-child {
+  padding-bottom: 0;
+}
+
+/* a long name ends in an ellipsis, and shows in full on hover */
+.conversion-name {
+  font-size: 0.92em;
+  font-weight: 600;
+  margin-bottom: 0.2em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversion-side {
+  background: var(--slskd-subtle-background, rgba(0, 0, 0, 0.03));
+  border: 1px solid var(--slskd-divider-color);
+  border-radius: 0.3em;
+  min-width: 0;
+  padding: 0.35em 0.6em;
+}
+
+/* a file not converted: its "after" is quiet */
+.conversion-outcome {
+  color: var(--slskd-color-subtle, rgba(0, 0, 0, 0.6));
+  font-style: italic;
+}
+
+.conversion-outcome > .icon {
+  font-style: normal;
+}
+
+.conversion-after:has(.conversion-outcome) {
+  background: transparent;
+  border-style: dashed;
+}
+
+.conversion-reason {
+  color: var(--slskd-color-subtle, rgba(0, 0, 0, 0.6));
+  font-size: 0.95em;
+  margin-top: 0.6em;
+}
+
+/* the pair as one sentence, for a screen reader only */
+.conversion-sr {
+  border: 0;
+  clip: rect(0 0 0 0);
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+
+/* the opt-in to keep a group's choice for next time, under its settings */
+.conversion-group .conversion-remember.ui.checkbox {
+  margin: 0.25em 0 0.75em;
+  font-size: 0.92em;
+}
+
+.conversion-group .conversion-remember.ui.checkbox label {
+  color: var(--slskd-color-subtle, rgba(0, 0, 0, 0.6));
+}
+
+/* a skipped group: its settings stay as they were, greyed out, and come back
+   when the box is unticked */
+.conversion-choice.conversion-skipped .conversion-fields {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.conversion-choice > .conversion-field-label {
+  display: block;
+  margin-bottom: 0.3em;
+}
+
+/* one divider between the ways, as thin as their outer edge: in dark every
+   button draws its own border (App.css), so two would meet between neighbours */
+:root.dark .conversion-choice .ui.buttons.conversion-modes .button + .button {
+  border-left: none;
+}
+
+/* the rows of the last answer, while the server is asked about a new choice */
+.conversion-files.conversion-checking {
+  opacity: 0.5;
+  transition: opacity 0.15s ease-in;
+}
+
+/* the server's reason is a clause, written to follow "left as it is:"; on a
+   line of its own it starts with a capital */
+.conversion-reason::first-letter {
+  text-transform: uppercase;
+}
+
+/* "Choose for each file", at the right of a group's head */
+.conversion-group-head .conversion-split.ui.checkbox {
+  font-size: 0.92em;
+  margin-left: auto;
+}
+
+/* a split group: a thin bar over its per-file items */
+.conversion-split-set {
+  margin-bottom: 1em;
+}
+
+.conversion-split-bar {
+  align-items: center;
+  color: var(--slskd-color-subtle, rgba(0, 0, 0, 0.6));
+  display: flex;
+  font-size: 0.92em;
+  gap: 0.75em;
+  justify-content: space-between;
+  margin-bottom: 0.4em;
 }

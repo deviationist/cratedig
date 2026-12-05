@@ -264,13 +264,41 @@ to the same rule (`copyQualityOf`): a copy of a lossy source is labelled lossy
 whatever it is sent. A lossy line shows a bitrate, never a depth.
 
 - **Before converting**: the Convert dialog (see *UI*) lists each file under its
-  extension's choice: its format with a `lossless`/`lossy` label and its depth or
-  bitrate and rate, an arrow, the copy with its own label, and the outcome in
-  words (or why it is left or refused). It is asked again of the server each time
-  the choice changes. Only the files the preview says will be converted are sent.
+  extension's choice as a before and after: its format with a `lossless`/`lossy`
+  label and its depth or bitrate and rate, an arrow, and the copy with its own
+  label, the values it changes marked; or, in the copy's place, "Left as it is"
+  or "Not converted". The server's reason is beneath. A screen reader is given
+  each pair as one sentence ("FLAC, lossless, 24-bit, 96 kHz, becomes AIFF,
+  lossless, 24-bit, 48 kHz"; `spokenPreview`). It is asked again of the server
+  each time the choice changes. Only the files the preview says will be
+  converted are sent.
 - **On the result**: the row's control shows the state (waiting, converting,
   done, left, refused, failed), and its tooltip carries the same source and copy
   lines with their labels.
+
+## Tests
+
+Conversion is covered at every layer, and CI (`.github/workflows/ci.yml`) runs
+the server and web suites on every pull request to `main`. A change to
+conversion comes with tests for what it changes, in the file for its layer:
+
+| Layer | File | What it holds |
+|---|---|---|
+| Server | `tests/slskd.Tests.Unit/Transfers/Conversion/ConversionRuleTests.cs` | The decision: convert, leave or refuse, never upwards (rate, depth, bitrate, lossy to lossless), each format's limits |
+| Server | `.../CustomRulesTests.cs` | Rules from `slskd.yml` and from the line grammar, one type in one rule, no lossy type to a lossless format, the old single rule read as one |
+| Server | `.../DeviceProfilesTests.cs` | Each device profile's formats and limits |
+| Server | `.../ConversionServiceTests.cs` | Real files made with ffmpeg: preview, convert, the copy read back with ffprobe, its name, where it goes, the original kept, replaced or removed |
+| Server | `.../ConversionOptionsTests.cs`, `ConversionTargetRequestTests.cs`, `SourceAudioTests.cs` | Validation of the options, of a target asked for per request, and reading ffprobe's answer |
+| Web | `src/web/src/lib/conversion.test.js` | Words and parts shown: before and after, what changed, the sentence a screen reader hears |
+| Web | `src/web/src/lib/conversionChoices.test.js` | Where each group starts (rule, saved choice, leave), what is offered (no lossless for lossy files, nothing above the files' own), saving and forgetting a choice |
+| Web | `src/web/src/components/Conversion/Conversion.test.jsx` | The dialog itself, mounted with the API mocked |
+| Mac app | `macos/Checks/main.swift` (`bin/check-macos`) | The Conversion tab's model: rules, one type in one rule, formats offered by what is ticked, what is sent to the server, settings saved before rules existed |
+
+Run them with `dotnet test tests/slskd.Tests.Unit --filter "FullyQualifiedName~Conversion"`,
+`CI=true npx craco test --watchAll=false src/lib/conversion src/components/Conversion`
+(in `src/web`) and `bin/check-macos`. The tests on real files need `ffmpeg` and
+`ffprobe` on the `PATH` and return early without them; CI installs both, so they
+always run there.
 
 ## API
 
@@ -328,30 +356,51 @@ and an extension holding two types is split: an M4A of ALAC and one of AAC are
 two groups, `.m4a M4A (ALAC)` and `.m4a M4A (AAC)`, since each type has its own
 rule. Each group gets its own choice, made one of three ways:
 
-- **Exact format**: the format (AIFF, WAV, FLAC, ALAC: lossless; MP3, AAC:
-  lossy), the sample rate ("Same rate as the source", or a rate the format takes),
-  and for a lossless format the bit depth ("Same depth as the source", 16, 24,
-  and 32 for AIFF and WAV) or for a lossy one the bitrate (320 down to 96 kbps).
-  Each value reads "or the source's if lower", because the server will not raise
-  a file to meet it.
+- **Exact format**: three labelled selects side by side: Format (AIFF, WAV,
+  FLAC, ALAC: lossless; MP3, AAC: lossy; a lossy group is offered only MP3 and
+  AAC), Sample rate ("Same as the source", or a rate the format takes), and for
+  a lossless format Bit depth ("Same as the source", 16, 24, and 32 for AIFF and
+  WAV) or for a lossy one Bitrate (320 down to 96 kbps). That the server never
+  raises a file to meet a value is said once, in the Mac app's Conversion tab.
 - **Compatible with**: a device, from `GET /conversions/profiles` (so a profile
   added later appears with no change here).
-- **Leave as it is**: nothing is converted, and nothing is asked of the server.
+
+The ways sit in one row under a "Convert to" label, as the selects sit under
+theirs: **Your rule** (only where a rule covers the group's type), **Exact
+format**, **Compatible with**, and, where the dialog has more than one group,
+**Skip this file** or **Skip these 3 files** (with one group, skipping it leaves
+nothing to convert, which is Cancel). Under Your rule the selects show the
+rule's values, and changing one makes it a one-off Exact format. A skipped
+group's settings stay as they were, greyed out; it asks the server nothing,
+converts nothing and changes no saved choice, and pressing its way again brings
+it back.
 
 Each group's previews are asked again whenever its choice changes; an answer to
 a choice no longer made is dropped. Convert sends, per group, only the files its
-preview says will be converted, with that group's target, and names the total.
+preview says will be converted, with that group's target. Its button names the
+total ("Convert 3 files"), says "Nothing to convert" (disabled) where no file
+would be, and "Checking files" while a group's answer is awaited.
+
+The dialog's content does not scroll, so an open menu draws past the dialog's
+edges as a native select does; it opens upward where the window has more room
+above, and is never taller than the room it has. A group's file list scrolls
+within the group past about a dozen files, and a dialog taller than the window
+scrolls as a whole.
 
 ### Where each group starts
 
 Where the server converts by rules, a group starts from the rule for its type,
-as the exact format that rule writes (its format, rate, depth and bitrate), and
-its head says "By your rule for FLAC"; changed, it says "For this time only, not
-your rule for FLAC", and the choice is not remembered, so the next conversion
-starts from the rule again. A type in no rule starts from the choice last used
-for its extension in this browser, or else is left as it is ("Left as it is: no
-rule converts M4A (ALAC)"). Where the server converts for a device, a group
-starts from the choice last used for its extension, or else that device. The
+as the exact format that rule writes (its format, rate, depth and bitrate), with
+Your rule pressed; changed, it is a one-off, not remembered, so the next
+conversion starts from the rule again. A type in no rule starts from the choice saved
+for its extension, or else is left as it is ("no rule converts M4A (ALAC)"), and
+its head says nothing, or "Your saved choice" where it started from one. Where
+the server converts for a device, a group starts from the choice saved for its
+extension, or else that device. A choice is saved only when "Remember this
+choice for .m4a files" is ticked, under a group with no rule; the box starts
+ticked where a choice is already saved, and unticked it forgets it when Convert
+is pressed. (Saved in the page's own storage, in a browser or the Mac app
+alike, so the words name neither.) There is no explanation above the groups. The
 rules are read from the options (`transfers.conversion.rulesInEffect`), never
 kept in the browser.
 

@@ -3,18 +3,24 @@ import {
   choiceFor,
   CHOICES_KEY,
   defaultChoice,
+  followingRule,
   followsRules,
+  forgetChoice,
+  hasSavedChoice,
   isLossySource,
   isRuleChoice,
   LEAVE,
+  mergeSame,
   normalise,
   ratesFor,
   readChoice,
   rememberChoice,
   ruleChoice,
   ruleFor,
+  sourceCeilings,
   switchMode,
   targetOf,
+  upTo,
 } from './conversionChoices';
 
 const memory = (initial = {}) => {
@@ -220,15 +226,16 @@ describe('starting from the rules', () => {
 
     expect(
       choiceFor({ extension: 'flac', options, storage, type: 'flac' }),
-    ).toEqual({ ...aiff, bitDepth: 24 });
+    ).toEqual({ ...aiff, bitDepth: 24, byRule: true });
     expect(
       choiceFor({ extension: 'wav', options, storage, type: 'wav' }),
-    ).toEqual({ ...aiff, bitDepth: 24 });
+    ).toEqual({ ...aiff, bitDepth: 24, byRule: true });
     expect(
       choiceFor({ extension: 'm4a', options, storage, type: 'aac' }),
     ).toEqual({
       bitDepth: null,
       bitrate: 256,
+      byRule: true,
       format: 'mp3',
       mode: 'format',
       sampleRate: null,
@@ -262,7 +269,7 @@ describe('starting from the rules', () => {
     );
     expect(
       choiceFor({ extension: 'flac', options, storage, type: 'flac' }),
-    ).toEqual({ ...aiff, bitDepth: 24 });
+    ).toEqual({ ...aiff, bitDepth: 24, byRule: true });
 
     // and with no rules at all, every type is left unless remembered
     expect(
@@ -368,5 +375,113 @@ describe('lossy source types', () => {
     for (const type of ['flac', 'wav', 'aiff', 'alac', 'ape', 'wv', 'm4a']) {
       expect(isLossySource(type)).toBe(false);
     }
+  });
+});
+
+describe('switching a lossy group to an exact format', () => {
+  it('starts at MP3, not at a lossless format it cannot become', () => {
+    const choice = switchMode({
+      choice: LEAVE,
+      mode: 'format',
+      options: { format: 'aiff', target: 'custom' },
+      profiles: [],
+      type: 'mp3',
+    });
+
+    expect(choice).toMatchObject({ format: 'mp3', mode: 'format' });
+    expect(
+      switchMode({
+        choice: LEAVE,
+        mode: 'format',
+        options: { format: 'aiff', target: 'custom' },
+        profiles: [],
+        type: 'flac',
+      }).format,
+    ).not.toBe('mp3');
+  });
+});
+
+describe('what is worth offering for a group', () => {
+  it('goes no higher than the highest its files have, where every file is known', () => {
+    expect(
+      sourceCeilings([
+        { bitDepth: 24, sampleRate: 44_100 },
+        { bitDepth: 16, sampleRate: 48_000 },
+      ]),
+    ).toMatchObject({ bitDepth: 24, bitrate: null, sampleRate: 48_000 });
+    expect(
+      sourceCeilings([{ sampleRate: 44_100 }, { sampleRate: 44_100 }]).same
+        .sampleRate,
+    ).toBe(44_100);
+    expect(
+      mergeSame(
+        [
+          { text: 'Same as the source', value: 'same' },
+          { text: '32 kHz', value: 32_000 },
+          { text: '44.1 kHz', value: 44_100 },
+        ],
+        44_100,
+      ),
+    ).toEqual([
+      { text: '44.1 kHz (unchanged)', value: 'same' },
+      { text: '32 kHz', value: 32_000 },
+    ]);
+    // one file not known yet: nothing capped
+    expect(
+      sourceCeilings([{ sampleRate: 44_100 }, undefined]).sampleRate,
+    ).toBeNull();
+
+    const options = [
+      { value: 'same' },
+      { value: 44_100 },
+      { value: 48_000 },
+      { value: 96_000 },
+    ];
+
+    expect(upTo(options, 44_100).map((option) => option.value)).toEqual([
+      'same',
+      44_100,
+    ]);
+    expect(upTo(options, null)).toBe(options);
+    // a ceiling under every value leaves them all, rather than none
+    expect(upTo(options, 22_050)).toBe(options);
+  });
+});
+
+describe('a saved choice, kept only when asked', () => {
+  it('is saved, known, and forgotten for its extension alone', () => {
+    const storage = memory();
+    const choice = {
+      bitDepth: null,
+      bitrate: null,
+      format: 'flac',
+      mode: 'format',
+      sampleRate: null,
+    };
+
+    expect(hasSavedChoice('aiff', storage)).toBe(false);
+
+    rememberChoice('aiff', choice, storage);
+    rememberChoice('wav', choice, storage);
+
+    expect(hasSavedChoice('aiff', storage)).toBe(true);
+
+    forgetChoice('aiff', storage);
+
+    expect(hasSavedChoice('aiff', storage)).toBe(false);
+    expect(hasSavedChoice('wav', storage)).toBe(true);
+  });
+});
+
+describe('following a rule', () => {
+  it('is marked, and any change makes it a one-off', () => {
+    const rule = { bitDepth: 24, format: 'aiff', from: ['flac'] };
+    const followed = followingRule(rule);
+
+    expect(followed).toMatchObject({ byRule: true, format: 'aiff' });
+    expect(followingRule(null)).toBeNull();
+    expect(
+      changeFormat(followed, { sampleRate: 44_100 }).byRule,
+    ).toBeUndefined();
   });
 });
