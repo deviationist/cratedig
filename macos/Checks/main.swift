@@ -290,6 +290,30 @@ check(choice.environment == ["SLSKD_CONVERSION_TARGET": "pioneer-xdj-rx2", "SLSK
 check(ConversionProfile(["name": "pioneer-cdj-3000", "label": "Pioneer DJ CDJ-3000"])?.label == "Pioneer DJ CDJ-3000",
       "a DJ player is read as the server lists it")
 check(ConversionProfile(["label": "no name"]) == nil, "and one without a name is not one")
+let cdj = ConversionProfile(["name": "pioneer-cdj-3000", "label": "Pioneer DJ CDJ-3000", "brand": "Pioneer DJ",
+                             "model": "CDJ-3000", "maker": "AlphaTheta", "kind": "hardware"])
+check(cdj?.brand == "Pioneer DJ" && cdj?.model == "CDJ-3000", "a DJ player is grouped by the brand on it, not its maker")
+let older = ConversionProfile(["name": "acme-one", "label": "Acme One", "maker": "Acme", "kind": "hardware"])
+check(older?.brand == "Acme" && older?.model == "Acme One", "a server from before brands: the maker heads it, by its label")
+check(ConversionProfile(["name": "serato-dj-pro", "label": "Serato DJ Pro", "kind": "software"])?.brand == "Software",
+      "and its software goes under Software")
+let devices = [
+    ("Software", "Traktor Pro"), ("Pioneer DJ", "XDJ-RX"), ("Software", "rekordbox"), ("Denon DJ", "SC6000"),
+    ("Pioneer DJ", "CDJ-3000"), ("AlphaTheta", "XDJ-AZ"), ("Software", "Serato DJ Pro"), ("Pioneer DJ", "CDJ-2000"),
+].map { brand, model in
+    ConversionProfile(name: "\(brand)-\(model)".lowercased(), label: brand == "Software" ? model : "\(brand) \(model)",
+                      brand: brand, model: model)
+}
+let grouped = ConversionProfileGroup.grouped(devices)
+check(grouped.map(\.brand) == ["AlphaTheta", "Denon DJ", "Pioneer DJ", "Software"],
+      "device brands are listed A to Z, Software last: \(grouped.map(\.brand))")
+check(grouped.first(where: { $0.brand == "Pioneer DJ" })?.profiles.map(\.model) == ["CDJ-2000", "CDJ-3000", "XDJ-RX"],
+      "a brand's models are listed A to Z")
+check(grouped.last?.profiles.map(\.model) == ["rekordbox", "Serato DJ Pro", "Traktor Pro"],
+      "software by its full name, A to Z whatever its case: \(grouped.last?.profiles.map(\.model) ?? [])")
+check(grouped.first(where: { $0.brand == "Pioneer DJ" })?.profiles.first?.label == "Pioneer DJ CDJ-2000",
+      "and each keeps its full label")
+check(ConversionProfileGroup.grouped([]).isEmpty, "no profiles, no groups")
 
 // MARK: - Now Playing, as the page reports it
 

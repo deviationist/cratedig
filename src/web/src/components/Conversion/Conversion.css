@@ -161,10 +161,11 @@
   min-width: 0;
 }
 
-/* an open menu is never taller than the room the field measured for it in the
-   window (see Field), so it draws past the dialog without leaving the window */
+/* an open menu may grow to the room the field measured for it in the window,
+   on the side with more (see Field), so it draws past the dialog without
+   leaving the window; 16rem, Semantic's own, until it is measured */
 .conversion-field .ui.selection.dropdown .menu {
-  max-height: min(16rem, var(--conversion-menu-room, 16rem));
+  max-height: var(--conversion-menu-room, 16rem);
 }
 
 /* A selection menu's items are divided by Semantic's #fafafa, a light rule on
@@ -186,6 +187,82 @@
   color: inherit;
 }
 
+/* The Device menu's brand headings. Semantic takes each as a disabled item,
+   faded and highlighted under the pointer; a heading instead: bold, small, in
+   the subtle colour, never highlighted. */
+.conversion-dialog .ui.selection.dropdown .menu > .item.conversion-menu-heading,
+.conversion-dialog
+  .ui.selection.dropdown
+  .menu
+  > .item.conversion-menu-heading:hover {
+  background: none;
+  color: var(--slskd-color-subtle, rgba(0, 0, 0, 0.6));
+  cursor: default;
+  font-size: 0.85em;
+  font-weight: 700;
+  opacity: 1;
+}
+
+/* each device indented under its brand's heading; Semantic sets a selection
+   item's padding as important, so this must be too */
+.conversion-dialog .ui.selection.dropdown .menu > .item.conversion-menu-device {
+  padding-left: 2em !important;
+}
+
+/* Where the browser has CSS anchor positioning (Chromium, and WebKit from
+   Safari 26), it places each open menu against its select and the window: on
+   the side with more room, moving to the other side as the dialog scrolls or
+   the window changes, and never past the window's edge. Field asks the same
+   question in script and marks the dialog and its fields; without it, Field
+   measures the room as a menu opens (the rules above), and none of this
+   applies. */
+@supports (anchor-name: --a) {
+  .conversion-field-anchored .ui.selection.dropdown {
+    anchor-name: var(--conversion-anchor);
+  }
+
+  /* Semantic joins an open select to its menu below it, square corners
+     between; the menu may be above it here, so the select keeps its corners
+     and the menu stands apart with its own border */
+  .conversion-field-anchored .ui.active.selection.dropdown {
+    border-radius: 0.28571429rem !important;
+  }
+
+  /* Below the select and as wide as it (the area under its own column: the
+     position area is the menu's containing block, so 100% is its width, and
+     its height the room there), 4px from it and at least 12px from the
+     window's edge. flip-block moves it, margins and all, above the select
+     when it does not fit below.
+
+     Whether it fits is what decides the side, and a menu that shrank to any
+     room would always fit, so it may not shrink below the least of: its
+     entries' height (--conversion-menu-entries rows of about 2.5rem, so a
+     short menu is never stretched past its entries), and a little under half
+     the window beside the select. The side with more room always has that
+     half, so when the side it is on falls below it, the other side, now the
+     larger, takes the menu. Browsers keep the side that last fitted while it
+     still fits, so this, rather than position-try-order, picks the side. */
+  .conversion-field.conversion-field-anchored .ui.selection.dropdown .menu {
+    position: fixed;
+    position-anchor: var(--conversion-anchor);
+    position-area: bottom center;
+    position-try-fallbacks: flip-block;
+    position-visibility: anchors-visible;
+    inset: auto;
+    margin: 4px 0 12px;
+    width: 100%;
+    min-width: 0;
+    min-height: min(
+      calc(var(--conversion-menu-entries, 1) * 2.5rem),
+      calc(50vh - anchor-size(height) / 2 - 20px)
+    );
+    max-height: calc(100% - 16px);
+    border-top-width: 1px !important;
+    border-radius: 0.28571429rem;
+  }
+
+}
+
 /* "Before" and "After" over the files, on the same columns as each pair */
 .conversion-columns,
 .conversion-before-after {
@@ -204,8 +281,9 @@
   text-transform: uppercase;
 }
 
-/* the files, which scroll within the group past a dozen or so: the dialog's
-   content does not scroll, so its menus are not clipped */
+/* the files, which scroll within the group past a dozen or so where the
+   dialog's content does not scroll (without anchored menus: see the
+   @supports rules above), so its menus are not clipped */
 .conversion-files {
   list-style: none;
   margin: 0;
@@ -352,4 +430,76 @@
   gap: 0.75em;
   justify-content: space-between;
   margin-bottom: 0.4em;
+}
+
+/* A menu is fixed against the window, whether the browser anchors it or the
+   field places it, and that holds only where nothing around it makes itself
+   the containing block instead: Semantic gives the modal `will-change:
+   transform` and the page dimmer a `perspective`, either of which would hold
+   the menu inside them. */
+.ui.page.dimmer:has(> .ui.modal.conversion-dialog-fitted) {
+  perspective: none;
+}
+
+.ui.modal.conversion-dialog-fitted {
+  will-change: auto;
+}
+
+/* nor the select itself: Semantic's opening transition leaves it an identity
+   transform (matrix(1, 0, 0, 1, 0, 0)), which still makes it the frame of its
+   fixed menu, so the menu landed its select's own offset away */
+.conversion-dialog-fitted .conversion-field .ui.selection.dropdown {
+  transform: none !important;
+}
+
+/* The dialog grows with its content up to the window, with the same margin
+   above and below (Semantic's scrolling-modal margin, 1rem), and only its
+   content scrolls, between the header and the buttons: a menu, placed against
+   the window, is not clipped by that scrolling. */
+.ui.modal.conversion-dialog-fitted.transition.visible {
+  display: flex !important;
+  flex-direction: column;
+  margin: 1rem auto;
+  max-height: calc(100dvh - 2rem);
+}
+
+.ui.modal.conversion-dialog-fitted > .header,
+.ui.modal.conversion-dialog-fitted > .actions {
+  flex: none;
+}
+
+.ui.modal.conversion-dialog-fitted > .content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* the content scrolls as a whole, so a group's files need no scroll of their
+   own */
+.conversion-dialog-fitted .conversion-files {
+  max-height: none;
+  overflow-y: visible;
+}
+
+/* Where the browser cannot anchor it, an open menu is placed by its field
+   (see Field): fixed against the window at its select, as wide as it, on the
+   side with more room, placed again as anything scrolls or the window
+   changes. The select keeps its corners, as the menu may be above it. */
+.conversion-field-floating .ui.active.selection.dropdown {
+  border-radius: 0.28571429rem !important;
+}
+
+.conversion-field-floating .ui.selection.dropdown .menu {
+  position: fixed;
+  top: var(--conversion-menu-top, auto) !important;
+  bottom: var(--conversion-menu-bottom, auto) !important;
+  left: var(--conversion-menu-left, auto) !important;
+  right: auto !important;
+  width: var(--conversion-menu-width, 100%) !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  max-height: var(--conversion-menu-room, 16rem);
+  border-top-width: 1px !important;
+  border-radius: 0.28571429rem !important;
 }

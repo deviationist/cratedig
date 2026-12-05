@@ -152,8 +152,10 @@ which is not a format conversion knows (aiff, wav, ...)".
 
 A profile holds:
 
-- `name` (as `target` names it), `label`, `maker` (the company: AlphaTheta for
-  its Pioneer DJ and AlphaTheta products), `kind` (`hardware` or `software`),
+- `name` (as `target` names it), `label`, `brand` and `model` (the heading a
+  device menu lists it under, and the name under that heading: see below),
+  `maker` (the company: AlphaTheta for its Pioneer DJ and AlphaTheta products),
+  `kind` (`hardware` or `software`),
   `covers` (the model and firmware or software version the limits are for) and
   `sources` (the maker's documents, each with the day it was last read; the
   first is `source`);
@@ -172,10 +174,17 @@ a WAV loses, and MP3 is the one lossy format every one of them lists. A file in
 a format the device plays but outside its limits keeps its format and comes down
 to the limit (see *The decision*).
 
-The server lists the profiles sorted by label, case ignored, and the Convert
-dialog's "Compatible with" menu and the Mac app's "Convert for" picker show them
-as they come; the order in the file does not matter. The tables below are in the
-same order.
+The server lists the profiles sorted by label, case ignored; the order in the
+file does not matter, and the tables below are in the same order. The Convert
+dialog's "Compatible with" menu and the Mac app's "Convert for" picker group
+them: a heading per `brand`, brands A to Z with Software last, and under each
+its devices by `model`, A to Z, case ignored. `brand` is the brand on the
+product, not the company: "Pioneer DJ" for a Pioneer DJ player, though
+AlphaTheta makes it, so `maker` cannot stand in for it. For hardware the label
+is the brand and the model ("Pioneer DJ" and "CDJ-3000" make "Pioneer DJ
+CDJ-3000"); every software profile has the brand "Software" and its full
+product name as the model ("Serato DJ Pro"). The loader refuses a software
+profile under any other brand, and hardware under "Software".
 
 ### Profiles
 
@@ -308,9 +317,14 @@ XDJ-RX3; WAV, AIFF, MP3 and AAC only on every other unit. It says nothing of
    page, or the maker's FAQ or support article. Not a forum, a retailer or a
    manual mirror.
 2. Edit `src/slskd/Transfers/Conversion/device-profiles.json`: one object per
-   device, every profile field written out (`name`, `label`, `maker`, `kind`,
-   `covers`, `sources`, `plays`, `losslessTarget`, `lossyTarget`, `maxChannels`,
-   `id3Version`, `maxArtwork`, `jpegArtworkOnly`). In `plays`, one entry per
+   device, every profile field written out (`name`, `label`, `brand`, `model`,
+   `maker`, `kind`, `covers`, `sources`, `plays`, `losslessTarget`,
+   `lossyTarget`, `maxChannels`, `id3Version`, `maxArtwork`, `jpegArtworkOnly`).
+   `brand` is the brand printed on the device as the label starts with it
+   ("Pioneer DJ", "AlphaTheta", "Denon DJ"), or "Software" for DJ software;
+   `model` is the label without that brand ("XDJ-RX3"), or for software the
+   full product name, as the label. A new brand gets its own heading in the
+   device menus with no other change. In `plays`, one entry per
    format the maker lists, with only the limits it states: `sampleRates` (Hz),
    `bitDepths` for a lossless format, `minBitrate` and `maxBitrate` (kbps) for a
    lossy one; leave a limit out where none is stated, or hold it to one stated
@@ -485,14 +499,17 @@ always run there.
 
 The profiles list is one shape for every profile, every field always present
 (null where it does not apply or the maker states no limit), so a page can lay
-the devices side by side by format. `name`, `label`, `covers`, `source` and
-`plays` are what the Convert dialog and the Mac app read; the rest was added
-beside them.
+the devices side by side by format. `name`, `label`, `brand`, `model`,
+`covers`, `source` and `plays` are what the Convert dialog and the Mac app read;
+the rest was added beside them. The list stays sorted by label; each client
+groups it by brand.
 
 ```json
 {
   "name": "pioneer-cdj-3000",
   "label": "Pioneer DJ CDJ-3000",
+  "brand": "Pioneer DJ",
+  "model": "CDJ-3000",
   "maker": "AlphaTheta",
   "kind": "hardware",
   "covers": "CDJ-3000 playing from USB or SD, per its Instruction Manual (DRI1586A)",
@@ -513,6 +530,9 @@ beside them.
 }
 ```
 
+- `brand`: the heading a device menu lists it under, the brand on the product
+  ("Pioneer DJ"), or "Software" for every software profile. `model`: the name
+  shown under that heading ("CDJ-3000"; for software, its full name).
 - `kind`: `hardware` or `software`. `maker`: the company (AlphaTheta for its
   Pioneer DJ products).
 - `sources`: every maker's document the limits came from, `checked` the day it
@@ -637,7 +657,13 @@ rule. Each group gets its own choice, made one of three ways:
   WAV) or for a lossy one Bitrate (320 down to 96 kbps). That the server never
   raises a file to meet a value is said once, in the Mac app's Conversion tab.
 - **Compatible with**: a device, from `GET /conversions/profiles` (so a profile
-  added later appears with no change here).
+  added later appears with no change here). The Device menu has a heading per
+  brand (AlphaTheta, Denon DJ, Pioneer DJ, then Software) and that brand's
+  devices under it, indented, by model; closed, it shows the chosen device's
+  full label ("Pioneer DJ XDJ-RX"). A heading cannot be chosen, the arrow keys
+  pass over it, and a screen reader hears each device with its brand ("Pioneer
+  DJ, XDJ-RX") instead of the heading (`groupProfiles` in
+  `lib/conversionChoices.js`).
 
 The ways sit in one row under a "Convert to" label, as the selects sit under
 theirs: **Your rule** (only where a rule covers the group's type), **Exact
@@ -655,11 +681,28 @@ preview says will be converted, with that group's target. Its button names the
 total ("Convert 3 files"), says "Nothing to convert" (disabled) where no file
 would be, and "Checking files" while a group's answer is awaited.
 
-The dialog's content does not scroll, so an open menu draws past the dialog's
-edges as a native select does; it opens upward where the window has more room
-above, and is never taller than the room it has. A group's file list scrolls
-within the group past about a dozen files, and a dialog taller than the window
-scrolls as a whole.
+An open menu draws past the dialog's edges as a native select does, on the
+side of the window with more room, and may grow to all of that room, less a
+small margin, so a long menu such as Device shows as much as fits. How depends
+on the browser (`anchorsMenus` in `Conversion.jsx`, and the `@supports` rules
+in `Conversion.css`, which ask the same question):
+
+- **With CSS anchor positioning** (Chromium, and WebKit from Safari 26, so the
+  Mac app): the browser places each menu against its select and the window
+  (`position: fixed`, `position-area`, `position-try-fallbacks: flip-block`),
+  and moves it to the other side as the dialog scrolls or the window changes.
+  A menu may not shrink below its entries' height or a little under half the
+  window, so it moves once the side it is on has less room than the other.
+  The dialog grows with its content up to the window, 1rem from its top and
+  bottom (Semantic's scrolling-modal margin), and only the content between the
+  header and the buttons scrolls; a menu, placed against the window, is not
+  clipped by it. The modal's `will-change` and the page dimmer's
+  `perspective`, which would make a fixed menu fixed to them instead, are
+  turned off for this dialog.
+- **Without it**: the room is measured once, as a menu opens, and it opens
+  toward the side with more. The dialog's content does not scroll, so no menu
+  is clipped: a group's file list scrolls within the group past about a dozen
+  files, and a dialog taller than the window scrolls with the page.
 
 ### Where each group starts
 
@@ -700,8 +743,11 @@ Settings, Conversion, in the Mac app:
   never-upwards rule is stated: a copy is never at a higher sample rate, bit
   depth or bitrate than its source, a lossy file never becomes a lossless one,
   and every limit on the tab is a ceiling a file already under keeps its own.
-- **Convert for**: a DJ player (from the server's profiles), or "A format of my
-  choosing", which shows the rules. Each rule is a section, "Rule 1", "Rule 2"
+- **Convert for**: a DJ player (from the server's profiles, under a heading per
+  brand and by model, as the web Device menu; closed, the picker names the whole
+  device where macOS 15 or later lets it, and the model alone on macOS 14), or
+  "A format of my choosing", which shows the rules. Each rule is a section,
+  "Rule 1", "Rule 2"
   ...: "When a file is" with a tick box per type (FLAC, WAV, AIFF, M4A (ALAC),
   M4A (AAC), MP3, OGG, Opus, WMA, APE, WavPack), "Convert to" the format, then
   that format's ceilings: "Bit depth, at most" (keep the file's own, 16, 24, and

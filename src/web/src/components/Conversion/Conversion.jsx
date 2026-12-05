@@ -356,48 +356,129 @@ const shownValue = (options, value) => {
     : value;
 };
 
-// room an open menu wants (Semantic's tallest selection menu, 16rem, and its
-// border), and the least it is given; with less below than it wants and more
-// above, it opens upward
-const MENU_ROOM = 270;
+// the least height an open menu is given, and the gap it keeps from the
+// window's edge, where it is measured as it opens
 const MENU_LEAST = 120;
 const MENU_MARGIN = 12;
+// between a select and its open menu
+const MENU_GAP = 4;
+
+// a floating menu's place, as the custom properties Conversion.css reads
+const placed = (room) =>
+  room
+    ? {
+        '--conversion-menu-bottom':
+          room.bottom === null ? 'auto' : `${room.bottom}px`,
+        '--conversion-menu-left': `${room.left}px`,
+        '--conversion-menu-room': `${room.height}px`,
+        '--conversion-menu-top': room.top === null ? 'auto' : `${room.top}px`,
+        '--conversion-menu-width': `${room.width}px`,
+      }
+    : null;
+
+/**
+ * Whether the browser places the dialog's open menus itself, by CSS anchor
+ * positioning (see Conversion.css). The stylesheet asks the same question in
+ * its `@supports`, so a menu is placed by one or the other, never both.
+ * @returns {boolean} Whether it does.
+ */
+export const anchorsMenus = () =>
+  typeof window.CSS?.supports === 'function' &&
+  window.CSS.supports('anchor-name: --a');
+
+// each field's menu is anchored to its own select, by a name of its own
+let anchorCount = 0;
 
 /**
  * A labelled selection in the dialog. Its open menu draws over the dialog's
- * edges rather than inside it, as a native select's does: it opens downward,
- * or upward where there is more room above in the window, and is never taller
- * than the room it has.
+ * edges rather than inside it, as a native select's does: it opens toward the
+ * side of the window with more room and may grow to all of that room, so a
+ * long list shows as much as fits. Where the browser has CSS anchor
+ * positioning, it places the menu and moves it to the other side as the
+ * dialog scrolls or the window changes; elsewhere the room is measured once,
+ * as the menu opens.
  * @param {object} params
  * @param {string} params.label - What it chooses, shown above it and named to a screen reader.
  * @returns {object} The field.
  */
 const Field = ({ label, ...props }) => {
   const box = useRef(null);
-  const [room, setRoom] = useState({ height: null, upward: false });
+  const anchor = useRef(null);
+  const [room, setRoom] = useState(null);
+  const anchored = anchorsMenus();
 
+  if (anchored && !anchor.current) {
+    anchorCount += 1;
+    anchor.current = `--conversion-menu-${anchorCount}`;
+  }
+
+  // where the browser cannot anchor a menu, it is placed here instead: fixed
+  // against the window at its select, on the side with more room, and placed
+  // again on every scroll and resize while it is open, so it turns to face up
+  // once the select nears the bottom (or down once it nears the top)
   const measure = () => {
-    const edges = box.current?.getBoundingClientRect();
+    const select = box.current?.querySelector('.ui.dropdown');
+    const edges = select?.getBoundingClientRect();
 
     if (!edges) return;
 
     const below = window.innerHeight - edges.bottom - MENU_MARGIN;
     const above = edges.top - MENU_MARGIN;
-    const upward = below < MENU_ROOM && above > below;
+    const upward = above > below;
 
     setRoom({
-      height: Math.max(MENU_LEAST, upward ? above : below),
+      bottom: upward ? window.innerHeight - edges.top + MENU_GAP : null,
+      height: Math.max(MENU_LEAST, (upward ? above : below) - MENU_GAP),
+      left: edges.left,
+      top: upward ? null : edges.bottom + MENU_GAP,
       upward,
+      width: edges.width,
     });
   };
 
+  // listened for for as long as the field is there, and acted on only while
+  // its menu shows: Semantic's own open and close calls do not follow the menu
+  // closely enough to listen by (in the app, a close came while it showed)
+  useEffect(() => {
+    if (anchored) return undefined;
+
+    let frame = 0;
+    const again = () => {
+      if (!box.current?.querySelector('.ui.dropdown.active')) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
+
+    // any scroll on the way up, the dialog's content or the page, moves it
+    window.addEventListener('scroll', again, true);
+    window.addEventListener('resize', again);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', again, true);
+      window.removeEventListener('resize', again);
+    };
+    // measure reads only refs and the window
+  }, [anchored]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // anchored: the select's name, and how many entries its menu has, so the
+  // menu asks for no more room than they take (see Conversion.css)
+  const style = anchored
+    ? {
+        '--conversion-anchor': anchor.current,
+        '--conversion-menu-entries': String(props.options?.length ?? 0),
+      }
+    : placed(room);
+
   return (
     <div
-      className="conversion-field"
-      ref={box}
-      style={
-        room.height ? { '--conversion-menu-room': `${room.height}px` } : null
+      className={
+        anchored
+          ? 'conversion-field conversion-field-anchored'
+          : 'conversion-field conversion-field-floating'
       }
+      ref={box}
+      style={style}
     >
       <span
         aria-hidden="true"
@@ -408,14 +489,52 @@ const Field = ({ label, ...props }) => {
       <Dropdown
         aria-label={label}
         fluid
-        onOpen={measure}
+        onOpen={anchored ? undefined : measure}
         selection
-        upward={room.upward}
+        upward={anchored ? false : Boolean(room?.upward)}
         {...props}
       />
     </div>
   );
 };
+
+// a brand's heading in the Device menu. Semantic takes it as a disabled item,
+// so the arrow keys pass over it and a click on it does nothing; to a screen
+// reader it is hidden, as it is no option, and each item's name says its brand
+const MenuHeading = ({ children, ...props }) => (
+  <div
+    {...props}
+    aria-checked={undefined}
+    aria-disabled={undefined}
+    aria-hidden="true"
+    aria-selected={undefined}
+    role="presentation"
+  >
+    {children}
+  </div>
+);
+
+// the Device menu: a heading per brand, and under it that brand's devices by
+// model; the closed select shows the chosen one's full label
+const deviceOptions = (profiles) =>
+  choices.groupProfiles(profiles).flatMap(({ brand, profiles: devices }) => [
+    {
+      as: MenuHeading,
+      className: 'conversion-menu-heading',
+      disabled: true,
+      key: `brand:${brand}`,
+      text: brand,
+      value: `brand:${brand}`,
+    },
+    ...devices.map((profile) => ({
+      'aria-label': `${brand}, ${profile.model}`,
+      className: 'conversion-menu-device',
+      content: profile.model,
+      key: profile.name,
+      text: profile.label,
+      value: profile.name,
+    })),
+  ]);
 
 // the ways a group can go: by its rule where it has one, an exact format, a
 // device, and skipped where the dialog has more than one group (with one,
@@ -538,11 +657,7 @@ export const ChoiceForm = ({
             onChange={(_event, { value }) =>
               onChoice({ mode: 'device', profile: value })
             }
-            options={(profiles ?? []).map((profile) => ({
-              key: profile.name,
-              text: profile.label,
-              value: profile.name,
-            }))}
+            options={deviceOptions(profiles)}
             value={choice.profile}
           />
         </div>
@@ -1127,7 +1242,11 @@ export const ConvertDialog = ({ files, onClose, options }) => {
 
   return (
     <Modal
-      className="conversion-dialog"
+      className={
+        anchorsMenus()
+          ? 'conversion-dialog conversion-dialog-fitted conversion-dialog-anchored'
+          : 'conversion-dialog conversion-dialog-fitted'
+      }
       onClose={onClose}
       open
       size="small"
@@ -1138,9 +1257,11 @@ export const ConvertDialog = ({ files, onClose, options }) => {
           {shown.length === 1 ? '1 file' : `${shown.length} files`}
         </span>
       </Modal.Header>
-      {/* not a scrolling content: its overflow would clip an open menu, which
-          draws over the dialog's edges instead; a long list of files scrolls
-          within its group */}
+      {/* with anchored menus, the content scrolls between the header and the
+          buttons, and a menu, placed against the window, is not clipped by
+          it; without them, the dialog scrolls with the page, as a scrolling
+          content would clip a menu, and a long list of files scrolls within
+          its group (see Conversion.css) */}
       <Modal.Content>
         {files.length > shown.length && (
           <p className="conversion-why">

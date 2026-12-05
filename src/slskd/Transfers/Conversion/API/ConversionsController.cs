@@ -110,7 +110,7 @@ public record PlayableFormatResponse(
 
 /// <summary>
 ///     A device profile, as the page lists it: the fields the Convert dialog and the Mac app read (<c>name</c>,
-///     <c>label</c>, <c>covers</c>, <c>source</c>, <c>plays</c>), and the rest of the profile, for a page that shows
+///     <c>label</c>, <c>brand</c>, <c>model</c>, <c>covers</c>, <c>source</c>, <c>plays</c>), and the rest of the profile, for a page that shows
 ///     every device's formats and limits together. Every field is always sent, null where it does not apply.
 /// </summary>
 /// <param name="Name">The name it is configured by.</param>
@@ -118,6 +118,8 @@ public record PlayableFormatResponse(
 /// <param name="Covers">The model, firmware or version its limits are for.</param>
 /// <param name="Source">The main maker's document its limits were taken from.</param>
 /// <param name="Plays">The formats it plays, and their limits.</param>
+/// <param name="Brand">The brand on the product, which device menus group it under; <c>Software</c> for software.</param>
+/// <param name="Model">The name shown under its brand in a grouped menu.</param>
 /// <param name="Maker">The maker.</param>
 /// <param name="Kind"><c>hardware</c> or <c>software</c>.</param>
 /// <param name="Sources">Every maker's document its limits were taken from, with the day each was last read.</param>
@@ -133,6 +135,8 @@ public record DeviceProfileResponse(
     string Covers,
     string Source,
     IReadOnlyList<PlayableFormatResponse> Plays,
+    string Brand,
+    string Model,
     string Maker,
     string Kind,
     IReadOnlyList<ProfileSource> Sources,
@@ -154,6 +158,8 @@ public record DeviceProfileResponse(
         profile.Covers,
         profile.Source,
         profile.Plays.Select(PlayableFormatResponse.From).ToList(),
+        profile.Brand,
+        profile.Model,
         profile.Maker,
         profile.Kind,
         profile.Sources,

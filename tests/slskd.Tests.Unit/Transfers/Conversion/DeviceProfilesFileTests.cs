@@ -68,6 +68,8 @@ public class DeviceProfilesFileTests
         var profile = Assert.Single(DeviceProfiles.Load(File(Valid())));
 
         Assert.Equal("acme-player", profile.Name);
+        Assert.Equal("Acme", profile.Brand);
+        Assert.Equal("Player", profile.Model);
         Assert.Equal(DeviceKinds.Hardware, profile.Kind);
         Assert.Equal("https://example.com/manual.pdf", profile.Source);
         Assert.Equal(new[] { 44100, 48000 }, profile.Playing(AudioFormats.Aiff).SampleRates);
@@ -105,8 +107,14 @@ public class DeviceProfilesFileTests
     [InlineData("-sources[0].checked", null, "Device profile 'acme-player': field 'sources[0]': field 'checked' is required")]
     [InlineData("-plays[0].format", null, "Device profile 'acme-player': field 'plays[0]': field 'format' is required")]
     [InlineData("-name", null, "Device profile 1: field 'name' is required")]
+    [InlineData("-brand", null, "Device profile 'acme-player': field 'brand' is required")]
+    [InlineData("-model", null, "Device profile 'acme-player': field 'model' is required")]
+    [InlineData("brand", "\"\"", "Device profile 'acme-player': field 'brand' must be text, not empty")]
+    [InlineData("model", "\"  \"", "Device profile 'acme-player': field 'model' must be text, not empty")]
+    [InlineData("brand", "null", "Device profile 'acme-player': field 'brand' must be text, not empty")]
     // values it does not know
     [InlineData("plays[0].format", "\"mp4a\"", "Device profile 'acme-player': field 'plays[0]': field 'format' is 'mp4a', which is not a format")]
+    [InlineData("brand", "\"software\"", "Device profile 'acme-player': field 'brand' is 'software', which only software profiles use")]
     [InlineData("kind", "\"firmware\"", "Device profile 'acme-player': field 'kind' must be 'hardware' or 'software'")]
     [InlineData("name", "\"Acme Player\"", "Device profile 'Acme Player': field 'name' must be lowercase")]
     [InlineData("sources[0].url", "\"http://example.com/manual.pdf\"", "Device profile 'acme-player': field 'sources[0]': field 'url' must be an https address")]
@@ -134,6 +142,17 @@ public class DeviceProfilesFileTests
         var ex = Assert.Throws<InvalidDataException>(() => DeviceProfiles.Load(File(profile)));
 
         Assert.StartsWith(expected, ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_software_profile_under_a_hardware_brand_is_refused()
+    {
+        var profile = Valid();
+        profile["kind"] = DeviceKinds.Software;
+
+        var ex = Assert.Throws<InvalidDataException>(() => DeviceProfiles.Load(File(profile)));
+
+        Assert.Equal("Device profile 'acme-player': field 'brand' must be 'Software' for a software profile, not 'Acme'", ex.Message);
     }
 
     [Fact]
@@ -174,6 +193,8 @@ public class DeviceProfilesFileTests
         {
           "name": "acme-player",
           "label": "Acme Player",
+          "brand": "Acme",
+          "model": "Player",
           "maker": "Acme",
           "kind": "hardware",
           "covers": "Acme Player, per its manual",

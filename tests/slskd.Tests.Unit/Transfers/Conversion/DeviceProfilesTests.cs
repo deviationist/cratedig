@@ -62,6 +62,34 @@ public class DeviceProfilesTests
     }
 
     [Fact]
+    public void Every_profile_is_grouped_under_the_brand_its_label_names_and_software_under_one_heading()
+    {
+        foreach (var profile in DeviceProfiles.All)
+        {
+            if (profile.Kind == DeviceKinds.Software)
+            {
+                Assert.Equal(DeviceKinds.SoftwareBrand, profile.Brand);
+                Assert.Equal(profile.Label, profile.Model);
+            }
+            else
+            {
+                // the label is the brand and the model, so a menu's heading and item read as the label does
+                Assert.Equal(profile.Label, $"{profile.Brand} {profile.Model}");
+            }
+        }
+
+        Assert.Equal(
+            new[] { "AlphaTheta", "Denon DJ", "Pioneer DJ", DeviceKinds.SoftwareBrand },
+            DeviceProfiles.All.Select(p => p.Brand).Distinct().Order(StringComparer.Ordinal));
+
+        // the brand on the product, not the company: AlphaTheta makes Pioneer DJ's players
+        var cdj = DeviceProfiles.Find("pioneer-cdj-3000");
+        Assert.Equal("Pioneer DJ", cdj.Brand);
+        Assert.Equal("CDJ-3000", cdj.Model);
+        Assert.Equal("AlphaTheta", cdj.Maker);
+    }
+
+    [Fact]
     public void Every_profile_names_its_device_its_version_its_maker_and_a_makers_source_with_the_day_it_was_read()
     {
         Assert.Equal(DeviceProfiles.All.Count, DeviceProfiles.All.Select(p => p.Name).Distinct().Count());
@@ -381,7 +409,7 @@ public class DeviceProfilesTests
 
         Assert.Equal(DeviceProfiles.All.Count, profiles.Count);
 
-        string[] profileKeys = ["name", "label", "covers", "source", "plays", "maker", "kind", "sources", "losslessTarget", "lossyTarget", "maxChannels", "id3Version", "maxArtwork", "jpegArtworkOnly"];
+        string[] profileKeys = ["name", "label", "brand", "model", "covers", "source", "plays", "maker", "kind", "sources", "losslessTarget", "lossyTarget", "maxChannels", "id3Version", "maxArtwork", "jpegArtworkOnly"];
         string[] formatKeys = ["format", "lossless", "sampleRates", "bitDepths", "minBitrate", "maxBitrate", "note"];
         string[] sourceKeys = ["url", "title", "checked"];
 
@@ -394,6 +422,8 @@ public class DeviceProfilesTests
 
         var cdj = profiles.Single(p => p.GetProperty("name").GetString() == "pioneer-cdj-3000");
         Assert.Equal("Pioneer DJ CDJ-3000", cdj.GetProperty("label").GetString());
+        Assert.Equal("Pioneer DJ", cdj.GetProperty("brand").GetString());
+        Assert.Equal("CDJ-3000", cdj.GetProperty("model").GetString());
         Assert.Equal("AlphaTheta", cdj.GetProperty("maker").GetString());
         Assert.Equal("hardware", cdj.GetProperty("kind").GetString());
         Assert.Equal("aiff", cdj.GetProperty("losslessTarget").GetString());

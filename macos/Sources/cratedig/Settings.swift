@@ -722,20 +722,56 @@ enum Port {
 }
 
 /// A DJ player a download can be converted for, as the server lists it (`DeviceProfile` there): its name, which
-/// `transfers.conversion.target` takes, and how a person would call it.
+/// `transfers.conversion.target` takes, how a person would call it, and the brand and model a grouped menu shows it
+/// by (the brand on the product, "Pioneer DJ", not the company that makes it; `Software` for all DJ software).
 struct ConversionProfile: Identifiable, Equatable {
+    /// The heading every software profile is listed under, after the brands.
+    static let softwareBrand = "Software"
+
     let name: String
     let label: String
+    let brand: String
+    let model: String
 
     var id: String { name }
 
-    init(name: String, label: String) {
+    init(name: String, label: String, brand: String? = nil, model: String? = nil) {
         self.name = name
         self.label = label
+        self.brand = brand ?? Self.softwareBrand
+        self.model = model ?? label
     }
 
     init?(_ json: [String: Any]) {
         guard let name = json["name"] as? String, !name.isEmpty else { return nil }
-        self.init(name: name, label: (json["label"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? name)
+        func text(_ key: String) -> String? { (json[key] as? String).flatMap { $0.isEmpty ? nil : $0 } }
+        let label = text("label") ?? name
+        // a server from before brands: software under Software, hardware under its maker
+        let brand = text("brand") ?? (text("kind") == "software" ? Self.softwareBrand : text("maker") ?? "Other")
+        self.init(name: name, label: label, brand: brand, model: text("model") ?? label)
+    }
+}
+
+/// One brand's heading in a grouped device menu, and its devices under it.
+struct ConversionProfileGroup: Identifiable, Equatable {
+    let brand: String
+    let profiles: [ConversionProfile]
+
+    var id: String { brand }
+
+    /// The profiles as the menu lists them: brands A to Z with Software last, and each brand's models A to Z, case
+    /// ignored -- the order the web Convert dialog uses.
+    static func grouped(_ profiles: [ConversionProfile]) -> [ConversionProfileGroup] {
+        Dictionary(grouping: profiles, by: \.brand)
+            .map { brand, members in
+                ConversionProfileGroup(brand: brand, profiles: members.sorted {
+                    ($0.model.lowercased(), $0.name) < ($1.model.lowercased(), $1.name)
+                })
+            }
+            .sorted { a, b in
+                let software = ConversionProfile.softwareBrand
+                if (a.brand == software) != (b.brand == software) { return b.brand == software }
+                return (a.brand.lowercased(), a.brand) < (b.brand.lowercased(), b.brand)
+            }
     }
 }

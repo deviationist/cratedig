@@ -550,3 +550,48 @@ export const targetOf = (choice) => {
         sampleRate: choice.sampleRate,
       };
 };
+
+/**
+ * The heading every software profile is listed under, after the brands.
+ */
+export const SOFTWARE_BRAND = 'Software';
+
+const byWords = (a, b) => {
+  const left = String(a).toLowerCase();
+  const right = String(b).toLowerCase();
+  return left < right ? -1 : left > right ? 1 : 0;
+};
+
+/**
+ * The device profiles as a menu lists them: one group per brand on the
+ * product (Pioneer DJ, not AlphaTheta, which makes it), brands A to Z with
+ * Software last, and each group's models A to Z, case ignored.
+ * @param {object[]} [profiles] - The profiles, as the server lists them.
+ * @returns {{ brand: string, profiles: object[] }[]} The groups. Each profile
+ *   keeps its fields and has a `brand` and `model`: where the server sent
+ *   none, its maker (or Software) and its label stand in.
+ */
+export const groupProfiles = (profiles) => {
+  const groups = new Map();
+
+  for (const profile of profiles ?? []) {
+    const brand =
+      profile.brand ||
+      (profile.kind === 'software' ? SOFTWARE_BRAND : profile.maker || 'Other');
+    const model = profile.model || profile.label;
+
+    if (!groups.has(brand)) groups.set(brand, []);
+    groups.get(brand).push({ ...profile, brand, model });
+  }
+
+  return [...groups.entries()]
+    .sort(([a], [b]) =>
+      a === SOFTWARE_BRAND ? 1 : b === SOFTWARE_BRAND ? -1 : byWords(a, b),
+    )
+    .map(([brand, members]) => ({
+      brand,
+      profiles: members.sort(
+        (a, b) => byWords(a.model, b.model) || byWords(a.name, b.name),
+      ),
+    }));
+};
