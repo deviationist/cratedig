@@ -1728,10 +1728,11 @@ describe('the BPM column', () => {
 });
 
 describe('the BPM column with the file tag', () => {
-  it('shows the tag where the file has one, with the digits it holds', () => {
+  it('shows the tag where the file has one, in two decimals as a measured one is', () => {
     expect(
       transfers.bpmText({ bpm: 127.98, bpmFrom: 'tag', bpmTag: 128 }),
-    ).toBe('128');
+    ).toBe('128.00');
+    expect(transfers.bpmSourceOf({ bpmFrom: 'tag', bpmTag: 128 })).toBe('tag');
     expect(transfers.bpmText({ bpmFrom: 'tag', bpmTag: 127.5 })).toBe('127.50');
 
     // a tag is one number: no tilde, whatever the measurement does
@@ -1743,7 +1744,7 @@ describe('the BPM column with the file tag', () => {
         bpmLow: 126.5,
         bpmTag: 126,
       }),
-    ).toBe('126');
+    ).toBe('126.00');
   });
 
   it('shows the measured tempo where the server says so', () => {

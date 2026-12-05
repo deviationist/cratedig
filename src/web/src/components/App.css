@@ -810,7 +810,15 @@ html.cratedig-header .ui.sidebar.navigation:not([data-fit='icons']) .item {
 }
 
 .flatlist-bpm {
-    width: 80px;
+    width: 90px;
+    white-space: nowrap;
+}
+
+/* the mark on a BPM that is the file's own tag, not a measurement */
+.flatlist-bpm .flatlist-bpm-tag.icon {
+    margin: 0 0 0 4px;
+    font-size: 0.85em;
+    opacity: 0.55;
 }
 
 .flatlist-speed {
