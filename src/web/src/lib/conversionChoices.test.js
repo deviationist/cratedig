@@ -6,6 +6,7 @@ import {
   followingRule,
   followsRules,
   forgetChoice,
+  groupProfiles,
   hasSavedChoice,
   isLossySource,
   isRuleChoice,
@@ -515,5 +516,117 @@ describe('the device last picked', () => {
     } finally {
       window.localStorage.removeItem('slskd-conversion-device');
     }
+  });
+});
+
+describe('groupProfiles', () => {
+  it('groups by brand A to Z with Software last, and models A to Z within each, case ignored', () => {
+    expect.hasAssertions();
+
+    const groups = groupProfiles([
+      {
+        brand: 'Software',
+        label: 'Traktor Pro',
+        model: 'Traktor Pro',
+        name: 'traktor-pro',
+      },
+      {
+        brand: 'Pioneer DJ',
+        label: 'Pioneer DJ XDJ-RX',
+        model: 'XDJ-RX',
+        name: 'pioneer-xdj-rx',
+      },
+      {
+        brand: 'Software',
+        label: 'rekordbox',
+        model: 'rekordbox',
+        name: 'rekordbox',
+      },
+      {
+        brand: 'Denon DJ',
+        label: 'Denon DJ SC6000',
+        model: 'SC6000',
+        name: 'denon',
+      },
+      {
+        brand: 'Pioneer DJ',
+        label: 'Pioneer DJ CDJ-3000',
+        model: 'CDJ-3000',
+        name: 'pioneer-cdj-3000',
+      },
+      {
+        brand: 'AlphaTheta',
+        label: 'AlphaTheta XDJ-AZ',
+        model: 'XDJ-AZ',
+        name: 'alphatheta-xdj-az',
+      },
+      {
+        brand: 'Software',
+        label: 'Serato DJ Pro',
+        model: 'Serato DJ Pro',
+        name: 'serato-dj-pro',
+      },
+    ]);
+
+    expect(groups.map(({ brand }) => brand)).toEqual([
+      'AlphaTheta',
+      'Denon DJ',
+      'Pioneer DJ',
+      'Software',
+    ]);
+    expect(groups[2].profiles.map(({ model }) => model)).toEqual([
+      'CDJ-3000',
+      'XDJ-RX',
+    ]);
+    // "rekordbox" between "Pioneer" and "Serato", whatever its case
+    expect(groups[3].profiles.map(({ model }) => model)).toEqual([
+      'rekordbox',
+      'Serato DJ Pro',
+      'Traktor Pro',
+    ]);
+    expect(groups[2].profiles[0].label).toBe('Pioneer DJ CDJ-3000');
+  });
+
+  it('stands in the maker or Software and the label where a profile has no brand or model', () => {
+    expect.hasAssertions();
+
+    expect(
+      groupProfiles([
+        { kind: 'software', label: 'Serato DJ Pro', name: 'serato-dj-pro' },
+        {
+          kind: 'hardware',
+          label: 'Acme One',
+          maker: 'Acme',
+          name: 'acme-one',
+        },
+      ]),
+    ).toEqual([
+      {
+        brand: 'Acme',
+        profiles: [
+          {
+            brand: 'Acme',
+            kind: 'hardware',
+            label: 'Acme One',
+            maker: 'Acme',
+            model: 'Acme One',
+            name: 'acme-one',
+          },
+        ],
+      },
+      {
+        brand: 'Software',
+        profiles: [
+          {
+            brand: 'Software',
+            kind: 'software',
+            label: 'Serato DJ Pro',
+            model: 'Serato DJ Pro',
+            name: 'serato-dj-pro',
+          },
+        ],
+      },
+    ]);
+    expect(groupProfiles(null)).toEqual([]);
   });
 });

@@ -20,9 +20,40 @@ jest.mock('../../lib/api', () => ({
 
 const noop = () => {};
 
+// the browser's answer to whether it has CSS anchor positioning, which
+// jsdom, with no layout, has no say in: CSS.supports stubbed for a test
+const original = Object.getOwnPropertyDescriptor(window, 'CSS');
+
+const stubAnchoring = (supported) => {
+  const supports = jest.fn(() => supported);
+
+  Object.defineProperty(window, 'CSS', {
+    configurable: true,
+    value: { supports },
+    writable: true,
+  });
+
+  return supports;
+};
+
+const restoreAnchoring = () => {
+  if (original) Object.defineProperty(window, 'CSS', original);
+  else delete window.CSS;
+};
+
 const PROFILES = [
-  { label: 'Pioneer DJ XDJ-RX2', name: 'pioneer-xdj-rx2' },
-  { label: 'Serato DJ Pro', name: 'serato-dj-pro' },
+  {
+    brand: 'Pioneer DJ',
+    label: 'Pioneer DJ XDJ-RX2',
+    model: 'XDJ-RX2',
+    name: 'pioneer-xdj-rx2',
+  },
+  {
+    brand: 'Software',
+    label: 'Serato DJ Pro',
+    model: 'Serato DJ Pro',
+    name: 'serato-dj-pro',
+  },
 ];
 
 const form = (choice, profiles = PROFILES) =>
@@ -232,6 +263,325 @@ describe('ChoiceForm', () => {
         [],
       ),
     ).toMatch(/<button[^>]*disabled[^>]*>Compatible with<\/button>/u);
+  });
+});
+
+// a Device menu entry as the menu shows it, a heading marked as one
+const shownAs = (each) =>
+  each.classList.contains('conversion-menu-heading')
+    ? `# ${each.textContent}`
+    : each.textContent;
+
+describe('the Device menu', () => {
+  // as the server lists them: by label
+  const devices = [
+    ['AlphaTheta', 'XDJ-AZ', 'hardware'],
+    ['Denon DJ', 'SC6000, SC LIVE, PRIME (Engine OS)', 'hardware'],
+    ['Pioneer DJ', 'CDJ-3000', 'hardware'],
+    ['Pioneer DJ', 'XDJ-RX', 'hardware'],
+    ['Software', 'rekordbox', 'software'],
+    ['Software', 'Serato DJ Pro', 'software'],
+    ['Pioneer DJ', 'CDJ-2000', 'hardware'],
+  ].map(([brand, model, kind]) => ({
+    brand,
+    kind,
+    label: kind === 'software' ? model : `${brand} ${model}`,
+    model,
+    name: `${brand}-${model}`.toLowerCase().replaceAll(/[^a-z\d]+/gu, '-'),
+  }));
+
+  let container;
+
+  const draw = (profile, onChoice = noop) =>
+    act(() => {
+      ReactDOM.render(
+        <ChoiceForm
+          choice={{ mode: 'device', profile }}
+          onChoice={onChoice}
+          onMode={noop}
+          profiles={devices}
+        />,
+        container,
+      );
+    });
+
+  const select = () => container.querySelector('[aria-label="Device"]');
+  const entries = () => [...select().querySelectorAll('.menu > .item')];
+  const headings = () =>
+    entries().filter((each) =>
+      each.classList.contains('conversion-menu-heading'),
+    );
+
+  const highlighted = () => select().querySelector('.selected.item');
+  const field = () => container.querySelector('.conversion-field');
+
+  // opens the menu with the field at these edges in the window
+  // the select drawn at a place in the window (a field measures its select)
+  const placeAt = (top, bottom) => {
+    select().getBoundingClientRect = () => ({
+      bottom,
+      left: 40,
+      top,
+      width: 300,
+    });
+  };
+
+  const openAt = (top, bottom) => {
+    placeAt(top, bottom);
+    act(() => {
+      select().click();
+    });
+  };
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.append(container);
+  });
+
+  afterEach(() => {
+    ReactDOM.unmountComponentAtNode(container);
+    container.remove();
+  });
+
+  it('heads each brand, A to Z with Software last, and lists its devices under it by model', () => {
+    expect.hasAssertions();
+
+    draw('pioneer-dj-xdj-rx');
+
+    expect(headings().map((each) => each.textContent)).toEqual([
+      'AlphaTheta',
+      'Denon DJ',
+      'Pioneer DJ',
+      'Software',
+    ]);
+    expect(entries().map(shownAs)).toEqual([
+      '# AlphaTheta',
+      'XDJ-AZ',
+      '# Denon DJ',
+      'SC6000, SC LIVE, PRIME (Engine OS)',
+      '# Pioneer DJ',
+      'CDJ-2000',
+      'CDJ-3000',
+      'XDJ-RX',
+      '# Software',
+      'rekordbox',
+      'Serato DJ Pro',
+    ]);
+
+    // each device is indented, and a screen reader hears its brand with it
+    const cdj = entries().find((each) => each.textContent === 'CDJ-3000');
+    expect(cdj.classList.contains('conversion-menu-device')).toBe(true);
+    expect(cdj.getAttribute('role')).toBe('option');
+    expect(cdj.getAttribute('aria-label')).toBe('Pioneer DJ, CDJ-3000');
+    expect(
+      entries()
+        .find((each) => each.textContent === 'rekordbox')
+        .getAttribute('aria-label'),
+    ).toBe('Software, rekordbox');
+  });
+
+  it('shows the chosen device by its full label while closed', () => {
+    expect.hasAssertions();
+
+    draw('pioneer-dj-xdj-rx');
+
+    expect(select().querySelector('.divider.text').textContent).toBe(
+      'Pioneer DJ XDJ-RX',
+    );
+  });
+
+  it('sets the profile when a device is chosen, and nothing when a heading is', () => {
+    expect.hasAssertions();
+
+    const onChoice = jest.fn();
+    draw('pioneer-dj-xdj-rx', onChoice);
+
+    const heading = headings().find(
+      (each) => each.textContent === 'Pioneer DJ',
+    );
+
+    // a heading is no option, to Semantic or to a screen reader
+    expect(heading.classList.contains('disabled')).toBe(true);
+    expect(heading.getAttribute('role')).toBe('presentation');
+    expect(heading.getAttribute('aria-hidden')).toBe('true');
+
+    act(() => {
+      select().click();
+    });
+    act(() => {
+      heading.click();
+    });
+
+    expect(onChoice).not.toHaveBeenCalled();
+
+    act(() => {
+      entries()
+        .find((each) => each.textContent === 'CDJ-3000')
+        .click();
+    });
+
+    expect(onChoice).toHaveBeenCalledTimes(1);
+    expect(onChoice).toHaveBeenCalledWith({
+      mode: 'device',
+      profile: 'pioneer-dj-cdj-3000',
+    });
+  });
+
+  it('passes over the headings when the arrow keys move through it', () => {
+    expect.hasAssertions();
+
+    draw('pioneer-dj-cdj-3000');
+
+    act(() => {
+      select().click();
+    });
+
+    const press = (key) =>
+      act(() => {
+        select().dispatchEvent(
+          new KeyboardEvent('keydown', { bubbles: true, key }),
+        );
+      });
+
+    expect(highlighted().textContent).toBe('CDJ-3000');
+
+    press('ArrowDown');
+    expect(highlighted().textContent).toBe('XDJ-RX');
+
+    // over the Software heading, to its first device
+    press('ArrowDown');
+    expect(highlighted().textContent).toBe('rekordbox');
+
+    // and back over it
+    press('ArrowUp');
+    expect(highlighted().textContent).toBe('XDJ-RX');
+  });
+
+  it('without anchor positioning, opens toward the side of the window with more room, and may use all of it', () => {
+    expect.hasAssertions();
+
+    const supports = stubAnchoring(false);
+    const height = window.innerHeight;
+
+    draw('pioneer-dj-xdj-rx');
+
+    expect(supports).toHaveBeenCalledWith('anchor-name: --a');
+    expect(field().classList.contains('conversion-field-anchored')).toBe(false);
+
+    try {
+      window.innerHeight = 1_100;
+
+      // 700 above and 348 below: upward, as tall as the room above, though
+      // Semantic's own menu height (16rem) would fit below
+      openAt(712, 740);
+      expect(select().classList.contains('upward')).toBe(true);
+      // 4px off the select, fixed against the window: its bottom edge 4px
+      // above the select's top
+      expect(field().style.getPropertyValue('--conversion-menu-room')).toBe(
+        '696px',
+      );
+      expect(field().style.getPropertyValue('--conversion-menu-bottom')).toBe(
+        '392px',
+      );
+      expect(field().style.getPropertyValue('--conversion-menu-left')).toBe(
+        '40px',
+      );
+      expect(field().style.getPropertyValue('--conversion-menu-width')).toBe(
+        '300px',
+      );
+
+      act(() => {
+        select().click();
+      });
+
+      // 288 above and 700 below: downward, as tall as the room below
+      openAt(300, 388);
+      expect(select().classList.contains('upward')).toBe(false);
+      expect(field().style.getPropertyValue('--conversion-menu-room')).toBe(
+        '696px',
+      );
+      expect(field().style.getPropertyValue('--conversion-menu-top')).toBe(
+        '392px',
+      );
+    } finally {
+      window.innerHeight = height;
+      restoreAnchoring();
+    }
+  });
+
+  it('without anchor positioning, turns to face up as a scroll brings its select near the bottom', () => {
+    expect.hasAssertions();
+
+    stubAnchoring(false);
+    const height = window.innerHeight;
+    const frame = window.requestAnimationFrame;
+    // a frame at once, as the scroll's placing waits for one
+    window.requestAnimationFrame = (callback) => {
+      callback();
+      return 0;
+    };
+
+    draw('pioneer-dj-xdj-rx');
+
+    try {
+      window.innerHeight = 1_100;
+      openAt(300, 388);
+
+      expect(select().classList.contains('upward')).toBe(false);
+
+      // the content scrolls, and the open menu's select is now near the bottom
+      placeAt(712, 740);
+      act(() => {
+        document
+          .querySelector('.conversion-field')
+          .dispatchEvent(new Event('scroll'));
+      });
+
+      expect(select().classList.contains('upward')).toBe(true);
+      expect(field().style.getPropertyValue('--conversion-menu-bottom')).toBe(
+        '392px',
+      );
+    } finally {
+      window.innerHeight = height;
+      window.requestAnimationFrame = frame;
+      restoreAnchoring();
+    }
+  });
+
+  it('with anchor positioning, leaves the side and height to the browser and measures nothing', () => {
+    expect.hasAssertions();
+
+    stubAnchoring(true);
+
+    try {
+      draw('pioneer-dj-xdj-rx');
+
+      const measured = jest.fn(() => ({ bottom: 740, top: 712 }));
+      field().getBoundingClientRect = measured;
+
+      // the select's anchor name, and the menu's entries: 7 devices and 4
+      // headings
+      expect(field().classList.contains('conversion-field-anchored')).toBe(
+        true,
+      );
+      expect(field().style.getPropertyValue('--conversion-anchor')).toMatch(
+        /^--conversion-menu-\d+$/u,
+      );
+      expect(field().style.getPropertyValue('--conversion-menu-entries')).toBe(
+        '11',
+      );
+
+      act(() => {
+        select().click();
+      });
+
+      expect(select().classList.contains('active')).toBe(true);
+      expect(measured).not.toHaveBeenCalled();
+      expect(select().classList.contains('upward')).toBe(false);
+      expect(field().style.getPropertyValue('--conversion-menu-room')).toBe('');
+    } finally {
+      restoreAnchoring();
+    }
   });
 });
 
@@ -678,6 +1028,59 @@ describe('ConvertDialog', () => {
     container.remove();
   });
 
+  it('scrolls only its content, between header and buttons, where the browser anchors the menus', async () => {
+    expect.hasAssertions();
+
+    stubAnchoring(true);
+
+    try {
+      await open({
+        transfers: {
+          conversion: { enabled: true, target: 'aiff', usesProfile: false },
+        },
+      });
+
+      const dialog = document.querySelector('.ui.modal.conversion-dialog');
+      const anchors = [
+        ...dialog.querySelectorAll('.conversion-field-anchored'),
+      ].map((each) => each.style.getPropertyValue('--conversion-anchor'));
+
+      expect(dialog.classList.contains('conversion-dialog-anchored')).toBe(
+        true,
+      );
+      // every select its own anchor, so each menu finds its own
+      expect(anchors.length).toBeGreaterThan(1);
+      expect(new Set(anchors).size).toBe(anchors.length);
+    } finally {
+      restoreAnchoring();
+    }
+  });
+
+  it('scrolls with the page as a whole, menus measured, where the browser does not', async () => {
+    expect.hasAssertions();
+
+    stubAnchoring(false);
+
+    try {
+      await open({
+        transfers: {
+          conversion: { enabled: true, target: 'aiff', usesProfile: false },
+        },
+      });
+
+      const dialog = document.querySelector('.ui.modal.conversion-dialog');
+
+      expect(dialog.classList.contains('conversion-dialog-anchored')).toBe(
+        false,
+      );
+      expect(dialog.querySelectorAll('.conversion-field')).not.toHaveLength(0);
+      expect(
+        dialog.querySelectorAll('.conversion-field-anchored'),
+      ).toHaveLength(0);
+    } finally {
+      restoreAnchoring();
+    }
+  });
   it('keeps a group’s Exact format settings when Your rule is pressed and back again', async () => {
     expect.hasAssertions();
 

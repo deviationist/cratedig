@@ -3,6 +3,8 @@
     {
       "name": "alphatheta-omnis-duo",
       "label": "AlphaTheta OMNIS-DUO",
+      "brand": "AlphaTheta",
+      "model": "OMNIS-DUO",
       "maker": "AlphaTheta",
       "kind": "hardware",
       "covers": "OMNIS-DUO playing from USB, per its Instruction Manual (DRI1882A)",
@@ -27,6 +29,8 @@
     {
       "name": "alphatheta-xdj-az",
       "label": "AlphaTheta XDJ-AZ",
+      "brand": "AlphaTheta",
+      "model": "XDJ-AZ",
       "maker": "AlphaTheta",
       "kind": "hardware",
       "covers": "XDJ-AZ playing from USB, per its Instruction Manual (DRI1936B)",
@@ -51,6 +55,8 @@
     {
       "name": "alphatheta-cdj-3000x",
       "label": "AlphaTheta CDJ-3000X",
+      "brand": "AlphaTheta",
+      "model": "CDJ-3000X",
       "maker": "AlphaTheta",
       "kind": "hardware",
       "covers": "CDJ-3000X playing from USB or SD, per its Instruction Manual (DRI1956A)",
@@ -75,6 +81,8 @@
     {
       "name": "pioneer-opus-quad",
       "label": "Pioneer DJ OPUS-QUAD",
+      "brand": "Pioneer DJ",
+      "model": "OPUS-QUAD",
       "maker": "AlphaTheta",
       "kind": "hardware",
       "covers": "OPUS-QUAD playing from USB, per its Instruction Manual (DRI1795D)",
@@ -99,6 +107,8 @@
     {
       "name": "pioneer-xdj-rx3",
       "label": "Pioneer DJ XDJ-RX3",
+      "brand": "Pioneer DJ",
+      "model": "XDJ-RX3",
       "maker": "AlphaTheta",
       "kind": "hardware",
       "covers": "XDJ-RX3 playing from USB, per its Instruction Manual (DRI1702C)",
@@ -122,6 +132,8 @@
     {
       "name": "pioneer-cdj-3000",
       "label": "Pioneer DJ CDJ-3000",
+      "brand": "Pioneer DJ",
+      "model": "CDJ-3000",
       "maker": "AlphaTheta",
       "kind": "hardware",
       "covers": "CDJ-3000 playing from USB or SD, per its Instruction Manual (DRI1586A)",
@@ -147,6 +159,8 @@
     {
       "name": "pioneer-xdj-xz",
       "label": "Pioneer DJ XDJ-XZ",
+      "brand": "Pioneer DJ",
+      "model": "XDJ-XZ",
       "maker": "AlphaTheta",
       "kind": "hardware",
       "covers": "XDJ-XZ playing from USB, firmware 1.10 or later (FLAC), per its Operating Instructions (DRI1625B)",
@@ -171,6 +185,8 @@
     {
       "name": "pioneer-xdj-rr",
       "label": "Pioneer DJ XDJ-RR",
+      "brand": "Pioneer DJ",
+      "model": "XDJ-RR",
       "maker": "AlphaTheta",
       "kind": "hardware",
       "covers": "XDJ-RR playing from USB, per its Operating Instructions (DRI1568B)",
@@ -194,6 +210,8 @@
     {
       "name": "pioneer-xdj-rx2",
       "label": "Pioneer DJ XDJ-RX2",
+      "brand": "Pioneer DJ",
+      "model": "XDJ-RX2",
       "maker": "AlphaTheta",
       "kind": "hardware",
       "covers": "XDJ-RX2 playing from USB, per its Operating Instructions (DRI1479A)",
@@ -217,6 +235,8 @@
     {
       "name": "pioneer-xdj-1000mk2",
       "label": "Pioneer DJ XDJ-1000MK2",
+      "brand": "Pioneer DJ",
+      "model": "XDJ-1000MK2",
       "maker": "AlphaTheta",
       "kind": "hardware",
       "covers": "XDJ-1000MK2 playing from USB, per its Operating Instructions (DRI1396B)",
@@ -242,6 +262,8 @@
     {
       "name": "pioneer-cdj-2000nxs2",
       "label": "Pioneer DJ CDJ-2000NXS2",
+      "brand": "Pioneer DJ",
+      "model": "CDJ-2000NXS2",
       "maker": "AlphaTheta",
       "kind": "hardware",
       "covers": "CDJ-2000NXS2 playing from USB or SD (not from a disc), per its Operating Instructions (DRI1290A)",
@@ -267,6 +289,8 @@
     {
       "name": "pioneer-xdj-700",
       "label": "Pioneer DJ XDJ-700",
+      "brand": "Pioneer DJ",
+      "model": "XDJ-700",
       "maker": "AlphaTheta",
       "kind": "hardware",
       "covers": "XDJ-700 playing from USB, per its Operating Instructions (DRI1271B)",
@@ -290,6 +314,8 @@
     {
       "name": "pioneer-cdj-900nxs",
       "label": "Pioneer DJ CDJ-900NXS",
+      "brand": "Pioneer DJ",
+      "model": "CDJ-900NXS",
       "maker": "AlphaTheta",
       "kind": "hardware",
       "covers": "CDJ-900NXS playing from USB, per its Operating Instructions (DRI1168)",
@@ -313,6 +339,8 @@
     {
       "name": "pioneer-cdj-2000nxs",
       "label": "Pioneer DJ CDJ-2000NXS",
+      "brand": "Pioneer DJ",
+      "model": "CDJ-2000NXS",
       "maker": "AlphaTheta",
       "kind": "hardware",
       "covers": "CDJ-2000NXS playing from USB or SD, per its Operating Instructions (DRI1052)",
@@ -336,6 +364,8 @@
     {
       "name": "alphatheta-rekordbox",
       "label": "rekordbox",
+      "brand": "Software",
+      "model": "rekordbox",
       "maker": "AlphaTheta",
       "kind": "software",
       "covers": "rekordbox 7 on a computer, per the rekordbox 7.2.14 Introduction; a USB export is played by the player's own profile",
@@ -360,6 +390,8 @@
     {
       "name": "denon-engine-os",
       "label": "Denon DJ SC6000, SC LIVE, PRIME (Engine OS)",
+      "brand": "Denon DJ",
+      "model": "SC6000, SC LIVE, PRIME (Engine OS)",
       "maker": "Denon DJ",
       "kind": "hardware",
       "covers": "Engine OS 5.3 hardware: SC6000 and SC6000M (and SC5000/SC5000M), SC LIVE 2 and 4, PRIME 4 and 4+, PRIME 2, PRIME GO and GO+, per their User Guides v5.3.0",
@@ -386,6 +418,8 @@
     {
       "name": "engine-dj-desktop",
       "label": "Engine DJ (desktop)",
+      "brand": "Software",
+      "model": "Engine DJ (desktop)",
       "maker": "Engine DJ",
       "kind": "software",
       "covers": "Engine DJ 5.3 desktop software, per its User Guide v5.3.0",
@@ -411,6 +445,8 @@
     {
       "name": "algoriddim-djay-pro-mac",
       "label": "djay Pro (Mac)",
+      "brand": "Software",
+      "model": "djay Pro (Mac)",
       "maker": "Algoriddim",
       "kind": "software",
       "covers": "djay Pro for Mac, per Algoriddim's help centre (no version named)",
@@ -436,6 +472,8 @@
     {
       "name": "algoriddim-djay-pro-windows",
       "label": "djay Pro (Windows)",
+      "brand": "Software",
+      "model": "djay Pro (Windows)",
       "maker": "Algoriddim",
       "kind": "software",
       "covers": "djay Pro for Windows, per Algoriddim's help centre (no version named)",
@@ -461,6 +499,8 @@
     {
       "name": "native-instruments-traktor-pro",
       "label": "Traktor Pro",
+      "brand": "Software",
+      "model": "Traktor Pro",
       "maker": "Native Instruments",
       "kind": "software",
       "covers": "Traktor Pro, per Native Instruments' online manual and support article (no version named)",
@@ -486,6 +526,8 @@
     {
       "name": "serato-dj-pro",
       "label": "Serato DJ Pro",
+      "brand": "Software",
+      "model": "Serato DJ Pro",
       "maker": "Serato",
       "kind": "software",
       "covers": "Serato DJ Pro, per Serato's Supported File Types article (updated 2026-08-03), which names no version",
@@ -511,6 +553,8 @@
     {
       "name": "pioneer-xdj-rx",
       "label": "Pioneer DJ XDJ-RX",
+      "brand": "Pioneer DJ",
+      "model": "XDJ-RX",
       "maker": "AlphaTheta",
       "kind": "hardware",
       "covers": "XDJ-RX playing from USB, per its Operating Instructions (DRI1257)",
@@ -534,6 +578,8 @@
     {
       "name": "pioneer-xdj-r1",
       "label": "Pioneer DJ XDJ-R1",
+      "brand": "Pioneer DJ",
+      "model": "XDJ-R1",
       "maker": "AlphaTheta",
       "kind": "hardware",
       "covers": "XDJ-R1 playing from USB (not from a disc), per its Operating Instructions (DRI1083)",
@@ -557,6 +603,8 @@
     {
       "name": "pioneer-xdj-1000",
       "label": "Pioneer DJ XDJ-1000",
+      "brand": "Pioneer DJ",
+      "model": "XDJ-1000",
       "maker": "AlphaTheta",
       "kind": "hardware",
       "covers": "XDJ-1000 (not the MK2) playing from USB, per its Operating Instructions (DRI238A)",
@@ -580,6 +628,8 @@
     {
       "name": "pioneer-cdj-850",
       "label": "Pioneer DJ CDJ-850",
+      "brand": "Pioneer DJ",
+      "model": "CDJ-850",
       "maker": "AlphaTheta",
       "kind": "hardware",
       "covers": "CDJ-850 playing from USB (not from a disc), per its Operating Instructions (DRB1645A)",
@@ -603,6 +653,8 @@
     {
       "name": "pioneer-cdj-2000",
       "label": "Pioneer DJ CDJ-2000",
+      "brand": "Pioneer DJ",
+      "model": "CDJ-2000",
       "maker": "AlphaTheta",
       "kind": "hardware",
       "covers": "CDJ-2000 (not the nexus models) playing from USB or SD (not from a disc), per its Operating Instructions (DRB1475)",

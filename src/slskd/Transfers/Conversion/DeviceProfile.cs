@@ -114,6 +114,9 @@ public static class DeviceKinds
 
     /// <summary>DJ software on a computer.</summary>
     public const string Software = "software";
+
+    /// <summary>The brand every software profile is grouped under in device menus.</summary>
+    public const string SoftwareBrand = "Software";
 }
 
 /// <summary>
@@ -131,6 +134,18 @@ public record DeviceProfile
     ///     Gets the device's name, as a person would say it.
     /// </summary>
     public string Label { get; init; }
+
+    /// <summary>
+    ///     Gets the brand on the product, which device menus group it under: the brand its label starts with for
+    ///     hardware ("Pioneer DJ", even though AlphaTheta makes it), and <c>Software</c> for every software profile.
+    /// </summary>
+    public string Brand { get; init; }
+
+    /// <summary>
+    ///     Gets the name shown under its brand in a grouped menu: the label without the brand for hardware
+    ///     ("CDJ-3000"), and the full product name for software ("Serato DJ Pro").
+    /// </summary>
+    public string Model { get; init; }
 
     /// <summary>
     ///     Gets the maker's name: the company, where it sells under more than one brand (AlphaTheta makes Pioneer DJ).
@@ -218,8 +233,8 @@ public static class DeviceProfiles
 
     private static readonly string[] ProfileFields =
     [
-        "name", "label", "maker", "kind", "covers", "sources", "plays", "losslessTarget", "lossyTarget", "maxChannels",
-        "id3Version", "maxArtwork", "jpegArtworkOnly",
+        "name", "label", "brand", "model", "maker", "kind", "covers", "sources", "plays", "losslessTarget", "lossyTarget",
+        "maxChannels", "id3Version", "maxArtwork", "jpegArtworkOnly",
     ];
 
     private static readonly string[] SourceFields = ["url", "title", "checked"];
@@ -334,6 +349,18 @@ public static class DeviceProfiles
             throw new InvalidDataException($"{where}: field 'kind' must be '{DeviceKinds.Hardware}' or '{DeviceKinds.Software}', not '{kind}'");
         }
 
+        var brand = Text(element, "brand", where);
+
+        if (kind == DeviceKinds.Software && brand != DeviceKinds.SoftwareBrand)
+        {
+            throw new InvalidDataException($"{where}: field 'brand' must be '{DeviceKinds.SoftwareBrand}' for a software profile, not '{brand}'");
+        }
+
+        if (kind == DeviceKinds.Hardware && string.Equals(brand, DeviceKinds.SoftwareBrand, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException($"{where}: field 'brand' is '{brand}', which only software profiles use");
+        }
+
         var sources = List(element, "sources", where).Select((s, i) => Source(s, $"{where}: field 'sources[{i}]'")).ToList();
 
         if (sources.Count == 0)
@@ -359,6 +386,8 @@ public static class DeviceProfiles
         {
             Name = name,
             Label = Text(element, "label", where),
+            Brand = brand,
+            Model = Text(element, "model", where),
             Maker = Text(element, "maker", where),
             Kind = kind,
             Covers = Text(element, "covers", where),

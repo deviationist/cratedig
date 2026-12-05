@@ -728,6 +728,32 @@ private struct ConversionSettings: View {
 
     private var choice: Conversion { model.conversion }
 
+    private static let customLabel = "A format of my choosing"
+
+    /// What "Convert for" offers: each brand's players under its heading, by model, then a format of one's own.
+    @ViewBuilder private var targets: some View {
+        ForEach(ConversionProfileGroup.grouped(model.profiles)) { group in
+            Section(group.brand) {
+                ForEach(group.profiles) { profile in
+                    Text(profile.model).tag(profile.name)
+                }
+            }
+        }
+        // a player chosen before, which the server no longer lists, still shows as it was chosen
+        if choice.target != Conversion.custom,
+           !model.profiles.contains(where: { $0.name == choice.target }) {
+            Text(choice.target).tag(choice.target)
+        }
+        Divider()
+        Text(Self.customLabel).tag(Conversion.custom)
+    }
+
+    /// The chosen target as the closed picker shows it: a player by its full label.
+    private var chosenLabel: String {
+        if choice.target == Conversion.custom { return Self.customLabel }
+        return model.profiles.first(where: { $0.name == choice.target })?.label ?? choice.target
+    }
+
     var body: some View {
         SettingsPage(model: model) {
             Section {
@@ -738,17 +764,18 @@ private struct ConversionSettings: View {
             }
 
             Section("Convert for") {
-                Picker("Convert for", selection: $model.conversion.target) {
-                    ForEach(model.profiles) { profile in
-                        Text(profile.label).tag(profile.name)
+                // closed, the picker names the whole device ("Pioneer DJ XDJ-RX"), where macOS lets it; open, a
+                // heading per brand and its models under it
+                if #available(macOS 15, *) {
+                    Picker("Convert for", selection: $model.conversion.target) {
+                        targets
+                    } currentValueLabel: {
+                        Text(chosenLabel)
                     }
-                    // a player chosen before, which the server no longer lists, still shows as it was chosen
-                    if choice.target != Conversion.custom,
-                       !model.profiles.contains(where: { $0.name == choice.target }) {
-                        Text(choice.target).tag(choice.target)
+                } else {
+                    Picker("Convert for", selection: $model.conversion.target) {
+                        targets
                     }
-                    Divider()
-                    Text("A format of my choosing").tag(Conversion.custom)
                 }
 
                 if choice.target == Conversion.custom {
