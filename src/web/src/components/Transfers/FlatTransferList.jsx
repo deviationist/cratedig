@@ -163,6 +163,33 @@ const speedText = (row) => {
 
 const TIMING_COLUMNS = new Set(['finished', 'requested', 'took', 'waited']);
 
+const FROM_TAG = 'From the file’s BPM tag';
+
+/**
+ * The BPM cell: the tempo in two decimals, and where it is the file's own
+ * tag rather than a measurement, a tag mark after it, which says so.
+ * @param {object} params
+ * @param {object} params.row - The transfer.
+ * @returns {object} The cell.
+ */
+const BpmCell = ({ row }) => {
+  const fromTag = transfersLibrary.bpmSourceOf(row) === 'tag';
+
+  return (
+    <Table.Cell className="flatlist-bpm">
+      {transfersLibrary.bpmText(row)}
+      {fromTag && (
+        <Icon
+          aria-label={FROM_TAG}
+          className="flatlist-bpm-tag"
+          name="tag"
+          title={FROM_TAG}
+        />
+      )}
+    </Table.Cell>
+  );
+};
+
 /*
  * The columns whose cell is nothing but a line of text, and what the text is.
  * Out of the switch in `cell` because each case there was the same eleven
@@ -171,7 +198,6 @@ const TIMING_COLUMNS = new Set(['finished', 'requested', 'took', 'waited']);
  */
 const TEXT_COLUMNS = {
   attempts: (row) => row.attempts,
-  bpm: transfersLibrary.bpmText,
   ext: (row) => getFileExtension(row.filename),
 
   // null until the server has read the file, and for one that is not audio --
@@ -660,6 +686,15 @@ const FlatTransferList = ({
   const cell = (row, key) => {
     if (TIMING_COLUMNS.has(key)) {
       return timingCell({ key, now, row });
+    }
+
+    if (key === 'bpm') {
+      return (
+        <BpmCell
+          key={key}
+          row={row}
+        />
+      );
     }
 
     if (Object.hasOwn(TEXT_COLUMNS, key)) {

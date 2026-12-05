@@ -1116,8 +1116,10 @@ export const bpmChanges = (file) =>
 export const bpmText = (file) => {
   const source = bpmSourceOf(file);
 
+  // two decimals either way, so the column lines up; where it is the tag's,
+  // the table marks it (FlatTransferList.jsx), not the digits
   if (source === 'tag') {
-    return tagBpmText(bpmTagOf(file));
+    return bpmTagOf(file).toFixed(2);
   }
 
   if (source !== 'measured') {
