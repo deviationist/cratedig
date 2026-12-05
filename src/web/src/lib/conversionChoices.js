@@ -58,6 +58,19 @@ export const BITRATES = [320, 256, 224, 192, 160, 128, 96];
  */
 export const isLosslessFormat = (format) => LOSSLESS.has(format);
 
+// the source types that are lossy, by the server's names, which are also their
+// extensions; an .m4a is AAC or ALAC, and so is neither until the server says
+const LOSSY_SOURCES = new Set(['aac', 'mp3', 'ogg', 'opus', 'wma']);
+
+/**
+ * Whether files of a type (or, where the server has not said, an extension)
+ * are lossy, so that no lossless format is offered for them: a lossy file
+ * never becomes lossless.
+ * @param {string} [type] - The type, or the extension.
+ * @returns {boolean} Whether they are.
+ */
+export const isLossySource = (type) => LOSSY_SOURCES.has(type);
+
 /**
  * The sample rates a format can be written at, as the server takes them.
  * @param {string} format - The format.

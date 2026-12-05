@@ -35,6 +35,33 @@ const form = (choice, profiles = PROFILES) =>
   );
 
 describe('ChoiceForm', () => {
+  it('offers lossy files only the lossy formats: a lossy file never becomes lossless', () => {
+    expect.hasAssertions();
+
+    const choice = {
+      bitDepth: null,
+      bitrate: 320,
+      format: 'mp3',
+      mode: 'format',
+      sampleRate: null,
+    };
+    const lossy = renderToStaticMarkup(
+      <ChoiceForm
+        choice={choice}
+        lossySource
+        onChoice={noop}
+        onMode={noop}
+        profiles={PROFILES}
+      />,
+    );
+
+    expect(lossy).toContain('>MP3<');
+    expect(lossy).toContain('>AAC<');
+    expect(lossy).not.toContain('>AIFF<');
+    expect(lossy).not.toContain('>FLAC<');
+    expect(form(choice)).toContain('>AIFF<');
+  });
+
   it('offers a lossless format its rate and depth, each defaulting to the source', () => {
     expect.hasAssertions();
 

@@ -53,7 +53,11 @@ Validation refuses: an unknown `target`; `on_completion` without `enabled`; a
 `bit_depth` the format does not take, a `bit_depth` for MP3 or AAC, a `bitrate`
 for a lossless format or outside 96 to 320, and **a source format in two
 rules**, named with both rules ("The Rules field puts 'flac' in rule 1 (flac, wav
-to aiff) and in rule 3 (flac to mp3); a source format may be in one rule only").
+to aiff) and in rule 3 (flac to mp3); a source format may be in one rule only");
+a rule that sends a lossy type (`mp3`, `aac`, `ogg`, `opus`, `wma`) to a lossless
+format, which could only ever leave its files as they are. The Mac app's Settings
+greys those types out in a rule to a lossless format, and the Convert dialog offers
+lossy files only the lossy formats.
 A `rules_line` that cannot be read is refused with where it went wrong.
 
 ### Rules

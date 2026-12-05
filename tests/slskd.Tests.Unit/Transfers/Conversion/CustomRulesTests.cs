@@ -186,6 +186,30 @@ public class CustomRulesTests
     }
 
     [Fact]
+    public void A_lossy_type_in_a_rule_to_a_lossless_format_is_refused()
+    {
+        var problems = Validate(new ConversionCustomOptions
+        {
+            Rules =
+            [
+                new ConversionRuleOptions { From = ["flac", "mp3", "aac"], Format = "aiff" },
+                new ConversionRuleOptions { From = ["ogg"], Format = "mp3" },
+            ],
+        });
+
+        Assert.Contains(
+            "Rule 1 of the Rules field (flac, mp3, aac to aiff): mp3, aac are lossy and cannot become aiff, which is lossless; convert lossy types to mp3 or aac, or leave them",
+            problems);
+        Assert.Single(problems);
+
+        // lossy to lossy, and lossless to lossy, are rules like any other
+        Assert.Empty(Validate(new ConversionCustomOptions { RulesLine = "mp3,ogg,opus,wma to aac; flac to mp3" }));
+        Assert.Contains(
+            "Rule 1 of the RulesLine field (opus to flac): opus is lossy and cannot become flac, which is lossless; convert lossy types to mp3 or aac, or leave them",
+            Validate(new ConversionCustomOptions { RulesLine = "opus to flac" }));
+    }
+
+    [Fact]
     public void A_source_format_in_two_rules_is_refused_naming_it_and_both_rules()
     {
         var yaml = Validate(new ConversionCustomOptions

@@ -4,6 +4,7 @@ import {
   CHOICES_KEY,
   defaultChoice,
   followsRules,
+  isLossySource,
   isRuleChoice,
   LEAVE,
   normalise,
@@ -355,5 +356,17 @@ describe('targetOf', () => {
       format: 'aiff',
       sampleRate: 44_100,
     });
+  });
+});
+
+describe('lossy source types', () => {
+  it('are MP3, AAC, Ogg, Opus and WMA; an M4A is neither until the server says', () => {
+    for (const type of ['mp3', 'aac', 'ogg', 'opus', 'wma']) {
+      expect(isLossySource(type)).toBe(true);
+    }
+
+    for (const type of ['flac', 'wav', 'aiff', 'alac', 'ape', 'wv', 'm4a']) {
+      expect(isLossySource(type)).toBe(false);
+    }
   });
 });

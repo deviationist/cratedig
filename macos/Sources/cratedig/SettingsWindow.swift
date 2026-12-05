@@ -867,7 +867,7 @@ private struct RuleSection: View {
                             Text(holder.map { "\(type.label), in rule \($0)" } ?? type.label)
                         }
                         .toggleStyle(.checkbox)
-                        .disabled(holder != nil)
+                        .disabled(holder != nil || !rule.takes(type.name))
                     }
                 }
             }
@@ -900,6 +900,10 @@ private struct RuleSection: View {
                         Text("\(bitrate) kbps").tag(bitrate)
                     }
                 }
+            }
+
+            if !rule.isLossy {
+                Explanation("Lossy types (MP3, M4A (AAC), OGG, Opus, WMA) cannot become \(rule.format.uppercased()): convert them to MP3 or AAC in a rule of their own.")
             }
 
             if rule.from.isEmpty {

@@ -226,6 +226,17 @@ public static partial class CustomRules
                 yield return prefix + problem;
             }
 
+            // a lossy file is never made lossless: such a rule would only ever leave its files as they are
+            if (AudioFormats.Writable.Contains(rule.Format) && !AudioFormats.IsLossy(rule.Format))
+            {
+                var lossy = (rule.From ?? []).Where(AudioFormats.IsLossySource).ToArray();
+
+                if (lossy.Length > 0)
+                {
+                    yield return prefix + $"{string.Join(", ", lossy)} {(lossy.Length == 1 ? "is" : "are")} lossy and cannot become {rule.Format}, which is lossless; convert lossy types to mp3 or aac, or leave them";
+                }
+            }
+
             if (rule.Bitrate is int kbps && AudioFormats.Writable.Contains(rule.Format))
             {
                 if (!AudioFormats.IsLossy(rule.Format))

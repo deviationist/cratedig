@@ -233,15 +233,26 @@ const valueOf = (value) => (value === SAME ? null : value);
  * and depth or bitrate, compatible with a device, or not at all.
  * @param {object} params
  * @param {object} params.choice - The choice, as `lib/conversionChoices` shapes it.
+ * @param {boolean} [params.lossySource] - Whether the group's files are lossy.
  * @param {Function} params.onChoice - Takes the changed choice.
  * @param {Function} params.onMode - Takes the way of choosing switched to.
  * @param {object[]} [params.profiles] - The device profiles, once known.
  * @returns {object} The form.
  */
-export const ChoiceForm = ({ choice, onChoice, onMode, profiles }) => {
+export const ChoiceForm = ({
+  choice,
+  lossySource = false,
+  onChoice,
+  onMode,
+  profiles,
+}) => {
   const device = choice.mode === 'device';
   const leave = choice.mode === 'leave';
   const lossless = choices.isLosslessFormat(choice.format);
+  // a lossy file never becomes lossless: only the lossy formats are offered
+  const formats = lossySource
+    ? FORMAT_OPTIONS.filter((option) => !choices.isLosslessFormat(option.value))
+    : FORMAT_OPTIONS;
   const change = (part) => onChoice(choices.changeFormat(choice, part));
 
   return (
@@ -287,9 +298,10 @@ export const ChoiceForm = ({ choice, onChoice, onMode, profiles }) => {
             aria-label="Format"
             compact
             onChange={(_event, { value }) => change({ format: value })}
-            options={FORMAT_OPTIONS}
+            options={formats}
+            placeholder="Format"
             selection
-            value={choice.format}
+            value={lossySource && lossless ? null : choice.format}
           />
           <Dropdown
             aria-label="Sample rate"
@@ -479,6 +491,7 @@ const ConvertGroup = ({
       </div>
       <ChoiceForm
         choice={choice}
+        lossySource={choices.isLossySource(type ?? extension)}
         onChoice={onChoice}
         onMode={onMode}
         profiles={profiles}
