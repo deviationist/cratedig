@@ -16,18 +16,18 @@ import { isNativeAudio, nativeAudio } from '../../lib/player/nativeAudio';
 import { neighbours } from '../../lib/player/queue';
 import {
   AUTOPLAY_KEY,
+  readFixed,
+  readFixedBpm,
   readLast,
   readMasterTempo,
-  readMatch,
-  readMatchBpm,
   readTempoRange,
   readVolume,
   settingOn,
   TEMPO_KEY,
+  writeFixed,
+  writeFixedBpm,
   writeLast,
   writeMasterTempo,
-  writeMatch,
-  writeMatchBpm,
   writeTempoRange,
   writeVolume,
 } from '../../lib/player/remember';
@@ -36,8 +36,9 @@ import {
   applyTempo,
   clampExact,
   clampPct,
-  matchPct,
+  fixedPct,
   measuredBpm,
+  rangeInUse,
   rateOf,
   stops,
 } from '../../lib/player/tempoControl';
@@ -114,7 +115,7 @@ const bpmOf = (answer) => {
 
 // a track's BPM for the tempo control, and where it is from: the measured one,
 // else the file's own tag. Undefined while a measurement is still to come, so
-// Match does not move the track a second time when it arrives; the tag at once
+// Fixed does not move the track a second time when it arrives; the tag at once
 // where nothing will be measured (analysis off, or not available)
 const bpmSourced = (track, analysisOn) => {
   const tag = track?.bpmTag ?? null;
@@ -137,19 +138,16 @@ const bpmSourced = (track, analysisOn) => {
 const bpmFor = (track, analysisOn) => bpmSourced(track, analysisOn).bpm;
 
 // the rate and Master Tempo the element is given for a track: the setting
-// off, every track plays at its own speed and in its own key. Match plays it
+// off, every track plays at its own speed and in its own key. Fixed plays it
 // at the one BPM, from its own where that is already known (an analysis asked
 // about before); the fader, only on the track it was set on
-const pctFor = (
-  { analysisOn, match, matchBpm, on, range, tempo },
-  { bpmTag, id },
-) => {
+const pctFor = ({ analysisOn, fixed, on, tempo }, { bpmTag, id }) => {
   if (!on) {
     return 0;
   }
 
-  return match
-    ? matchPct(matchBpm, bpmFor({ bpmTag, id }, analysisOn), range).pct
+  return fixed !== null
+    ? fixedPct(fixed, bpmFor({ bpmTag, id }, analysisOn)).pct
     : tempo.id === id
       ? tempo.pct
       : 0;
@@ -219,32 +217,42 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
     pct: clampExact(restored.current?.tempo ?? 0, tempoRange),
   }));
   const [masterTempo, setMasterTempo] = useState(readMasterTempo);
-  const [match, setMatch] = useState(readMatch);
-  const [matchBpm, setMatchBpm] = useState(readMatchBpm);
+  const [fixedOn, setFixedOn] = useState(readFixed);
+  // Fixed's tempo, on or off (it can be set before Fixed is turned on); null
+  // when none is set
+  const [fixedBpm, setFixedBpm] = useState(readFixedBpm);
   const tempoOn = useSetting(TEMPO_KEY);
 
-  // the track's measured BPM, for Match and the readout. read from the shared
+  // the track's measured BPM, for Fixed and the readout. read from the shared
   // answers rather than the hook's own state, which still holds the last
-  // track's answer for the render that brings a new one: Match would put the
+  // track's answer for the render that brings a new one: Fixed would put the
   // last track's tempo on the new one for that render
   useAnalysis(current?.id, { enabled: analysisOn && tempoOn, wait: true });
   const { bpm, from: bpmFrom } = current
     ? bpmSourced(current, analysisOn)
     : { bpm: null, from: null };
 
+  // the tempo every track plays at, or null with Fixed off. on with no tempo
+  // is off: a browser that turned Match on while 124 stood in for a tempo
+  // nobody typed
+  const fixed = fixedOn && fixedBpm !== null ? fixedBpm : null;
   const fader = tempoOn && tempo.id === current?.id ? tempo.pct : 0;
-  const matched = tempoOn && match ? matchPct(matchBpm, bpm, tempoRange) : null;
-  const tempoPct = matched ? matched.pct : fader;
-  const why = matched?.why ?? null;
+  const fixedHere = tempoOn && fixed !== null ? fixedPct(fixed, bpm) : null;
+  const tempoPct = fixedHere ? fixedHere.pct : fader;
+  const why = fixedHere?.why ?? null;
+  // the narrowest range Fixed needs for this track, and the range in use: the
+  // chosen one, widened while Fixed needs more. the chosen one is not written
+  const needs = fixedHere?.range ?? null;
+  const rangeShown = rangeInUse(tempoRange, needs);
 
   // the latest of it, for a press to read without waiting for a render
   const tempoNow = useRef();
   tempoNow.current = {
     analysisOn,
     bpm,
+    fixed,
+    fixedBpm,
     masterTempo,
-    match,
-    matchBpm,
     on: tempoOn,
     range: tempoRange,
     tempo,
@@ -776,7 +784,7 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
     setOutputLevel(audio.current, volumeOn ? (muted ? 0 : volume) : 1);
   }, [id, muted, volume, volumeOn]);
 
-  // the tempo on the element, as the fader or Match, Master Tempo and the
+  // the tempo on the element, as the fader or Fixed, Master Tempo and the
   // setting say. keyed on the track as well: a new one is given its own at once.
   // a rate only, never a play, a pause or a source: nothing here can stop the
   // track (Tempo.test.jsx)
@@ -838,24 +846,47 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
     writeMasterTempo(on);
   }, []);
 
-  const changeMatch = useCallback((on) => {
-    setMatch(on);
-    writeMatch(on);
+  // Fixed on only with a tempo set; otherwise refused, and it stays off
+  const changeFixed = useCallback((on) => {
+    const allowed = on && tempoNow.current.fixedBpm !== null;
+    setFixedOn(allowed);
+    writeFixed(allowed);
   }, []);
 
-  // a BPM typed into the panel's one field: with Match on, the BPM every track
-  // is played at; else this track's tempo, exactly rather than on the fader's
-  // steps. says whether it was set, set at the range's edge (out of its reach),
-  // or could not be (no measured BPM to work it out from)
+  // sets Fixed's tempo, and turns Fixed on when `on` says so: one call, as the
+  // tempo just typed is not yet in tempoNow. any tempo from 0 (a standstill)
+  const changeFixedBpm = useCallback((value, on = false) => {
+    if (!Number.isFinite(value) || value < 0) {
+      return;
+    }
+
+    tempoNow.current.fixedBpm = value;
+    setFixedBpm(value);
+    writeFixedBpm(value);
+
+    if (on) {
+      setFixedOn(true);
+      writeFixed(true);
+    }
+  }, []);
+
+  // no tempo, and Fixed off
+  const clearFixed = useCallback(() => {
+    tempoNow.current.fixedBpm = null;
+    setFixedBpm(null);
+    writeFixedBpm(null);
+    setFixedOn(false);
+    writeFixed(false);
+  }, []);
+
+  // a BPM typed into the panel's top field: this track's tempo, exactly rather
+  // than on the fader's steps. says whether it was set, set at the range's edge
+  // (out of its reach), or could not be (no BPM to work it out from). Fixed's
+  // tempo has its own field (`setTempoFixedBpm`): this is not a second way to
+  // set it
   const changeTempoBpm = useCallback((value) => {
     const now = tempoNow.current;
     const track = currentRef.current;
-
-    if (now.match) {
-      setMatchBpm(value);
-      writeMatchBpm(value);
-      return 'set';
-    }
 
     if (!track || !now.bpm) {
       return 'none';
@@ -868,7 +899,8 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
     return Math.abs(pct - want) > 1e-6 ? 'edge' : 'set';
   }, []);
 
-  // back to the track as recorded: the fader to 0, and Match off
+  // back to the track as recorded: the fader to 0, and Fixed off (its tempo
+  // kept, for the next time it is pressed)
   const resetTempo = useCallback(() => {
     const track = currentRef.current;
 
@@ -876,8 +908,8 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
       setTempo({ id: track.id, pct: 0 });
     }
 
-    setMatch(false);
-    writeMatch(false);
+    setFixedOn(false);
+    writeFixed(false);
   }, []);
 
   const api = useMemo(
@@ -902,8 +934,11 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
       setMasterTempo: changeMasterTempo,
       setMuted,
       setTempo: changeTempo,
+      clearTempoFixed: clearFixed,
       setTempoBpm: changeTempoBpm,
-      setTempoMatch: changeMatch,
+      setTempoFixed: changeFixed,
+      setTempoFixedBpm: changeFixedBpm,
+      // sets the chosen range
       setTempoRange: changeTempoRange,
       setVolume: changeVolume,
       stop,
@@ -913,20 +948,25 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
         bpm: bpm ?? null,
         // where it is from: 'measured', 'tag', or null
         bpmFrom,
-        // the fader's own position, kept while Match is on
+        // the fader's own position, kept while Fixed is on
         fader,
+        // the BPM every track plays at, or null with Fixed off
+        fixed,
+        // Fixed's tempo, on or off; null when none is set
+        fixedBpm,
         masterTempo,
-        // the BPM every track is matched to, or null with Match off
-        match: match ? matchBpm : null,
-        // the BPM Match was last given, on or off, for its field
-        matchBpm,
         // the BPM is still being measured
         measuring: bpm === undefined,
+        // the narrowest range Fixed needs for this track while it is on;
+        // narrower ones are not offered. null with Fixed off, or unable to
+        // move this track
+        needs,
         on: tempoOn,
-        // what the track plays at, in percent: the fader's, or Match's
+        // what the track plays at, in percent: the fader's, or Fixed's
         pct: tempoPct,
-        range: tempoRange,
-        // why Match plays this track as recorded, when it does
+        // the range in use: the chosen one, widened while Fixed needs more
+        range: rangeShown,
+        // why Fixed plays this track as recorded, when it does
         why,
       },
       toggle,
@@ -939,32 +979,35 @@ export const PlayerProvider = ({ children, enabled = true, originals }) => {
       available,
       bpm,
       bpmFrom,
+      changeFixed,
+      changeFixedBpm,
       changeMasterTempo,
-      changeMatch,
       changeTempo,
       changeTempoBpm,
       changeTempoRange,
       changeVolume,
+      clearFixed,
       current,
       ended,
       fader,
       failed,
+      fixed,
+      fixedBpm,
       hasTicket,
       loading,
       masterTempo,
-      match,
-      matchBpm,
       muted,
+      needs,
       next,
       play,
       playing,
       previous,
+      rangeShown,
       resetTempo,
       seek,
       stop,
       tempoOn,
       tempoPct,
-      tempoRange,
       toggle,
       volume,
       why,

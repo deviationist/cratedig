@@ -9,7 +9,7 @@
  *
  * The tempo control's fader goes with the track, in the same record: a reload
  * brings the track back at the tempo it had, and another track starts at 0.
- * Its range, Master Tempo and Match are preferences, in localStorage. The
+ * Its range, Master Tempo and Fixed are preferences, in localStorage. The
  * record also keeps the download's own file where the row named it, which the
  * Mac app reads in place of the server's copy (lib/player/nativeAudio.js).
  *
@@ -19,13 +19,7 @@
  */
 
 import { STRETCH_SETTING } from './stretchSetting';
-import {
-  DEFAULT_RANGE,
-  isRange,
-  MATCH_DEFAULT,
-  MAX_SPAN,
-  parseBpm,
-} from './tempoControl';
+import { DEFAULT_RANGE, isRange, MAX_SPAN, parseBpm } from './tempoControl';
 
 export const LAST_KEY = 'slskd-player-last';
 export const AUTOPLAY_KEY = 'slskd-player-autoplay';
@@ -33,8 +27,10 @@ export const VOLUME_KEY = 'slskd-player-volume';
 export const TEMPO_KEY = 'slskd-player-tempo-control';
 export const TEMPO_RANGE_KEY = 'slskd-player-tempo-range';
 export const MASTER_TEMPO_KEY = 'slskd-player-master-tempo';
-export const MATCH_KEY = 'slskd-player-tempo-match';
-export const MATCH_BPM_KEY = 'slskd-player-tempo-match-bpm';
+// Fixed was called Match, and its keys keep that name: renamed, every browser
+// would lose the tempo it was set to
+export const FIXED_KEY = 'slskd-player-tempo-match';
+export const FIXED_BPM_KEY = 'slskd-player-tempo-match-bpm';
 
 const store = (kind) => {
   try {
@@ -151,36 +147,38 @@ export const writeMasterTempo = (on, storage = store('localStorage')) => {
   }
 };
 
-// Match, every track played at one BPM: off unless switched on
-export const readMatch = (storage = store('localStorage')) => {
+// Fixed, every track played at one BPM: off unless switched on. On counts only
+// with a tempo to play at (PlayerContext.jsx)
+export const readFixed = (storage = store('localStorage')) => {
   try {
-    return storage?.getItem(MATCH_KEY) === 'on';
+    return storage?.getItem(FIXED_KEY) === 'on';
   } catch {
     return false;
   }
 };
 
-export const writeMatch = (on, storage = store('localStorage')) => {
+export const writeFixed = (on, storage = store('localStorage')) => {
   try {
-    storage?.setItem(MATCH_KEY, on ? 'on' : 'off');
+    storage?.setItem(FIXED_KEY, on ? 'on' : 'off');
   } catch {
     // as above
   }
 };
 
-// the BPM Match plays every track at: one the BPM field would take, else the
-// default
-export const readMatchBpm = (storage = store('localStorage')) => {
+// the BPM Fixed plays every track at: one the BPM field would take, else none.
+// There is no default: a tempo nobody typed is not one
+export const readFixedBpm = (storage = store('localStorage')) => {
   try {
-    return parseBpm(storage?.getItem(MATCH_BPM_KEY) ?? '') ?? MATCH_DEFAULT;
+    return parseBpm(storage?.getItem(FIXED_BPM_KEY) ?? '');
   } catch {
-    return MATCH_DEFAULT;
+    return null;
   }
 };
 
-export const writeMatchBpm = (value, storage = store('localStorage')) => {
+// null clears it, stored as '' rather than removed, as the key is still known
+export const writeFixedBpm = (value, storage = store('localStorage')) => {
   try {
-    storage?.setItem(MATCH_BPM_KEY, String(value));
+    storage?.setItem(FIXED_BPM_KEY, value === null ? '' : String(value));
   } catch {
     // as above
   }
@@ -231,7 +229,7 @@ export const SETTINGS = [
     key: TEMPO_KEY,
     label: 'Tempo control',
     on: false,
-    why: 'A tempo fader on the bar in a CDJ’s ranges (±6%, ±10%, ±16% and WIDE), with Master Tempo to keep the key, Match to play every track at one BPM, and the BPM it plays at where the analysis measured one. The tempo is the track’s own: each new track starts at 0%, unless Match is on. Off, every track plays at its own speed.',
+    why: 'A tempo fader on the bar in a CDJ’s ranges (±6%, ±10%, ±16% and WIDE), with Master Tempo to keep the key, Fixed to play every track at one BPM, and the BPM it plays at where the analysis measured one. The tempo is the track’s own: each new track starts at 0%, unless Fixed is on. Off, every track plays at its own speed.',
   },
   STRETCH_SETTING,
 ];

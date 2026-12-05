@@ -742,6 +742,12 @@ button.player-cover {
   opacity: 1;
 }
 
+/* disabled because Fixed sets it, not for want of a BPM: still the tempo
+   playing, so not dimmed */
+.player-tempo-field.player-tempo-held:disabled {
+  color: var(--player-text);
+}
+
 .player-tempo-field::placeholder {
   color: var(--player-dim);
 }
@@ -838,7 +844,7 @@ button.player-cover {
 
 .player-tempo-fader:disabled {
   opacity: 0.7;
-  cursor: default;
+  cursor: not-allowed;
 }
 
 .player-tempo-fader::-webkit-slider-runnable-track {
@@ -890,6 +896,24 @@ button.player-cover {
   border-color: var(--player-accent);
 }
 
+/* Locked, while Fixed sets the tempo: the cap flat and grey -- no shadow, the
+   grip dim rather than in the text's colour, no light on hover -- so it reads
+   as held rather than as a cap waiting for a finger. The element's own fade
+   (above) was all it had, and on the cap it did not show. The slot keeps its
+   colour under that fade: it still says which way Fixed moved the track, and
+   how far. */
+.player-tempo-fader:disabled::-webkit-slider-thumb {
+  border-color: var(--player-border);
+  box-shadow: none;
+  background: linear-gradient(var(--player-dim), var(--player-dim)) 50% 50% / 16px 2px no-repeat, var(--player-border);
+}
+
+.player-tempo-fader:disabled::-moz-range-thumb {
+  border-color: var(--player-border);
+  box-shadow: none;
+  background: linear-gradient(var(--player-dim), var(--player-dim)) 50% 50% / 16px 2px no-repeat, var(--player-border);
+}
+
 .player-tempo-fader:focus-visible {
   outline: 2px solid var(--player-accent);
   outline-offset: 2px;
@@ -935,11 +959,19 @@ button.player-cover {
   color: var(--player-on-accent) !important;
 }
 
-/* Master Tempo, Match, Reset: three equal buttons. The first two light when
-   on, as a CDJ's do; Reset is a plain press, dim at 0 */
+/* narrower than Fixed needs for this track: not offered while it is on */
+.player-tempo-ranges button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Master Tempo, Fixed, Reset. MT and Fixed light when on, as a CDJ's do;
+   Reset is a plain press, dim at 0. Fixed's column is twice the others': with
+   a tempo set it holds `Fixed 126.25`, a clear and a pencil, joined into one
+   control, and on a 390px phone MT and Reset still read whole at half */
 .player-tempo-buttons {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: 1fr 2fr 1fr;
   gap: 8px;
 }
 
@@ -967,10 +999,80 @@ button.player-cover {
   cursor: default;
 }
 
+.player-tempo-fixed {
+  display: flex;
+  min-width: 0;
+}
+
+.player-tempo-fixed > button:first-child {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.player-tempo-fixed > button:first-child:not(:only-child) {
+  border-radius: 7px 0 0 7px;
+}
+
+/* the clear and the pencil, one width, so `Fixed 126.25` still fits beside
+   them */
+.player-tempo-fixed > button + button {
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  width: 32px;
+  border-left: 0;
+  border-radius: 0;
+  color: var(--player-dim);
+}
+
+.player-tempo-fixed > button + button:last-child {
+  border-radius: 0 7px 7px 0;
+}
+
+.player-tempo-fixed > button + button:hover {
+  color: var(--player-text);
+}
+
+.player-tempo-fixed-value {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Typing Fixed's tempo: the control's own box, lit as a focused field is, the
+   number in it and the unit after. Its height is MT's and Reset's, so nothing
+   below moves when it opens */
+.player-tempo-fixed.player-tempo-typing {
+  box-sizing: border-box;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--player-accent);
+  border-radius: 7px;
+  background: var(--player-raised);
+}
+
+.player-tempo-fixed.player-tempo-typing:has([aria-invalid='true']) {
+  border-color: var(--player-bad);
+}
+
+.player-tempo-fixed.player-tempo-typing .player-tempo-field {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 15px;
+}
+
 @media (pointer: coarse) {
   .player-tempo .player-tempo-button,
   .player-tempo-ranges button,
-  .player-tempo-buttons button {
+  .player-tempo-buttons button,
+  .player-tempo-fixed.player-tempo-typing {
     min-height: 44px;
   }
 

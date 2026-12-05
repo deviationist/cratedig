@@ -1,14 +1,17 @@
 import {
   applyTempo,
   bpmAt,
+  bpmLabel,
+  bpmTyped,
   clampExact,
   clampPct,
   deckBpm,
   direction,
-  matchPct,
+  fixedPct,
   measuredBpm,
   MIN_RATE,
   parseBpm,
+  rangeInUse,
   rangeLabel,
   RANGES,
   rateOf,
@@ -122,39 +125,127 @@ describe('a typed BPM', () => {
     expect(parseBpm('')).toBeNull();
   });
 
-  it('is a tempo, not a typo on the way to one', () => {
-    expect(parseBpm('1')).toBeNull();
-    expect(parseBpm('12')).toBeNull();
-    expect(parseBpm('40')).toBe(40);
-    expect(parseBpm('300')).toBe(300);
-    expect(parseBpm('301')).toBeNull();
+  // it took only 40 to 300, and a fixed 20 on a 142 track was put back as a
+  // typo while the fader in WIDE went to the bottom: the range bounds it now
+  it('is any number from 0; the range, not a list of tempos, bounds it', () => {
+    for (const [typed, value] of [
+      ['0', 0],
+      ['5', 5],
+      ['20', 20],
+      ['124', 124],
+      ['124,5', 124.5],
+      ['999.99', 999.99],
+    ]) {
+      expect(parseBpm(typed)).toBe(value);
+    }
+
+    for (const typed of ['', '.', '1.2.3', 'abc', '-5', '1e2']) {
+      expect(parseBpm(typed)).toBeNull();
+    }
   });
 });
 
-describe('Match', () => {
+describe('what a BPM field lets be typed', () => {
+  it('digits and one point get through, a comma as the point', () => {
+    for (const typed of [
+      '',
+      '1',
+      '12',
+      '124',
+      '124.',
+      '124.5',
+      '124.55',
+      '.5',
+    ]) {
+      expect(bpmTyped(typed)).toBe(typed);
+    }
+
+    expect(bpmTyped('124,5')).toBe('124.5');
+  });
+
+  it('anything else is refused, as is a fourth digit or a third decimal', () => {
+    for (const typed of [
+      'a',
+      '12a',
+      '1-2',
+      '1 2',
+      '124.5.',
+      '1.2.3',
+      '1244',
+      '124.555',
+      '+124',
+      '1e2',
+    ]) {
+      expect(bpmTyped(typed)).toBeNull();
+    }
+  });
+
+  it('reads on a button with no trailing zeros', () => {
+    expect(bpmLabel(126)).toBe('126');
+    expect(bpmLabel(126.5)).toBe('126.5');
+    expect(bpmLabel(126.25)).toBe('126.25');
+  });
+});
+
+describe('Fixed', () => {
   it('works out the exact percentage from the track’s own BPM', () => {
-    expect(matchPct(124, 128, '10')).toEqual({ pct: -3.125, why: null });
-    expect(matchPct(124, 120, '6').pct).toBeCloseTo(3.333_3, 4);
+    expect(fixedPct(124, 128)).toEqual({ pct: -3.125, range: '6', why: null });
+    expect(fixedPct(124, 120).pct).toBeCloseTo(3.333_3, 4);
+  });
+
+  it('names the narrowest range that reaches the tempo', () => {
+    // −3.13%, −6.26%, −11.43%
+    expect(fixedPct(124, 128).range).toBe('6');
+    expect(fixedPct(120, 128.02).range).toBe('10');
+    expect(fixedPct(124, 140).range).toBe('16');
+    // 20% away: beyond ±16, so WIDE, rather than refused
+    expect(fixedPct(124, 155).range).toBe('wide');
+    expect(fixedPct(124, 174).why).toBeNull();
   });
 
   it('plays as recorded and says why, rather than guess', () => {
-    expect(matchPct(124, 174, '10')).toEqual({
+    expect(fixedPct(260, 128)).toEqual({
       pct: 0,
-      why: 'it would need −28.74%, beyond ±10%',
+      range: null,
+      why: 'it would need +103.13%, beyond WIDE',
     });
-    expect(matchPct(124, 174, 'wide').why).toBeNull();
-    expect(matchPct(124, null, '10')).toEqual({
+    expect(fixedPct(124, null)).toEqual({
       pct: 0,
+      range: null,
       why: 'this track has no BPM',
     });
-    expect(matchPct(124, undefined, '10')).toEqual({
+    expect(fixedPct(124, undefined)).toEqual({
       pct: 0,
+      range: null,
       why: 'its BPM is not measured yet',
     });
   });
 
-  it('never halves or doubles: 87 is not 174', () => {
-    expect(matchPct(87, 174, '16').why).toMatch(/beyond/u);
+  it('never takes half or double time for the same tempo: 87 on a 174 track is half its speed', () => {
+    const { pct, range } = fixedPct(87, 174);
+
+    expect(pct).toBeCloseTo(-50, 9);
+    expect(range).toBe('wide');
+  });
+
+  it('reaches a tempo far below the track in WIDE, and 0 is its bottom', () => {
+    // 20 on a 142.01 track: −85.92%
+    const { pct, range } = fixedPct(20, 142.01);
+
+    expect(pct).toBeCloseTo(-85.917, 2);
+    expect(range).toBe('wide');
+    expect(fixedPct(0, 128)).toEqual({ pct: -100, range: 'wide', why: null });
+    expect(stops(fixedPct(0, 128).pct)).toBe(true);
+  });
+});
+
+describe('the range in use', () => {
+  it('is the chosen one, unless Fixed needs a wider one', () => {
+    expect(rangeInUse('16', null)).toBe('16');
+    expect(rangeInUse('16', 'wide')).toBe('wide');
+    // never narrowed: a chosen range wider than needed stays
+    expect(rangeInUse('wide', '6')).toBe('wide');
+    expect(rangeInUse('10', '10')).toBe('10');
   });
 });
 

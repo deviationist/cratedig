@@ -1,6 +1,8 @@
 import { tagBpmText } from '../../lib/player/tempo';
 import {
   bpmAt,
+  bpmLabel,
+  bpmTyped,
   clampPct,
   deckBpm,
   direction,
@@ -11,7 +13,8 @@ import {
   SPAN,
   STEP,
 } from '../../lib/player/tempoControl';
-import { CloseIcon } from './Icons';
+import { CloseIcon, PencilIcon } from './Icons';
+import { useQuietDismiss } from './quietDismiss';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 // how long − or + is held before it repeats, and how often it then steps
@@ -85,8 +88,23 @@ const useHoldRepeat = (onStep, disabled) => {
  * The panel, on its centre line, top to bottom: the BPM it plays at, largest,
  * as a field to type one into; the change and the measured BPM it is from,
  * smaller; the fader between − and +, and its scale; the range as four
- * segments; MT, Match and Reset as three equal buttons. The words are in
+ * segments; MT, Fixed and Reset, Fixed's column twice as wide. The words are in
  * tooltips, and one line of text appears only when something did not happen.
+ *
+ * Each number has one field. The top one is this track's tempo; Fixed's tempo
+ * is its own, and can be set before Fixed is turned on. The top field used to
+ * be both, Match's while Match was on: a tempo typed before pressing Match went
+ * to the track, and the tempo Match used could not be found. While Fixed is on
+ * the top field shows the tempo the track plays at and takes nothing, as the
+ * fader does.
+ *
+ * Fixed is one control that changes shape. With no tempo set it is the button
+ * alone, and pressing it asks for one. With one set it reads `Fixed 126`, with
+ * a × that clears it (and turns Fixed off) and a pencil that changes it.
+ * Asking or changing, the whole control becomes the field, the cursor in it:
+ * leaving it or Enter sets the tempo, and anything that is not a number, or
+ * Escape, puts the last one back. A tempo entered when asked for turns Fixed
+ * on, as that is what the press was for.
  *
  * In the wide bar the panel opens above the readout, over the page; in the
  * phone's drawer it opens in the drawer, under it, where there is room. The
@@ -136,20 +154,20 @@ export const TempoControl = ({ changes, onOpen, open, player, shape }) => {
     bpm,
     bpmFrom,
     fader,
+    fixedBpm,
     masterTempo,
-    match,
-    matchBpm,
     measuring,
+    needs,
     pct,
     range,
   } = player.tempo;
-  const matching = match !== null;
+  const fixed = player.tempo.fixed !== null;
   const way = direction(pct);
   const change = signed(pct, range);
   const playsAt = bpmAt(bpm, pct);
   const span = SPAN[range];
   const step = STEP[range];
-  const shown = matching ? pct : fader;
+  const shown = fixed ? pct : fader;
   const wrapper = useRef(null);
   const button = useRef(null);
   const panel = useRef(null);
@@ -166,10 +184,43 @@ export const TempoControl = ({ changes, onOpen, open, player, shape }) => {
     player.setTempo(aim.current);
   };
 
-  const slowerOff = matching || fader <= -span;
-  const fasterOff = matching || fader >= span;
+  const slowerOff = fixed || fader <= -span;
+  const fasterOff = fixed || fader >= span;
   const slower = useHoldRepeat(() => nudge(-step), slowerOff);
   const faster = useHoldRepeat(() => nudge(step), fasterOff);
+
+  // Fixed's tempo being typed, the field in Fixed's place: 'change' from the
+  // pencil, 'ask' from Fixed pressed with no tempo, where a tempo entered also
+  // turns Fixed on
+  const [typing, setTyping] = useState(null);
+  const fixedButton = useRef(null);
+  // Enter or Escape hand the cursor back to Fixed once it is drawn again; a
+  // press elsewhere has put it where it went
+  const refocus = useRef(false);
+
+  useEffect(() => {
+    if (typing !== null || !refocus.current) {
+      return;
+    }
+
+    refocus.current = false;
+    fixedButton.current?.focus();
+  }, [typing]);
+
+  const leave = (how) => {
+    if (how !== 'blur') {
+      refocus.current = true;
+    }
+
+    setTyping(null);
+  };
+
+  // the panel closed, a tempo being typed is left (and set, by the field)
+  useEffect(() => {
+    if (!open) {
+      setTyping(null);
+    }
+  }, [open]);
 
   // closed, focus goes back to the readout if it was in the panel, so a
   // keyboard is not left on nothing
@@ -182,26 +233,10 @@ export const TempoControl = ({ changes, onOpen, open, player, shape }) => {
     }
   };
 
-  // a press anywhere else closes it, as a menu does: in the wide bar only,
-  // where it lies over the page. in the drawer it is part of the drawer
-  const latestClose = useRef(close);
-  latestClose.current = close;
-
-  useEffect(() => {
-    if (!open || shape !== 'wide') {
-      return undefined;
-    }
-
-    const away = (event) => {
-      if (!wrapper.current?.contains(event.target)) {
-        latestClose.current();
-      }
-    };
-
-    document.addEventListener('pointerdown', away);
-
-    return () => document.removeEventListener('pointerdown', away);
-  }, [open, shape]);
+  // a press anywhere else closes it, as a menu does, and reaches nothing under
+  // it (quietDismiss.js): in the wide bar only, where it lies over the page. in
+  // the drawer it is part of the drawer
+  useQuietDismiss(wrapper, () => open && shape === 'wide', close);
 
   // in the drawer it opens under the transport, which on a phone is below the
   // screen's edge: brought up into view, rather than opening out of sight
@@ -220,8 +255,7 @@ export const TempoControl = ({ changes, onOpen, open, player, shape }) => {
     '--player-tempo-lo': `${Math.min(50, at)}%`,
   };
 
-  // the one BPM field: the BPM every track is matched to while Match is on,
-  // otherwise this track's
+  // the top field: this track's tempo
   const commit = (value) => {
     const done = player.setTempoBpm(value);
     setNote(
@@ -235,8 +269,8 @@ export const TempoControl = ({ changes, onOpen, open, player, shape }) => {
     ? `Plays as recorded: ${player.tempo.why}`
     : note;
 
-  const fieldTitle = matching
-    ? 'Every track plays at this BPM, from its own'
+  const fieldTitle = fixed
+    ? 'Set by Fixed: change it with the pencil beside Fixed'
     : bpm
       ? 'The tempo it plays at: type one to set it'
       : measuring
@@ -312,15 +346,12 @@ export const TempoControl = ({ changes, onOpen, open, player, shape }) => {
           </button>
           <div className="player-tempo-head">
             <BpmField
-              disabled={!matching && !bpm}
-              label={
-                matching
-                  ? 'Tempo every track is matched to, in BPM'
-                  : 'Tempo in BPM'
-              }
+              disabled={fixed || !bpm}
+              held={fixed}
+              label="Tempo in BPM"
               onCommit={commit}
               title={fieldTitle}
-              value={matching ? matchBpm : playsAt}
+              value={playsAt}
             />
             <span className="player-tempo-unit">BPM</span>
           </div>
@@ -347,13 +378,14 @@ export const TempoControl = ({ changes, onOpen, open, player, shape }) => {
             >
               −
             </button>
-            {/* driven by Match while Match is on: it shows what Match chose,
-                and moving it would be a second author of one number */}
+            {/* driven by Fixed while Fixed is on: it shows what Fixed chose,
+                and moving it would be a second author of one number. its cap
+                is drawn locked then (Player.css) */}
             <input
               aria-label="Tempo fader"
               aria-valuetext={change}
               className={`player-tempo-fader player-tempo-${way}`}
-              disabled={matching}
+              disabled={fixed}
               max={span}
               min={-span}
               onChange={(event) => player.setTempo(Number(event.target.value))}
@@ -381,24 +413,36 @@ export const TempoControl = ({ changes, onOpen, open, player, shape }) => {
             <span>0</span>
             <span>+{span}</span>
           </div>
-          {/* the range button, as a CDJ has one: four positions, one lit */}
+          {/* the range button, as a CDJ has one: four positions, one lit --
+              the one in use, which Fixed widens while it needs to; the ones
+              narrower than Fixed needs for this track are not offered */}
           <div
             aria-label="Tempo range"
             className="player-tempo-ranges"
             role="radiogroup"
             title="Tempo range"
           >
-            {RANGES.map((value) => (
-              <button
-                aria-checked={range === value}
-                key={value}
-                onClick={() => player.setTempoRange(value)}
-                role="radio"
-                type="button"
-              >
-                {rangeLabel(value)}
-              </button>
-            ))}
+            {RANGES.map((value) => {
+              const short = needs !== null && SPAN[value] < SPAN[needs];
+
+              return (
+                <button
+                  aria-checked={range === value}
+                  disabled={short}
+                  key={value}
+                  onClick={() => player.setTempoRange(value)}
+                  role="radio"
+                  title={
+                    short
+                      ? `Fixed needs ${rangeLabel(needs)} for this track`
+                      : undefined
+                  }
+                  type="button"
+                >
+                  {rangeLabel(value)}
+                </button>
+              );
+            })}
           </div>
           <div className="player-tempo-buttons">
             <button
@@ -410,17 +454,77 @@ export const TempoControl = ({ changes, onOpen, open, player, shape }) => {
             >
               MT
             </button>
+            {/* Fixed: see the comment at the top for its three shapes */}
+            {typing === null ? (
+              <div className="player-tempo-fixed">
+                <button
+                  aria-pressed={fixed}
+                  onClick={() =>
+                    fixedBpm === null
+                      ? setTyping('ask')
+                      : player.setTempoFixed(!fixed)
+                  }
+                  ref={fixedButton}
+                  title={
+                    fixedBpm === null
+                      ? 'Fixed: play every track at one BPM. Press to type it'
+                      : `Fixed: play every track at ${bpmLabel(fixedBpm)} BPM, from its own BPM`
+                  }
+                  type="button"
+                >
+                  Fixed
+                  {fixedBpm !== null && (
+                    <span className="player-tempo-fixed-value">
+                      {` ${bpmLabel(fixedBpm)}`}
+                    </span>
+                  )}
+                </button>
+                {/* its two buttons go with the tempo, so a clear hands the
+                    cursor to Fixed rather than to nothing */}
+                {fixedBpm !== null && (
+                  <>
+                    <button
+                      aria-label="Clear the fixed tempo"
+                      className="player-tempo-clear"
+                      onClick={() => {
+                        player.clearTempoFixed();
+                        fixedButton.current?.focus();
+                      }}
+                      title="Clear the fixed tempo"
+                      type="button"
+                    >
+                      <CloseIcon size={12} />
+                    </button>
+                    <button
+                      aria-label="Change the fixed tempo"
+                      className="player-tempo-edit"
+                      onClick={() => setTyping('change')}
+                      title="Change the fixed tempo"
+                      type="button"
+                    >
+                      <PencilIcon size={14} />
+                    </button>
+                  </>
+                )}
+              </div>
+            ) : (
+              <div className="player-tempo-fixed player-tempo-typing">
+                <BpmField
+                  disabled={false}
+                  focus
+                  label="Fixed tempo in BPM"
+                  onCommit={(value) =>
+                    player.setTempoFixedBpm(value, typing === 'ask')
+                  }
+                  onLeave={leave}
+                  title="The tempo every track plays at while Fixed is on"
+                  value={fixedBpm}
+                />
+                <span className="player-tempo-unit">BPM</span>
+              </div>
+            )}
             <button
-              aria-label="Match"
-              aria-pressed={matching}
-              onClick={() => player.setTempoMatch(!matching)}
-              title="Match: play every track at the BPM above, worked out from its own"
-              type="button"
-            >
-              Match
-            </button>
-            <button
-              disabled={!matching && fader === 0}
+              disabled={!fixed && fader === 0}
               onClick={() => {
                 player.resetTempo();
                 setNote('');
@@ -451,13 +555,33 @@ export const TempoControl = ({ changes, onOpen, open, player, shape }) => {
  * Shows the tempo while nobody is typing, and what is typed while someone is:
  * applied on Enter or on leaving the field, never per keystroke, so the "1" and
  * "12" on the way to "124" are never played, and only when something was typed.
- * Whole or one or two decimals, `.` or `,`; anything else is marked and not
- * applied. Escape puts the tempo back. Text rather than a number field: that
- * drops a comma, and a phone's decimal keypad (`inputMode`) is what is wanted
- * anyway.
+ * Only digits and one point can be typed, at most three digits and two decimals
+ * (`bpmTyped`; a comma becomes the point); what is not a number (".") is
+ * marked and not applied, and the last tempo comes back. Any number from 0 is a
+ * tempo: the range, not a list of tempos, bounds it. Escape puts the tempo
+ * back. Text rather than a number field: that drops a comma, and a phone's
+ * decimal keypad (`inputMode`) is what is wanted anyway.
+ *
+ * `held`: disabled because Fixed sets the tempo, not because there is none, so
+ * it is drawn in the text's colour rather than dimmed: it is still the tempo
+ * playing. `focus`: the cursor goes into it when it appears (Fixed's field).
+ * `onLeave`: the edit is over, and how: 'enter' or 'blur' (set) or 'escape'
+ * (put back). Without it the field stays where it is, as the top one does.
+ * Taken away while something is typed in it (the panel closed by a press
+ * outside), it sets what was typed, as leaving it would.
  */
-const BpmField = ({ disabled, label, onCommit, title, value }) => {
+const BpmField = ({
+  disabled,
+  focus = false,
+  held = false,
+  label,
+  onCommit,
+  onLeave,
+  title,
+  value,
+}) => {
   const [text, setText] = useState(null);
+  const input = useRef(null);
   // what the field holds while it is edited, and what it held when the edit
   // began, read by the handlers without waiting for a render: Escape then blur
   // in one tick must see the cancel, not the text it cancelled
@@ -486,17 +610,54 @@ const BpmField = ({ disabled, label, onCommit, title, value }) => {
     }
   };
 
+  // the latest of both, for the field taken away mid-edit
+  const latest = useRef();
+  latest.current = { onCommit, onLeave };
+
+  useEffect(() => {
+    if (focus) {
+      input.current?.focus();
+    }
+
+    // as `commit`, without a state of its own to set: it is going
+    return () => {
+      const was = editing.current;
+
+      if (was === null) {
+        return;
+      }
+
+      editing.current = null;
+      const typed = was.text === was.from ? null : parseBpm(was.text);
+
+      if (typed !== null) {
+        latest.current.onCommit(typed);
+      }
+
+      latest.current.onLeave?.('blur');
+    };
+  }, [focus]);
+
   return (
     <input
       aria-invalid={invalid || undefined}
       aria-label={label}
-      className="player-tempo-field"
+      className={`player-tempo-field${held ? ' player-tempo-held' : ''}`}
       disabled={disabled}
       inputMode="decimal"
-      onBlur={commit}
-      onChange={(event) =>
-        edit({ from: editing.current?.from ?? shown, text: event.target.value })
-      }
+      onBlur={() => {
+        commit();
+        onLeave?.('blur');
+      }}
+      // a keystroke `bpmTyped` refuses changes nothing: React puts the
+      // controlled value back
+      onChange={(event) => {
+        const typed = bpmTyped(event.target.value);
+
+        if (typed !== null) {
+          edit({ from: editing.current?.from ?? shown, text: typed });
+        }
+      }}
       onFocus={(event) => {
         edit({ from: shown, text: shown });
         event.currentTarget.select();
@@ -505,6 +666,7 @@ const BpmField = ({ disabled, label, onCommit, title, value }) => {
         if (event.key === 'Enter') {
           event.preventDefault();
           commit();
+          onLeave?.('enter');
         }
 
         // cancelling an edit is this field's Escape: the panel leaves a
@@ -512,9 +674,11 @@ const BpmField = ({ disabled, label, onCommit, title, value }) => {
         if (event.key === 'Escape' && editing.current !== null) {
           event.preventDefault();
           edit(null);
+          onLeave?.('escape');
         }
       }}
       placeholder="—"
+      ref={input}
       title={title}
       type="text"
       value={shown}
