@@ -867,13 +867,13 @@ private struct RuleSection: View {
                             Text(holder.map { "\(type.label), in rule \($0)" } ?? type.label)
                         }
                         .toggleStyle(.checkbox)
-                        .disabled(holder != nil || !rule.takes(type.name))
+                        .disabled(holder != nil)
                     }
                 }
             }
 
             Picker("Convert to", selection: edited.format) {
-                ForEach(Conversion.formats, id: \.self) { format in
+                ForEach(rule.offeredFormats, id: \.self) { format in
                     Text(format.uppercased()).tag(format)
                 }
             }
@@ -902,8 +902,8 @@ private struct RuleSection: View {
                 }
             }
 
-            if !rule.isLossy {
-                Explanation("Lossy types (MP3, M4A (AAC), OGG, Opus, WMA) cannot become \(rule.format.uppercased()): convert them to MP3 or AAC in a rule of their own.")
+            if rule.hasLossySource {
+                Explanation("With a lossy type ticked, a rule converts to MP3 or AAC.")
             }
 
             if rule.from.isEmpty {
