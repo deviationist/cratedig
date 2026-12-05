@@ -56,8 +56,15 @@ enum FileDrag {
 
 /// The page's web view, which can start a drag of a file out of the window (`FileDrag`).
 final class PageWebView: WKWebView, NSDraggingSource {
-    /// The file the press is on, as the page said and `FileDrag` allowed; let go of with the mouse.
+    /// The file the press is on, as the page said and `FileDrag` allowed; let go of with the mouse, and at the next
+    /// press, so a file named for a press whose release the view never saw (a Control-click's menu takes it) is not
+    /// carried by a later drag from anywhere else on the page.
     var armed: URL?
+
+    override func mouseDown(with event: NSEvent) {
+        armed = nil
+        super.mouseDown(with: event)
+    }
 
     override func mouseDragged(with event: NSEvent) {
         guard let file = armed else {

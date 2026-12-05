@@ -274,7 +274,10 @@ goes is found and mostly fixed (see *Phase 0* → *Where the idle CPU goes*).
   keeps its height and its click targets. A press on the menu's
   empty space moves the window and a double click does what the Mac's
   title-bar setting says, passed on by the page (a web view takes every
-  click). The first-run screens, the starting message and a page under the
+  click). A press on a menu item is a click, unless the mouse moves a few
+  pixels while held: then it moves the window too, and the item is not
+  clicked. The menu's links are not draggable in the app, so WebKit's drag of
+  a link (a picture of its text and address) never starts there. The first-run screens, the starting message and a page under the
   app's banner keep the ordinary title bar; in full screen macOS shows its
   own. `GET /window` on the debug bridge says where the buttons are.
 - **Menus:** the app menu (About with the modified-version notice, the licence
@@ -400,7 +403,10 @@ Launched with a scratch home (`CRATEDIG_HOME`), the test account, and
   where it is dropped (Finder, or any app that takes files). A drag has to
   begin on a real mouse event, so the page says which file a press is on
   (`data-drag-file`, `lib/desktopApp.js`) and the web view starts the drag if
-  the mouse moves while held. Only an existing file inside the downloads
+  the mouse moves while held. Only a press on the name's text counts (in a
+  narrow window the name's box stretches across its row), and the file is
+  forgotten at the next press, so it never comes with a drag from elsewhere.
+  Only an existing file inside the downloads
   folder is carried: never a folder, a path elsewhere, or a link leading out.
 - ~~**More shortcuts:** ⌘F to search, ⌘, for settings.~~ Done: ⌘, opens
   Settings (Phase 4), and Edit > Find (⌘F) opens the list of searches with the

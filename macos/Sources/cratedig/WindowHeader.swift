@@ -37,9 +37,9 @@ import AppKit
 /// page leaves them room (`--cratedig-header-inset`, src/web/src/components/App.css). The first-run screens, the
 /// starting message, and the page with the app's banner above it keep the ordinary title bar.
 ///
-/// The page tells the app (src/web/src/lib/desktopApp.js) how tall its menu is, and when a press or a double click
-/// lands on the menu's empty space: a web view takes every click, so without that the window could not be moved by
-/// its header.
+/// The page tells the app (src/web/src/lib/desktopApp.js) how tall its menu is, when a press or a double click
+/// lands on the menu's empty space, and when a press on one of its items moves the mouse while held (a click there is
+/// the page's): a web view takes every click, so without that the window could not be moved by its header.
 final class WindowHeader {
     /// Where the close button starts, from the window's left edge.
     static let margin: CGFloat = 20
@@ -208,8 +208,9 @@ final class WindowHeader {
         return origins[1].x - origins[0].x - buttons[0].frame.width
     }
 
-    /// A press on the menu's empty space: the window moves with the mouse, as it would from a title bar. Only while the
-    /// button is still down, so a press the page reports late does not start a drag after it ended.
+    /// A press on the menu's empty space, or one on an item that has moved the mouse: the window moves with the mouse,
+    /// as it would from a title bar. Only while the button is still down, so a press the page reports late does not
+    /// start a drag after it ended.
     private func drag() {
         guard isOn, let window, let lastPress, NSEvent.pressedMouseButtons & 1 == 1 else { return }
         window.performDrag(with: lastPress)
