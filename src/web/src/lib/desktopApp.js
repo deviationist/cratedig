@@ -296,8 +296,16 @@ const pressOnFileName = (event) => {
     return;
   }
 
-  // nothing selected and no drag of the page's own: the press may become
-  // the app's drag of the file
+  // a double or triple click selects the word or the line, and an Option
+  // press selects from the name as any press does outside it: the page's own
+  // handling stays, so the name can be copied. Only a single plain press may
+  // become the app's drag of the file
+  if (event.detail > 1 || event.altKey) {
+    return;
+  }
+
+  // no selection of the page's own starts: the press may become the app's
+  // drag of the file
   event.preventDefault();
   channel()?.postMessage({
     action: 'dragFile',
