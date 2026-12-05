@@ -440,9 +440,17 @@ html.cratedig-header .ui.sidebar.navigation:not([data-fit='icons']) .item {
     }
 
     /* the footer no longer covers the end of the page, so the room that was
-       kept for it is only the usual space after the last thing on it */
+       kept for it is only the space after the last thing on it: the same 15px
+       the page keeps at its sides and (by each page's own margin-top) at its
+       top. The page's own root (`.view`, `.system`, `.search-container`, ...)
+       keeps 16px below itself as well, which doubled it to 32px; here the
+       container alone sets the space. */
     .app-content-body {
-        padding-bottom: 16px;
+        padding-bottom: 15px;
+    }
+
+    .app-content-body > :last-child {
+        margin-bottom: 0 !important;
     }
 }
 
