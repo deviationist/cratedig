@@ -1,6 +1,8 @@
 import api from './api';
 import {
   audioParts,
+  audioWords,
+  changesOf,
   convert,
   convertedIds,
   copyQualityOf,
@@ -14,6 +16,7 @@ import {
   preview,
   profiles,
   qualityOf,
+  spokenPreview,
   typeLabel,
   typesOf,
   verdictOf,
@@ -165,11 +168,15 @@ describe('audioParts', () => {
       detail: '24-bit, 96 kHz',
       format: 'FLAC',
       quality: 'lossless',
+      rate: '96 kHz',
+      size: '24-bit',
     });
     expect(audioParts(mp3)).toEqual({
       detail: '192 kbps, 44.1 kHz',
       format: 'MP3',
       quality: 'lossy',
+      rate: '44.1 kHz',
+      size: '192 kbps',
     });
     expect(audioParts({ ...flac, format: 'alac' }).format).toBe('ALAC');
     expect(audioParts(null)).toBeNull();
@@ -180,6 +187,64 @@ describe('audioParts', () => {
 
     expect(audioParts({ ...flac, format: 'aiff' }, 'lossy').quality).toBe(
       'lossy',
+    );
+  });
+});
+
+describe('audioWords, changesOf and spokenPreview', () => {
+  const copy = {
+    bitrate: 320,
+    format: 'mp3',
+    lossless: false,
+    sampleRate: 96_000,
+  };
+
+  it('says some audio in words, its label among them', () => {
+    expect.hasAssertions();
+
+    expect(audioWords(flac)).toBe('FLAC, lossless, 24-bit, 96 kHz');
+    expect(audioWords(mp3)).toBe('MP3, lossy, 192 kbps, 44.1 kHz');
+    expect(audioWords(null)).toBe('');
+  });
+
+  it('marks what a copy changes, and nothing it keeps', () => {
+    expect.hasAssertions();
+
+    expect(changesOf({ copy, source: flac })).toEqual({
+      format: true,
+      quality: true,
+      rate: false,
+      size: true,
+    });
+    expect(changesOf({ copy: flac, source: flac })).toEqual({
+      format: false,
+      quality: false,
+      rate: false,
+      size: false,
+    });
+    expect(changesOf({ copy: null, source: flac }).format).toBe(false);
+  });
+
+  it('reads a preview as before, then after', () => {
+    expect.hasAssertions();
+
+    expect(
+      spokenPreview({ copy, outcome: 'convert', reason: 'x', source: flac }),
+    ).toBe(
+      'FLAC, lossless, 24-bit, 96 kHz, becomes MP3, lossy, 320 kbps, 96 kHz',
+    );
+    expect(
+      spokenPreview({
+        copy: null,
+        outcome: 'leave',
+        reason: 'no rule converts FLAC',
+        source: flac,
+      }),
+    ).toBe(
+      'FLAC, lossless, 24-bit, 96 kHz, left as it is: no rule converts FLAC',
+    );
+    expect(spokenPreview({ outcome: null, reason: 'its file is gone' })).toBe(
+      'Cannot be converted: its file is gone',
     );
   });
 });

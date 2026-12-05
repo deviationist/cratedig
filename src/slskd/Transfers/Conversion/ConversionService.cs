@@ -133,7 +133,14 @@ public record ConversionRefusal(Guid Id, string Reason);
 /// <param name="Reason">Why: what the decision rests on, or why the download cannot be converted.</param>
 /// <param name="Source">The source, or null where it could not be probed.</param>
 /// <param name="Copy">The copy it would get, or null where it would get none.</param>
-public record ConversionPreview(Guid Id, string Outcome, string Reason, AudioSummary Source, AudioSummary Copy);
+public record ConversionPreview(Guid Id, string Outcome, string Reason, AudioSummary Source, AudioSummary Copy)
+{
+    /// <summary>
+    ///     The copy's file name, where it would be converted: the original's with the copy's extension, or with
+    ///     " (converted)" added where that is taken, as <see cref="ConversionService.Place"/> chooses it.
+    /// </summary>
+    public string CopyName { get; init; }
+}
 
 /// <summary>
 ///     Converts finished downloads with ffmpeg: one at a time, at the lowest priority, each copy checked before the
@@ -402,7 +409,7 @@ public class ConversionService
 
         foreach (var id in ids.Distinct())
         {
-            var why = WhyNot(id, out _, out var file);
+            var why = WhyNot(id, out var download, out var file);
 
             if (why is not null)
             {
@@ -414,7 +421,19 @@ public class ConversionService
             {
                 var source = SourceAudio.Parse(await Tool.ProbeAsync(file.FullName, cancellationToken));
                 var plan = ConversionRule.Decide(source, target);
-                previews.Add(new ConversionPreview(id, plan.Outcome, plan.Reason, AudioSummary.Of(source), plan.Copy));
+                var options = OptionsMonitor.CurrentValue;
+
+                // the name the copy would be given, as converting would choose it now
+                var name = plan.Copy is null
+                    ? null
+                    : Path.GetFileName(Place(
+                        download.LocalFilename,
+                        options.Directories.Downloads,
+                        options.Transfers.Conversion,
+                        plan.Extension,
+                        path => File.Exists(path) || System.IO.Directory.Exists(path)));
+
+                previews.Add(new ConversionPreview(id, plan.Outcome, plan.Reason, AudioSummary.Of(source), plan.Copy) { CopyName = name });
             }
             catch (MediaToolException ex)
             {

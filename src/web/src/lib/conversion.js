@@ -76,7 +76,9 @@ const kilohertz = (rate) =>
  * @param {object} [summary] - The server's summary.
  * @param {'lossless'|'lossy'} [quality] - The label, where the caller has
  * worked it out (see `copyQualityOf`); the summary's own otherwise.
- * @returns {{format: string, quality: string, detail: string}|null} The parts, or null for no audio.
+ * @returns {{format: string, quality: string, size: string|null, rate: string|null, detail: string}|null}
+ * The parts, or null for no audio: `size` is the depth of a lossless line or
+ * the bitrate of a lossy one, `detail` the size and rate together.
  */
 export const audioParts = (summary, quality = qualityOf(summary)) => {
   if (!summary) return null;
@@ -84,35 +86,102 @@ export const audioParts = (summary, quality = qualityOf(summary)) => {
   const format =
     summary.format === 'alac' ? 'ALAC' : String(summary.format).toUpperCase();
   const size =
-    quality === 'lossless'
+    (quality === 'lossless'
       ? summary.bitDepth && `${summary.bitDepth}-bit`
-      : summary.bitrate && `${summary.bitrate} kbps`;
-  const detail = [size, summary.sampleRate && kilohertz(summary.sampleRate)]
-    .filter(Boolean)
-    .join(', ');
+      : summary.bitrate && `${summary.bitrate} kbps`) || null;
+  const rate = summary.sampleRate ? kilohertz(summary.sampleRate) : null;
+  const detail = [size, rate].filter(Boolean).join(', ');
 
-  return { detail, format, quality };
+  return { detail, format, quality, rate, size };
+};
+
+/**
+ * Some audio in words, as a screen reader says it: "AIFF, lossless, 24-bit,
+ * 44.1 kHz".
+ * @param {object} [summary] - The server's summary.
+ * @param {'lossless'|'lossy'} [quality] - The label, where the caller has
+ * worked it out; the summary's own otherwise.
+ * @returns {string} The words, or nothing for no audio.
+ */
+export const audioWords = (summary, quality) => {
+  const parts = audioParts(summary, quality);
+
+  return parts
+    ? [parts.format, parts.quality, parts.size, parts.rate]
+        .filter(Boolean)
+        .join(', ')
+    : '';
+};
+
+/**
+ * Which of a copy's parts differ from its source's, so the page can show at a
+ * glance what converting changes.
+ * @param {object} params
+ * @param {object} [params.copy] - The copy's summary.
+ * @param {object} [params.source] - The source's summary.
+ * @returns {{format: boolean, quality: boolean, rate: boolean, size: boolean}} What changes.
+ */
+export const changesOf = ({ copy, source }) => {
+  const before = audioParts(source);
+  const after = audioParts(copy, copyQualityOf({ copy, source }));
+
+  if (!before || !after) {
+    return { format: false, quality: false, rate: false, size: false };
+  }
+
+  return {
+    format: before.format !== after.format,
+    quality: before.quality !== after.quality,
+    rate: Boolean(after.rate) && before.rate !== after.rate,
+    size: Boolean(after.size) && before.size !== after.size,
+  };
 };
 
 /**
  * What a preview says will happen to one download.
  * @param {object} answer - One of the server's previews.
- * @returns {{kind: 'convert'|'leave'|'refuse'|'unavailable', words: string}} The verdict.
+ * @returns {{kind: 'convert'|'leave'|'refuse'|'unavailable', title: string|null, reason: string, words: string}}
+ * The verdict: `title` names any outcome but converting ("Left as it is"),
+ * `reason` is the server's why, and `words` the two in one line.
  */
 export const verdictOf = (answer) => {
+  const verdict = (kind, title, reason = answer?.reason ?? 'no answer') => ({
+    kind,
+    reason,
+    title,
+    words: title ? `${title}: ${reason}` : reason,
+  });
+
   switch (answer?.outcome) {
     case 'convert':
-      return { kind: 'convert', words: answer.reason };
+      return verdict('convert', null, answer.reason ?? '');
     case 'leave':
-      return { kind: 'leave', words: `Left as it is: ${answer.reason}` };
+      return verdict('leave', 'Left as it is');
     case 'refuse':
-      return { kind: 'refuse', words: `Not converted: ${answer.reason}` };
+      return verdict('refuse', 'Not converted');
     default:
-      return {
-        kind: 'unavailable',
-        words: `Cannot be converted: ${answer?.reason ?? 'no answer'}`,
-      };
+      return verdict('unavailable', 'Cannot be converted');
   }
+};
+
+/**
+ * One preview in words, before and then after, as a screen reader says it:
+ * "AIFF, lossless, 24-bit, 44.1 kHz, becomes MP3, lossy, 320 kbps, 44.1 kHz",
+ * or the source and why it is left or refused.
+ * @param {object} answer - One of the server's previews.
+ * @returns {string} The words.
+ */
+export const spokenPreview = (answer) => {
+  const verdict = verdictOf(answer);
+  const before = audioWords(answer?.source);
+  const after =
+    verdict.kind === 'convert'
+      ? answer.copy
+        ? `becomes ${audioWords(answer.copy, copyQualityOf(answer))}`
+        : 'is converted'
+      : `${verdict.title.toLowerCase()}: ${verdict.reason}`;
+
+  return before ? `${before}, ${after}` : verdict.words;
 };
 
 /**
