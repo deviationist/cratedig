@@ -34,7 +34,11 @@ namespace slskd.Transfers.Conversion;
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 
 /// <summary>
 ///     One format a device plays, and the limits within which it plays it.
@@ -45,7 +49,18 @@ using System.Linq;
 ///     The bit depths it plays, for a lossless format, or null where the maker states no limit; ignored for a lossy one.
 /// </param>
 /// <param name="MaxBitrate">The highest bitrate it plays, in kbps, for a lossy format where the maker states one.</param>
-public record PlayableFormat(string Format, IReadOnlyList<int> SampleRates = null, IReadOnlyList<int> BitDepths = null, int? MaxBitrate = null)
+/// <param name="MinBitrate">The lowest bitrate it plays, in kbps, for a lossy format where the maker states one.</param>
+/// <param name="Note">
+///     Where a limit here is not the maker's own statement, what was chosen instead and why; null where every limit is
+///     the maker's.
+/// </param>
+public record PlayableFormat(
+    string Format,
+    IReadOnlyList<int> SampleRates = null,
+    IReadOnlyList<int> BitDepths = null,
+    int? MaxBitrate = null,
+    int? MinBitrate = null,
+    string Note = null)
 {
     /// <summary>
     ///     Whether a file plays in this format as it is.
@@ -72,8 +87,33 @@ public record PlayableFormat(string Format, IReadOnlyList<int> SampleRates = nul
             return false;
         }
 
+        if (MinBitrate is int least && source.Bitrate is int kbps && kbps < least)
+        {
+            return false;
+        }
+
         return MaxBitrate is null || source.Bitrate is null || source.Bitrate <= MaxBitrate;
     }
+}
+
+/// <summary>
+///     A maker's document a profile's limits were taken from, and when it was last read.
+/// </summary>
+/// <param name="Url">Where it is.</param>
+/// <param name="Title">What it is, with the section or page the limits are on.</param>
+/// <param name="Checked">The day it was last read against the profile, as yyyy-MM-dd.</param>
+public record ProfileSource(string Url, string Title, string Checked);
+
+/// <summary>
+///     Whether a profile is for a device or for software on a computer.
+/// </summary>
+public static class DeviceKinds
+{
+    /// <summary>A player, an all-in-one or another device that reads files itself.</summary>
+    public const string Hardware = "hardware";
+
+    /// <summary>DJ software on a computer.</summary>
+    public const string Software = "software";
 }
 
 /// <summary>
@@ -93,14 +133,29 @@ public record DeviceProfile
     public string Label { get; init; }
 
     /// <summary>
+    ///     Gets the maker's name: the company, where it sells under more than one brand (AlphaTheta makes Pioneer DJ).
+    /// </summary>
+    public string Maker { get; init; }
+
+    /// <summary>
+    ///     Gets whether it is hardware or software, one of <see cref="DeviceKinds"/>.
+    /// </summary>
+    public string Kind { get; init; } = DeviceKinds.Hardware;
+
+    /// <summary>
     ///     Gets which model, firmware or software version the limits are for.
     /// </summary>
     public string Covers { get; init; }
 
     /// <summary>
-    ///     Gets the maker's document the limits were taken from.
+    ///     Gets the maker's documents the limits were taken from, the main one first.
     /// </summary>
-    public string Source { get; init; }
+    public IReadOnlyList<ProfileSource> Sources { get; init; } = [];
+
+    /// <summary>
+    ///     Gets the main maker's document the limits were taken from.
+    /// </summary>
+    public string Source => Sources.FirstOrDefault()?.Url;
 
     /// <summary>
     ///     Gets the formats it plays.
@@ -150,91 +205,30 @@ public record DeviceProfile
 }
 
 /// <summary>
-///     The device profiles conversion knows. Each one's limits are its maker's, cited in docs/audio-conversion.md and
-///     in <see cref="DeviceProfile.Source"/>, for the model and firmware it names.
+///     The device profiles conversion knows, read from <c>device-profiles.json</c> beside this file (built into the
+///     assembly, so every build carries it). Each one's limits are its maker's, cited in its sources and in
+///     docs/audio-conversion.md, for the model and firmware it names.
 /// </summary>
 public static class DeviceProfiles
 {
-    private static readonly int[] Mpeg1Rates = [32000, 44100, 48000];
-    private static readonly int[] UpTo48 = [44100, 48000];
-    private static readonly int[] UpTo96 = [44100, 48000, 88200, 96000];
-    private static readonly int[] Depths16And24 = [16, 24];
+    /// <summary>
+    ///     The name the profiles file is built into the assembly under.
+    /// </summary>
+    public const string ResourceName = "slskd.Transfers.Conversion.device-profiles.json";
+
+    private static readonly string[] ProfileFields =
+    [
+        "name", "label", "maker", "kind", "covers", "sources", "plays", "losslessTarget", "lossyTarget", "maxChannels",
+        "id3Version", "maxArtwork", "jpegArtworkOnly",
+    ];
+
+    private static readonly string[] SourceFields = ["url", "title", "checked"];
+    private static readonly string[] FormatFields = ["format", "sampleRates", "bitDepths", "minBitrate", "maxBitrate", "note"];
 
     /// <summary>
-    ///     Gets every profile.
+    ///     Gets every profile, by label, as the Convert dialog and the Mac app list them.
     /// </summary>
-    public static IReadOnlyList<DeviceProfile> All { get; } =
-    [
-        // Operating Instructions DRI1479-A, "Playable music files", printed page 5: MP3 32/44.1/48 kHz at 32 to 320
-        // kbps; AAC (.m4a, .aac, .mp4) 32/44.1/48 kHz at 16 to 320 kbps; WAV and AIFF 16 or 24 bit at 44.1/48 kHz.
-        // Tags: ID3 v1 to v2.4. Artwork: JPEG only, and nothing larger than 800 x 800 is shown. No FLAC or ALAC
-        new DeviceProfile
-        {
-            Name = "pioneer-xdj-rx2",
-            Label = "Pioneer DJ XDJ-RX2",
-            Covers = "XDJ-RX2 playing from USB, per its Operating Instructions (DRI1479-A, 2017)",
-            Source = "https://docs.pioneerdj.com/Manuals/XDJ_RX2_DRI1479A_manual/",
-            Plays =
-            [
-                new(AudioFormats.Mp3, Mpeg1Rates, MaxBitrate: 320),
-                new(AudioFormats.Aac, Mpeg1Rates, MaxBitrate: 320),
-                new(AudioFormats.Wav, UpTo48, Depths16And24),
-                new(AudioFormats.Aiff, UpTo48, Depths16And24),
-            ],
-            LosslessTarget = AudioFormats.Aiff,
-            LossyTarget = AudioFormats.Mp3,
-            Id3Version = 3,
-            MaxArtwork = 800,
-            JpegArtworkOnly = true,
-        },
-
-        // Instruction Manual, "Supported file formats", printed page 13: MP3 44.1/48 kHz at 32 to 320 kbps; AAC
-        // 44.1/48 kHz at 16 to 320 kbps; WAV, AIFF, ALAC and FLAC 16 or 24 bit at 44.1/48/88.2/96 kHz. It states no
-        // tag or artwork limits: a rekordbox export carries its own database, which is where the player reads them
-        new DeviceProfile
-        {
-            Name = "pioneer-cdj-3000",
-            Label = "Pioneer DJ CDJ-3000",
-            Covers = "CDJ-3000 playing a USB device exported by rekordbox, per its Instruction Manual (2020)",
-            Source = "https://www.pioneerdj.com/en-us/product/player/cdj-3000/white/specifications/",
-            Plays =
-            [
-                new(AudioFormats.Mp3, UpTo48, MaxBitrate: 320),
-                new(AudioFormats.Aac, UpTo48, MaxBitrate: 320),
-                new(AudioFormats.Wav, UpTo96, Depths16And24),
-                new(AudioFormats.Aiff, UpTo96, Depths16And24),
-                new(AudioFormats.Alac, UpTo96, Depths16And24),
-                new(AudioFormats.Flac, UpTo96, Depths16And24),
-            ],
-            LosslessTarget = AudioFormats.Aiff,
-            LossyTarget = AudioFormats.Mp3,
-            Id3Version = 3,
-        },
-
-        // Serato support, "Supported File Types" (article 228119608, updated 2026-08-03): .mp3, .ogg, .alac, .flac,
-        // .aif/.aiff, .wav, .wl.mp3, .mp4, .m4a, and .aac on macOS only. It states no rate, depth or bitrate limits,
-        // so only a format it does not read at all (Opus, WMA, Monkey's Audio, WavPack) is converted
-        new DeviceProfile
-        {
-            Name = "serato-dj-pro",
-            Label = "Serato DJ Pro",
-            Covers = "Serato DJ Pro, per Serato's Supported File Types article (2026-08-03), which names no version",
-            Source = "https://support.serato.com/hc/en-us/articles/228119608-Supported-File-Types",
-            Plays =
-            [
-                new(AudioFormats.Mp3),
-                new(AudioFormats.Ogg),
-                new(AudioFormats.Alac),
-                new(AudioFormats.Flac),
-                new(AudioFormats.Aiff),
-                new(AudioFormats.Wav),
-                new(AudioFormats.Aac),
-            ],
-            LosslessTarget = AudioFormats.Aiff,
-            LossyTarget = AudioFormats.Mp3,
-            Id3Version = 3,
-        },
-    ];
+    public static IReadOnlyList<DeviceProfile> All { get; } = Load(ReadResource());
 
     /// <summary>
     ///     The profile with this name, or null when there is none.
@@ -243,4 +237,365 @@ public static class DeviceProfiles
     /// <returns>The profile, or null.</returns>
     public static DeviceProfile Find(string name)
         => All.FirstOrDefault(p => string.Equals(p.Name, name?.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    ///     Reads a profiles file, strictly: a field it does not know, a required field missing, a format it does not
+    ///     know, a name used twice, or a limit conversion could not keep to is refused, naming the profile and field.
+    /// </summary>
+    /// <param name="json">The file's text.</param>
+    /// <returns>The profiles, sorted by label (case ignored).</returns>
+    /// <exception cref="InvalidDataException">The file is not a valid profiles file; the message says where.</exception>
+    public static IReadOnlyList<DeviceProfile> Load(string json)
+    {
+        JsonDocument document;
+
+        try
+        {
+            document = JsonDocument.Parse(json);
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException($"Device profiles: not valid JSON: {ex.Message}", ex);
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                throw new InvalidDataException("Device profiles: the file must be an object with a 'profiles' list");
+            }
+
+            Fields(root, ["profiles"], ["profiles"], "Device profiles: the file");
+
+            var list = root.GetProperty("profiles");
+
+            if (list.ValueKind != JsonValueKind.Array || list.GetArrayLength() == 0)
+            {
+                throw new InvalidDataException("Device profiles: 'profiles' must be a list of at least one profile");
+            }
+
+            var profiles = new List<DeviceProfile>();
+            var index = 0;
+
+            foreach (var element in list.EnumerateArray())
+            {
+                var profile = Profile(element, index++);
+
+                if (profiles.Any(p => string.Equals(p.Name, profile.Name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    throw new InvalidDataException($"Device profile '{profile.Name}': field 'name' is used by another profile");
+                }
+
+                profiles.Add(profile);
+            }
+
+            return profiles.OrderBy(p => p.Label, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.Name, StringComparer.Ordinal).ToList();
+        }
+    }
+
+    private static string ReadResource()
+    {
+        using var stream = typeof(DeviceProfiles).Assembly.GetManifestResourceStream(ResourceName)
+            ?? throw new InvalidDataException($"Device profiles: the resource '{ResourceName}' is not in the assembly");
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
+    private static DeviceProfile Profile(JsonElement element, int index)
+    {
+        var where = $"Device profile {index + 1}";
+
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            throw new InvalidDataException($"{where}: must be an object");
+        }
+
+        // the name first, so every later message can say which profile it is about
+        if (element.TryGetProperty("name", out var named) && named.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(named.GetString()))
+        {
+            where = $"Device profile '{named.GetString()}'";
+        }
+
+        Fields(element, ProfileFields, ProfileFields, where);
+
+        var name = Text(element, "name", where);
+
+        if (!Regex.IsMatch(name, "^[a-z0-9]+(-[a-z0-9]+)*$"))
+        {
+            throw new InvalidDataException($"{where}: field 'name' must be lowercase letters and digits in words joined by '-'");
+        }
+
+        var kind = Text(element, "kind", where);
+
+        if (kind is not (DeviceKinds.Hardware or DeviceKinds.Software))
+        {
+            throw new InvalidDataException($"{where}: field 'kind' must be '{DeviceKinds.Hardware}' or '{DeviceKinds.Software}', not '{kind}'");
+        }
+
+        var sources = List(element, "sources", where).Select((s, i) => Source(s, $"{where}: field 'sources[{i}]'")).ToList();
+
+        if (sources.Count == 0)
+        {
+            throw new InvalidDataException($"{where}: field 'sources' must name at least one maker's document");
+        }
+
+        var plays = List(element, "plays", where).Select((f, i) => Format(f, $"{where}: field 'plays[{i}]'")).ToList();
+
+        if (plays.Count == 0)
+        {
+            throw new InvalidDataException($"{where}: field 'plays' must list at least one format");
+        }
+
+        var repeated = plays.GroupBy(p => p.Format).FirstOrDefault(g => g.Count() > 1);
+
+        if (repeated is not null)
+        {
+            throw new InvalidDataException($"{where}: field 'plays' lists '{repeated.Key}' more than once");
+        }
+
+        var profile = new DeviceProfile
+        {
+            Name = name,
+            Label = Text(element, "label", where),
+            Maker = Text(element, "maker", where),
+            Kind = kind,
+            Covers = Text(element, "covers", where),
+            Sources = sources,
+            Plays = plays,
+            LosslessTarget = Text(element, "losslessTarget", where),
+            LossyTarget = Text(element, "lossyTarget", where),
+            MaxChannels = Whole(element, "maxChannels", where) ?? throw Missing(where, "maxChannels"),
+            Id3Version = Whole(element, "id3Version", where) ?? throw Missing(where, "id3Version"),
+            MaxArtwork = Whole(element, "maxArtwork", where),
+            JpegArtworkOnly = Flag(element, "jpegArtworkOnly", where),
+        };
+
+        Check(profile, where);
+        return profile;
+    }
+
+    // what conversion could not keep to: a target it cannot write or the device cannot take, limits on the wrong kind
+    // of format, and limits under which no copy could ever be made
+    private static void Check(DeviceProfile profile, string where)
+    {
+        if (profile.MaxChannels < 1)
+        {
+            throw new InvalidDataException($"{where}: field 'maxChannels' must be 1 or more");
+        }
+
+        if (profile.Id3Version is not (3 or 4))
+        {
+            throw new InvalidDataException($"{where}: field 'id3Version' must be 3 or 4");
+        }
+
+        if (profile.MaxArtwork is < 1)
+        {
+            throw new InvalidDataException($"{where}: field 'maxArtwork' must be a size in pixels, or null for no limit");
+        }
+
+        var lossless = profile.Playing(profile.LosslessTarget);
+
+        if (!AudioFormats.Writable.Contains(profile.LosslessTarget) || !AudioFormats.HasDepth(profile.LosslessTarget))
+        {
+            throw new InvalidDataException($"{where}: field 'losslessTarget' must be a lossless format a copy is written in ({string.Join(", ", AudioFormats.Writable.Where(AudioFormats.HasDepth))}), not '{profile.LosslessTarget}'");
+        }
+
+        if (lossless is null)
+        {
+            throw new InvalidDataException($"{where}: field 'losslessTarget' is '{profile.LosslessTarget}', which is not in its 'plays'");
+        }
+
+        if (lossless.BitDepths is not null && !AudioFormats.DepthsOf(lossless.Format).Intersect(lossless.BitDepths).Any())
+        {
+            throw new InvalidDataException($"{where}: field 'losslessTarget' is '{lossless.Format}', but none of its bit depths ({string.Join(", ", lossless.BitDepths)}) is one a copy is written at ({string.Join(", ", AudioFormats.DepthsOf(lossless.Format))})");
+        }
+
+        var lossy = profile.Playing(profile.LossyTarget);
+
+        if (!AudioFormats.Writable.Contains(profile.LossyTarget) || !AudioFormats.IsLossy(profile.LossyTarget))
+        {
+            throw new InvalidDataException($"{where}: field 'lossyTarget' must be a lossy format a copy is written in ({string.Join(", ", AudioFormats.Writable.Where(AudioFormats.IsLossy))}), not '{profile.LossyTarget}'");
+        }
+
+        if (lossy is null)
+        {
+            throw new InvalidDataException($"{where}: field 'lossyTarget' is '{profile.LossyTarget}', which is not in its 'plays'");
+        }
+
+        if (lossy.SampleRates is not null && AudioFormats.RatesOf(lossy.Format) is { } written && !written.Intersect(lossy.SampleRates).Any())
+        {
+            throw new InvalidDataException($"{where}: field 'lossyTarget' is '{lossy.Format}', but none of its sample rates is one a copy is written at");
+        }
+
+        if (lossy.MaxBitrate is int most && most < ConversionRule.LossyBitrates.Min())
+        {
+            throw new InvalidDataException($"{where}: field 'lossyTarget' is '{lossy.Format}', whose maxBitrate {most} is below the lowest a copy is written at ({ConversionRule.LossyBitrates.Min()} kbps)");
+        }
+    }
+
+    private static ProfileSource Source(JsonElement element, string where)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            throw new InvalidDataException($"{where} must be an object");
+        }
+
+        Fields(element, SourceFields, SourceFields, where);
+
+        var url = Text(element, "url", where);
+
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+        {
+            throw new InvalidDataException($"{where}: field 'url' must be an https address, not '{url}'");
+        }
+
+        var day = Text(element, "checked", where);
+
+        if (!DateOnly.TryParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+        {
+            throw new InvalidDataException($"{where}: field 'checked' must be the day it was read, as yyyy-MM-dd, not '{day}'");
+        }
+
+        return new ProfileSource(url, Text(element, "title", where), day);
+    }
+
+    private static PlayableFormat Format(JsonElement element, string where)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            throw new InvalidDataException($"{where} must be an object");
+        }
+
+        Fields(element, FormatFields, ["format"], where);
+
+        var format = Text(element, "format", where);
+
+        if (!AudioFormats.Readable.Contains(format))
+        {
+            throw new InvalidDataException($"{where}: field 'format' is '{format}', which is not a format conversion knows ({string.Join(", ", AudioFormats.Readable)})");
+        }
+
+        var rates = Wholes(element, "sampleRates", where);
+        var depths = Wholes(element, "bitDepths", where);
+        var least = Whole(element, "minBitrate", where);
+        var most = Whole(element, "maxBitrate", where);
+        var note = element.TryGetProperty("note", out var noted) && noted.ValueKind != JsonValueKind.Null ? Text(element, "note", where) : null;
+        var lossy = AudioFormats.IsLossySource(format);
+
+        if (rates is { Count: 0 } || rates?.Any(r => r < 8000) == true)
+        {
+            throw new InvalidDataException($"{where}: field 'sampleRates' must list rates in Hz (8000 or more), or be left out for no limit");
+        }
+
+        if (depths is not null && lossy)
+        {
+            throw new InvalidDataException($"{where}: field 'bitDepths' does not apply to {format}, which is lossy");
+        }
+
+        if (depths is { Count: 0 } || depths?.Any(d => d is < 8 or > 32) == true)
+        {
+            throw new InvalidDataException($"{where}: field 'bitDepths' must list depths from 8 to 32, or be left out for no limit");
+        }
+
+        if ((least is not null || most is not null) && !lossy)
+        {
+            throw new InvalidDataException($"{where}: fields 'minBitrate' and 'maxBitrate' do not apply to {format}, which is lossless");
+        }
+
+        if (least is < 1 || most is < 1 || (least is int low && most is int high && low > high))
+        {
+            throw new InvalidDataException($"{where}: fields 'minBitrate' and 'maxBitrate' must be kbps above 0, the lowest no more than the highest");
+        }
+
+        return new PlayableFormat(format, rates, depths, most, least, note);
+    }
+
+    // every field must be one the object may have, and every required one there
+    private static void Fields(JsonElement element, IReadOnlyCollection<string> allowed, IReadOnlyCollection<string> required, string where)
+    {
+        var unknown = element.EnumerateObject().Select(p => p.Name).FirstOrDefault(n => !allowed.Contains(n));
+
+        if (unknown is not null)
+        {
+            throw new InvalidDataException($"{where}: field '{unknown}' is not one a profile file has ({string.Join(", ", allowed)})");
+        }
+
+        var missing = required.FirstOrDefault(r => !element.TryGetProperty(r, out _));
+
+        if (missing is not null)
+        {
+            throw Missing(where, missing);
+        }
+    }
+
+    private static InvalidDataException Missing(string where, string field) => new($"{where}: field '{field}' is required");
+
+    private static string Text(JsonElement element, string field, string where)
+    {
+        var value = element.TryGetProperty(field, out var found) ? found : throw Missing(where, field);
+
+        if (value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString()))
+        {
+            throw new InvalidDataException($"{where}: field '{field}' must be text, not empty");
+        }
+
+        return value.GetString();
+    }
+
+    private static bool Flag(JsonElement element, string field, string where)
+    {
+        var value = element.TryGetProperty(field, out var found) ? found : throw Missing(where, field);
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => throw new InvalidDataException($"{where}: field '{field}' must be true or false"),
+        };
+    }
+
+    private static int? Whole(JsonElement element, string field, string where)
+    {
+        if (!element.TryGetProperty(field, out var value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        return value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number)
+            ? number
+            : throw new InvalidDataException($"{where}: field '{field}' must be a whole number, or null");
+    }
+
+    private static IReadOnlyList<int> Wholes(JsonElement element, string field, string where)
+    {
+        if (!element.TryGetProperty(field, out var value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.Array || value.EnumerateArray().Any(v => v.ValueKind != JsonValueKind.Number || !v.TryGetInt32(out _)))
+        {
+            throw new InvalidDataException($"{where}: field '{field}' must be a list of whole numbers, or null");
+        }
+
+        var numbers = value.EnumerateArray().Select(v => v.GetInt32()).ToList();
+
+        if (numbers.Distinct().Count() != numbers.Count)
+        {
+            throw new InvalidDataException($"{where}: field '{field}' lists a value more than once");
+        }
+
+        return numbers;
+    }
+
+    private static List<JsonElement> List(JsonElement element, string field, string where)
+    {
+        var value = element.TryGetProperty(field, out var found) ? found : throw Missing(where, field);
+
+        return value.ValueKind == JsonValueKind.Array
+            ? value.EnumerateArray().ToList()
+            : throw new InvalidDataException($"{where}: field '{field}' must be a list");
+    }
 }

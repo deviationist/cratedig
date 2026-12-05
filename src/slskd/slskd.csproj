@@ -45,6 +45,9 @@
 
   <ItemGroup>
     <AdditionalFiles Include="Properties\stylecop.json" />
+    <!-- the device profiles conversion reads, built into the assembly so no build needs a path to them -->
+    <Content Remove="Transfers\Conversion\device-profiles.json" />
+    <EmbeddedResource Include="Transfers\Conversion\device-profiles.json" LogicalName="slskd.Transfers.Conversion.device-profiles.json" />
     <Content Update="wwwroot\**\*.*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

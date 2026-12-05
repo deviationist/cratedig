@@ -36,6 +36,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Linq;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using Asp.Versioning;
@@ -68,14 +69,101 @@ public class ConversionRequest
 public record ConversionResponse(List<Guid> Queued, List<ConversionRefusal> Refused);
 
 /// <summary>
-///     A device profile, as the page lists it.
+///     A format a device plays, and its limits, as the page lists it. Every field is always sent, null where it does
+///     not apply or the maker states no limit, so a page can lay the profiles side by side.
+/// </summary>
+/// <param name="Format">The format, one of <see cref="AudioFormats.Readable"/>.</param>
+/// <param name="Lossless">Whether the format is lossless (so has bit depths) or lossy (so has a bitrate range).</param>
+/// <param name="SampleRates">The sample rates it plays, in Hz, or null where no limit is stated.</param>
+/// <param name="BitDepths">The bit depths it plays, for a lossless format, or null.</param>
+/// <param name="MinBitrate">The lowest bitrate it plays, in kbps, for a lossy format, or null.</param>
+/// <param name="MaxBitrate">The highest bitrate it plays, in kbps, for a lossy format, or null.</param>
+/// <param name="Note">Where a limit is not the maker's own statement, what was chosen and why, or null.</param>
+public record PlayableFormatResponse(
+    string Format,
+    bool Lossless,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] IReadOnlyList<int> SampleRates,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] IReadOnlyList<int> BitDepths,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] int? MinBitrate,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] int? MaxBitrate,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string Note)
+{
+    /// <summary>
+    ///     The entry for a profile's format.
+    /// </summary>
+    /// <param name="playing">The format.</param>
+    /// <returns>The entry.</returns>
+    public static PlayableFormatResponse From(PlayableFormat playing)
+    {
+        var lossless = !AudioFormats.IsLossySource(playing.Format);
+
+        return new(
+            playing.Format,
+            lossless,
+            playing.SampleRates,
+            lossless ? playing.BitDepths : null,
+            lossless ? null : playing.MinBitrate,
+            lossless ? null : playing.MaxBitrate,
+            playing.Note);
+    }
+}
+
+/// <summary>
+///     A device profile, as the page lists it: the fields the Convert dialog and the Mac app read (<c>name</c>,
+///     <c>label</c>, <c>covers</c>, <c>source</c>, <c>plays</c>), and the rest of the profile, for a page that shows
+///     every device's formats and limits together. Every field is always sent, null where it does not apply.
 /// </summary>
 /// <param name="Name">The name it is configured by.</param>
 /// <param name="Label">The device's name.</param>
 /// <param name="Covers">The model, firmware or version its limits are for.</param>
-/// <param name="Source">The maker's document its limits were taken from.</param>
+/// <param name="Source">The main maker's document its limits were taken from.</param>
 /// <param name="Plays">The formats it plays, and their limits.</param>
-public record DeviceProfileResponse(string Name, string Label, string Covers, string Source, IReadOnlyList<PlayableFormat> Plays);
+/// <param name="Maker">The maker.</param>
+/// <param name="Kind"><c>hardware</c> or <c>software</c>.</param>
+/// <param name="Sources">Every maker's document its limits were taken from, with the day each was last read.</param>
+/// <param name="LosslessTarget">The format a lossless file it cannot play becomes.</param>
+/// <param name="LossyTarget">The format a lossy file it cannot play becomes.</param>
+/// <param name="MaxChannels">The most channels it plays.</param>
+/// <param name="Id3Version">The ID3v2 version tags are written in, in MP3 and AIFF.</param>
+/// <param name="MaxArtwork">The largest cover it shows, in pixels on the longer side, or null where none is stated.</param>
+/// <param name="JpegArtworkOnly">Whether it shows JPEG covers only.</param>
+public record DeviceProfileResponse(
+    string Name,
+    string Label,
+    string Covers,
+    string Source,
+    IReadOnlyList<PlayableFormatResponse> Plays,
+    string Maker,
+    string Kind,
+    IReadOnlyList<ProfileSource> Sources,
+    string LosslessTarget,
+    string LossyTarget,
+    int MaxChannels,
+    int Id3Version,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] int? MaxArtwork,
+    bool JpegArtworkOnly)
+{
+    /// <summary>
+    ///     The entry for a profile.
+    /// </summary>
+    /// <param name="profile">The profile.</param>
+    /// <returns>The entry.</returns>
+    public static DeviceProfileResponse From(DeviceProfile profile) => new(
+        profile.Name,
+        profile.Label,
+        profile.Covers,
+        profile.Source,
+        profile.Plays.Select(PlayableFormatResponse.From).ToList(),
+        profile.Maker,
+        profile.Kind,
+        profile.Sources,
+        profile.LosslessTarget,
+        profile.LossyTarget,
+        profile.MaxChannels,
+        profile.Id3Version,
+        profile.MaxArtwork,
+        profile.JpegArtworkOnly);
+}
 
 /// <summary>
 ///     Conversion of finished downloads with ffmpeg, to a chosen format or for a device.
@@ -214,5 +302,5 @@ public class ConversionsController : ControllerBase
     [Authorize(Policy = AuthPolicy.Any)]
     [ProducesResponseType(typeof(IEnumerable<DeviceProfileResponse>), 200)]
     public IActionResult GetProfiles()
-        => Ok(DeviceProfiles.All.Select(p => new DeviceProfileResponse(p.Name, p.Label, p.Covers, p.Source, p.Plays)));
+        => Ok(DeviceProfiles.All.Select(DeviceProfileResponse.From));
 }

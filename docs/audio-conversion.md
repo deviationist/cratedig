@@ -136,45 +136,214 @@ special-cased.
 
 ## Device profiles
 
-A profile is code (`src/slskd/Transfers/Conversion/DeviceProfile.cs`), not
-configuration: each one's limits are a maker's statement, and a profile is
-changed by checking that statement again, not by an operator's guess.
+The profiles are data, in `src/slskd/Transfers/Conversion/device-profiles.json`,
+built into the server as an embedded resource (so the Docker image and the Mac
+app carry it, with no path to set), and not configuration: each one's limits are
+a maker's statement, and a profile is changed by checking that statement again,
+not by an operator's guess. `DeviceProfile.cs` holds only the model and the
+loading. Loading is strict: a field it does not know, a required field missing,
+a format it does not know, a name used twice, or a limit conversion could not
+keep to (a depth on a lossy format, a target the device does not play, a lossy
+target whose highest bitrate is below the lowest a copy is made at ...) is
+refused when the file is read, by the tests and by the server the first time it
+needs the profiles, with a message naming the profile and the field, for example
+"Device profile 'pioneer-xdj-rx2': field 'plays[2]': field 'format' is 'wave',
+which is not a format conversion knows (aiff, wav, ...)".
 
 A profile holds:
 
-- `name` (as `target` names it), `label`, `covers` (the model and firmware or
-  software version the limits are for) and `source` (the maker's document);
-- `plays`: one entry per format, with the sample rates, bit depths and highest
-  bitrate the maker lists for it; an entry with no rates or depths listed means
-  the maker states no limit;
+- `name` (as `target` names it), `label`, `maker` (the company: AlphaTheta for
+  its Pioneer DJ and AlphaTheta products), `kind` (`hardware` or `software`),
+  `covers` (the model and firmware or software version the limits are for) and
+  `sources` (the maker's documents, each with the day it was last read; the
+  first is `source`);
+- `plays`: one entry per format, with the sample rates, bit depths and lowest
+  and highest bitrate the maker lists for it; an entry with no rates or depths
+  listed means the maker states no limit, and an entry whose limit is not the
+  maker's own statement carries a `note` saying what was chosen and why;
 - `lossless_target`: what a lossless file it cannot play becomes (lossless);
 - `lossy_target`: what a lossy file it cannot play becomes (lossy, never lossless);
 - `max_channels` (2), the ID3v2 version written into MP3 and AIFF (3), the
   largest cover it shows and whether it shows JPEG only.
 
-| Name | Plays (as the maker lists it) | Converts to | Cover | Source |
-|---|---|---|---|---|
-| `pioneer-xdj-rx2` | MP3 32/44.1/48 kHz, 32-320 kbps; AAC (.m4a, .aac, .mp4) 32/44.1/48 kHz, 16-320 kbps; WAV and AIFF 16/24-bit at 44.1/48 kHz. No FLAC, no ALAC. Tags: ID3 v1 to v2.4. | AIFF; MP3 | JPEG only, up to 800 x 800 | XDJ-RX2 Operating Instructions, DRI1479-A (2017), "Playable music files", printed page 5. [docs.pioneerdj.com/Manuals/XDJ_RX2_DRI1479A_manual](https://docs.pioneerdj.com/Manuals/XDJ_RX2_DRI1479A_manual/) |
-| `pioneer-cdj-3000` | MP3 and AAC 44.1/48 kHz (32-320 and 16-320 kbps); WAV, AIFF, ALAC and FLAC 16/24-bit at 44.1/48/88.2/96 kHz | AIFF; MP3 | no limit stated (a rekordbox export carries the artwork in its own database) | CDJ-3000 Instruction Manual (2020), "Supported file formats", printed page 13; product page [pioneerdj.com/.../cdj-3000/specifications](https://www.pioneerdj.com/en-us/product/player/cdj-3000/white/specifications/) |
-| `serato-dj-pro` | MP3, Ogg, ALAC, FLAC, AIFF, WAV, MP4/M4A (AAC); .aac on macOS only. No rate, depth or bitrate limits stated. | AIFF; MP3 | no limit stated | Serato support, "Supported File Types", article 228119608, updated 2026-08-03, which names no version. [support.serato.com](https://support.serato.com/hc/en-us/articles/228119608-Supported-File-Types) |
+Every profile converts a lossless file it cannot play to **AIFF** and a lossy
+one to **MP3**: every device below plays both, AIFF carries the tags and cover
+a WAV loses, and MP3 is the one lossy format every one of them lists. A file in
+a format the device plays but outside its limits keeps its format and comes down
+to the limit (see *The decision*).
 
-How each was checked (2026-12-03): the Pioneer tables were read from the
-manuals' text as reproduced on ManualsLib, because the maker's manual host now
-redirects to a download server that refuses automated requests; the official
-manual URL above is the citation, and the printed page numbers are the manuals'
-own. The CDJ-3000 product page itself lists no formats and points to the
-manual. The Serato list was read from Serato's own help-centre article.
+The server lists the profiles sorted by label, case ignored, and the Convert
+dialog's "Compatible with" menu and the Mac app's "Convert for" picker show them
+as they come; the order in the file does not matter. The tables below are in the
+same order.
+
+### Profiles
+
+Rates in kHz. "MP3 (MPEG-1 and -2)" means MPEG-1 Layer III at 32 to 320 kbps
+and 32/44.1/48 kHz, and MPEG-2 Layer III at 8 to 160 kbps and 16/22.05/24 kHz.
+Every Pioneer DJ and AlphaTheta table lists 16-bit MP3 and AAC, CBR and VBR, and
+those that name tags read ID3 v1 to v2.4.
+
+| Name | Label | Plays (as the maker lists it) | Cover |
+|---|---|---|---|
+| `alphatheta-cdj-3000x` | AlphaTheta CDJ-3000X | as the XDJ-AZ | none stated for a track (its 800 x 800 is for the custom jog image) |
+| `alphatheta-omnis-duo` | AlphaTheta OMNIS-DUO | MP3 32-320 kbps and AAC 16-320 kbps, both 44.1/48; WAV, AIFF, ALAC, FLAC 16/24-bit at 44.1/48 | JPEG, up to 800 x 800 |
+| `alphatheta-xdj-az` | AlphaTheta XDJ-AZ | MP3 32-320 kbps and AAC 16-320 kbps, both 44.1/48; WAV, AIFF, ALAC, FLAC 16/24-bit at 44.1/48/88.2/96 | JPEG, up to 800 x 800 |
+| `denon-engine-os` | Denon DJ SC6000, SC LIVE, PRIME (Engine OS) | MP3 32-320 kbps; WAV, AIFF 44.1-192, 16-32-bit; AAC/M4A, MP4, ALAC, FLAC, Ogg Vorbis with no limits stated (see the choices below) | none stated |
+| `algoriddim-djay-pro-mac` | djay Pro (Mac) | MP3, AAC (.m4a, .mp4), ALAC, WAV, AIFF/AIFF-C, FLAC, Ogg Vorbis; no limits stated | none stated |
+| `algoriddim-djay-pro-windows` | djay Pro (Windows) | MP3, AAC (.m4a, .mp4), WAV, AIFF/AIFF-C, FLAC, Ogg Vorbis, WMA; no ALAC; no limits stated | none stated |
+| `engine-dj-desktop` | Engine DJ (desktop) | as the Engine OS hardware | none stated |
+| `pioneer-cdj-2000` | Pioneer DJ CDJ-2000 | MP3 MPEG-1 Layer III 32-320 kbps at 32/44.1/48 and MPEG-2 Layer III 16-160 kbps at 16/22.05/24; AAC (MPEG-4 AAC LC) 16-320 kbps at 16/22.05/24/32/44.1/48; WAV, AIFF 16/24-bit at 44.1/48. No FLAC, no ALAC | JPEG, up to 800 x 800 |
+| `pioneer-cdj-2000nxs` | Pioneer DJ CDJ-2000NXS | as the XDJ-700 | JPEG, up to 800 x 800 |
+| `pioneer-cdj-2000nxs2` | Pioneer DJ CDJ-2000NXS2 | as the XDJ-1000MK2, but WAV, AIFF, ALAC, FLAC at 44.1/48/88.2/96 from USB or SD (from a disc: no 88.2/96 WAV or AIFF, no ALAC or FLAC) | JPEG, up to 800 x 800 |
+| `pioneer-cdj-3000` | Pioneer DJ CDJ-3000 | as the XDJ-AZ | none stated |
+| `pioneer-cdj-850` | Pioneer DJ CDJ-850 | as the XDJ-RR | none stated |
+| `pioneer-cdj-900nxs` | Pioneer DJ CDJ-900NXS | as the XDJ-700 | JPEG, up to 800 x 800 |
+| `pioneer-opus-quad` | Pioneer DJ OPUS-QUAD | as the XDJ-AZ | JPEG, up to 800 x 800 |
+| `pioneer-xdj-1000` | Pioneer DJ XDJ-1000 | as the XDJ-700 | JPEG, up to 800 x 800 |
+| `pioneer-xdj-1000mk2` | Pioneer DJ XDJ-1000MK2 | MP3 (MPEG-1 and -2); AAC 16-320 kbps at 16/22.05/24/32/44.1/48; WAV, AIFF, ALAC, FLAC 16/24-bit at 44.1/48 | JPEG, up to 800 x 800 |
+| `pioneer-xdj-700` | Pioneer DJ XDJ-700 | MP3 (MPEG-1 and -2); AAC as the XDJ-1000MK2; WAV, AIFF 16/24-bit at 44.1/48. No FLAC, no ALAC | JPEG, up to 800 x 800 |
+| `pioneer-xdj-r1` | Pioneer DJ XDJ-R1 | MP3 MPEG-1 Layer III 32-320 kbps at 32/44.1/48 and MPEG-2 Layer III 32-160 kbps at 16/22.05/24; AAC 16-320 kbps at 32/44.1/48; WAV, AIFF 16/24-bit at 44.1/48. No FLAC, no ALAC | none stated |
+| `pioneer-xdj-rr` | Pioneer DJ XDJ-RR | MP3 32-320 kbps and AAC 16-320 kbps, both 32/44.1/48; WAV, AIFF 16/24-bit at 44.1/48. No FLAC, no ALAC | JPEG, up to 800 x 800 |
+| `pioneer-xdj-rx` | Pioneer DJ XDJ-RX | as the XDJ-RR | JPEG, up to 800 x 800 |
+| `pioneer-xdj-rx2` | Pioneer DJ XDJ-RX2 | as the XDJ-RR | JPEG, up to 800 x 800 |
+| `pioneer-xdj-rx3` | Pioneer DJ XDJ-RX3 | MP3 32-320 kbps and AAC 16-320 kbps, both 32/44.1/48; WAV, AIFF, FLAC 16/24-bit at 44.1/48. No ALAC | JPEG, up to 800 x 800 |
+| `pioneer-xdj-xz` | Pioneer DJ XDJ-XZ | as the XDJ-RX3 (FLAC from firmware 1.10) | JPEG, up to 800 x 800 |
+| `alphatheta-rekordbox` | rekordbox | MP3 MPEG-1 Layer III 32-320 kbps at 32/44.1/48 and MPEG-2 Layer III 16-160 kbps at 16/22.05/24; AAC (.m4a, .mp4) 8-320 kbps at 16/22.05/24/32/44.1/48; WAV, AIFF, ALAC, FLAC 16/24-bit at 44.1/48/88.2/96/192 (no 176.4) | none stated |
+| `serato-dj-pro` | Serato DJ Pro | MP3, Ogg, ALAC, FLAC, AIFF, WAV, MP4/M4A (AAC); a raw .aac on macOS only; no limits stated | none stated |
+| `native-instruments-traktor-pro` | Traktor Pro | MP3, M4A (AAC), WAV, AIFF, FLAC, Ogg Vorbis; no ALAC, no WMA; no limits stated. AAC on Windows needs Apple QuickTime | none stated |
+
+What each converts, so: a **FLAC** becomes an AIFF for the CDJ-850, CDJ-900NXS,
+CDJ-2000, CDJ-2000NXS, XDJ-700, XDJ-1000, XDJ-R1, XDJ-RR, XDJ-RX and XDJ-RX2; an
+**ALAC** becomes an AIFF for those, the
+XDJ-RX3, XDJ-XZ, djay Pro (Windows) and Traktor Pro; **Opus, WMA (except djay
+Pro on Windows), Monkey's Audio and WavPack** become MP3 or AIFF for every
+profile; **Ogg Vorbis** becomes an MP3 for every Pioneer DJ and AlphaTheta
+profile; a lossless file **above 48 kHz** comes down to 48 kHz on the 44.1/48
+devices and to 96 kHz on the 96 kHz ones (and on rekordbox for 176.4 kHz); a
+**32-bit** file comes down to 24 bits everywhere a depth list is stated except
+Engine, which lists 32; and an MP3 or AAC **below 32 or 44.1 kHz** is left
+where the table lists that rate and refused where every rate listed is above
+it, since a copy is never raised.
+
+### Sources
+
+All checked 2026-12-05, from the maker's own documents. Pioneer DJ and
+AlphaTheta manuals were downloaded from the maker's manual host,
+`downloads.support.alphatheta.com/manuals/` (the old `docs.pioneerdj.com/Manuals/`
+links redirect there; adding `.pdf` to the redirect serves the file), and read in
+the PDF itself. Page numbers are the PDF's page (printed and PDF pages agree in
+most of these manuals).
+
+| Name | Source (and what was taken) |
+|---|---|
+| `alphatheta-cdj-3000x` | CDJ-3000X Instruction Manual DRI1956A, "Supported file formats", PDF page 12; the 800 x 800 limit (PDF page 112) is for [CUSTOM IMAGE] only. [PDF](https://downloads.support.alphatheta.com/manuals/dj-players/CDJ-3000X/CDJ-3000X_DRI1956A_manual.pdf) |
+| `alphatheta-omnis-duo` | OMNIS-DUO Instruction Manual DRI1882A, "Supported file formats", PDF page 14; artwork page 15. [PDF](https://downloads.support.alphatheta.com/manuals/all-in-one-dj-systems/OMNIS-DUO/OMNIS-DUO_DRI1882A_manual.pdf) |
+| `alphatheta-xdj-az` | XDJ-AZ Instruction Manual DRI1936B, "Supported file formats", PDF page 11; artwork page 12. [PDF](https://downloads.support.alphatheta.com/manuals/all-in-one-dj-systems/XDJ-AZ/XDJ-AZ_DRI1936B_manual.pdf) |
+| `denon-engine-os` | Engine OS User Guides v5.3.0: "PRIME 4, PRIME 4+, PRIME 2, PRIME GO, PRIME GO+, SC LIVE 4, SC LIVE 2", PDF page 5 ([PDF](https://cdn.inmusicbrands.com/engine/53/PRIME%204%2C%20PRIME%204%2B%2C%20PRIME%202%2C%20PRIME%20GO%2C%20PRIME%20GO%2B%2C%20SC%20LIVE%204%2C%20SC%20LIVE%202%20-%20User%20Guide%20-%20v5.3.0.pdf)), and "SC6000 PRIME, SC6000M PRIME, SC5000 PRIME, SC5000M PRIME", PDF page 9 ([PDF](https://cdn.inmusicbrands.com/engine/53/SC6000%20PRIME%2C%20SC6000M%20PRIME%2C%20SC5000%20PRIME%2C%20SC5000M%20PRIME%20-%20User%20Guide%20-%20v5.3.0.pdf)): the same "Supported file formats" line in both. |
+| `algoriddim-djay-pro-mac` | djay Pro for Mac user manual, "My Collection". [help.algoriddim.com](https://help.algoriddim.com/user-manual/djay-pro-mac/preparing-your-music/your-collection/my-collection) |
+| `algoriddim-djay-pro-windows` | djay Pro for Windows user manual, "My Collection". [help.algoriddim.com](https://help.algoriddim.com/user-manual/djay-pro-windows/preparing-your-music/your-collection/my-collection) |
+| `engine-dj-desktop` | Engine DJ User Guide v5.3.0, page 14 and Specifications. [PDF](https://cdn.inmusicbrands.com/engine/53/Engine%20DJ%20-%20User%20Guide%20-%20v5.3.0.pdf) |
+| `pioneer-cdj-2000` | CDJ-2000 Operating Instructions DRB1475, "About MP3 files" to "About AIFF files", PDF page 7 (artwork: "Files larger than 800 x 800 dots cannot be displayed"). [PDF](https://downloads.support.alphatheta.com/manuals/dj-players/CDJ-2000/CDJ-2000_DRB1475_manual.pdf) |
+| `pioneer-cdj-2000nxs` | CDJ-2000NXS Operating Instructions DRI1052, "Playable music file formats", PDF page 7. [PDF](https://downloads.support.alphatheta.com/manuals/dj-players/CDJ-2000NXS/CDJ-2000NXS_DRI1052_manual.pdf) |
+| `pioneer-cdj-2000nxs2` | CDJ-2000NXS2 Operating Instructions DRI1290A, "Playable music file formats", PDF page 7. [PDF](https://downloads.support.alphatheta.com/manuals/dj-players/CDJ-2000NXS2/CDJ-2000NXS2_DRI1290A_manual.pdf) |
+| `pioneer-cdj-3000` | CDJ-3000 Instruction Manual DRI1586A, "Supported file formats", page 13. [PDF](https://downloads.support.alphatheta.com/manuals/dj-players/CDJ-3000/CDJ-3000_DRI1586A_manual.pdf) |
+| `pioneer-cdj-850` | CDJ-850 Operating Instructions DRB1645A, "Playable music file formats", PDF page 8; no artwork limit stated. [PDF](https://downloads.support.alphatheta.com/manuals/dj-players/CDJ-850/CDJ-850_DRB1645A_manual.pdf) |
+| `pioneer-cdj-900nxs` | CDJ-900NXS Operating Instructions DRI1168, "Playable music file formats", PDF page 6. [PDF](https://downloads.support.alphatheta.com/manuals/dj-players/CDJ-900NXS/CDJ-900NXS_DRI1168_manual.pdf) |
+| `pioneer-opus-quad` | OPUS-QUAD Instruction Manual DRI1795D, "Supported file formats", PDF page 10; artwork page 11. [PDF](https://downloads.support.alphatheta.com/manuals/all-in-one-dj-systems/OPUS-QUAD/OPUS-QUAD_DRI1795D_manual.pdf) |
+| `pioneer-xdj-1000` | XDJ-1000 Operating Instructions DRI238A, "Playable music file formats", PDF pages 5-6; artwork page 5. [PDF](https://downloads.support.alphatheta.com/manuals/dj-players/XDJ-1000/XDJ-1000_DRI238A_manual.pdf) |
+| `pioneer-xdj-1000mk2` | XDJ-1000MK2 Operating Instructions DRI1396B, "Playable music file formats", PDF page 6; artwork page 7. [PDF](https://downloads.support.alphatheta.com/manuals/dj-players/XDJ-1000MK2/XDJ-1000MK2_DRI1396B_manual.pdf). The product page agrees: "FLAC and ALAC ... up to 48kHz/24-bit". |
+| `pioneer-xdj-700` | XDJ-700 Operating Instructions DRI1271B, "Playable music file formats", PDF page 5; artwork page 6. [PDF](https://downloads.support.alphatheta.com/manuals/dj-players/XDJ-700/XDJ-700_DRI1271B_manual.pdf) |
+| `pioneer-xdj-r1` | XDJ-R1 Operating Instructions DRI1083, "Playable music file formats", PDF page 5; no artwork limit stated. [PDF](https://downloads.support.alphatheta.com/manuals/all-in-one-dj-systems/XDJ-R1/XDJ-R1_DRI1083_manual.pdf) |
+| `pioneer-xdj-rr` | XDJ-RR Operating Instructions DRI1568B, "Supported music file formats", PDF page 3. [PDF](https://downloads.support.alphatheta.com/manuals/all-in-one-dj-systems/XDJ-RR/XDJ-RR_DRI1568B_manual.pdf) |
+| `pioneer-xdj-rx` | XDJ-RX Operating Instructions DRI1257, "Playable music file formats" and artwork, PDF page 4. [PDF](https://downloads.support.alphatheta.com/manuals/all-in-one-dj-systems/XDJ-RX/XDJ-RX_DRI1257_manual.pdf) |
+| `pioneer-xdj-rx2` | XDJ-RX2 Operating Instructions DRI1479A, "Supported music file formats", page 5. [PDF](https://downloads.support.alphatheta.com/manuals/all-in-one-dj-systems/XDJ-RX2/XDJ-RX2_DRI1479A_manual.pdf) |
+| `pioneer-xdj-rx3` | XDJ-RX3 Instruction Manual DRI1702C, "Supported file formats", PDF page 10; artwork page 11. [PDF](https://downloads.support.alphatheta.com/manuals/all-in-one-dj-systems/XDJ-RX3/XDJ-RX3_DRI1702C_manual.pdf) |
+| `pioneer-xdj-xz` | XDJ-XZ Operating Instructions DRI1625B, "Supported music file formats", PDF pages 7-8; artwork page 9. [PDF](https://downloads.support.alphatheta.com/manuals/all-in-one-dj-systems/XDJ-XZ/XDJ-XZ_DRI1625B_manual.pdf). FLAC from firmware 1.10: the XDJ-XZ product page's news, "XDJ-XZ now supports Serato DJ Pro and FLAC file playback" (2020-03-10). |
+| `alphatheta-rekordbox` | rekordbox 7.2.14 Introduction, "File formats that can be loaded and played", pages 21-22. [PDF](https://cdn.rekordbox.com/files/20260409151246/rekordbox7.2.14_introduction_EN.pdf) |
+| `serato-dj-pro` | Serato support, "Supported File Types", article 228119608, updated 2026-08-03. [support.serato.com](https://support.serato.com/hc/en-us/articles/228119608-Supported-File-Types) (read through the help centre's own article API, as the page refuses automated requests) |
+| `native-instruments-traktor-pro` | Traktor Pro manual, "Managing Your Track Collection" ([docs.native-instruments.com](https://docs.native-instruments.com/online-guides/traktor-pro-manual/en/managing-your-track-collection)), and Native Instruments support, "Which audio file formats does Traktor support?" ([support.native-instruments.com](https://support.native-instruments.com/support/solutions/articles/69000879465-which-audio-file-formats-does-traktor-support-)). |
+
+The rekordbox FAQ "Which music file formats are supported by the DJ
+equipment?" ([rekordbox.com](https://rekordbox.com/en/support/faq/v7/#faq-q700035))
+cross-checks the players by format and rate class, and agrees with every manual
+above: FLAC, ALAC, WAV and AIFF at 88.2/96 kHz on the CDJ-3000X, CDJ-3000,
+CDJ-2000NXS2, OPUS-QUAD and XDJ-AZ; all four at 44.1/48 kHz only on the
+XDJ-1000MK2 and OMNIS-DUO; FLAC, WAV and AIFF (no ALAC) on the XDJ-XZ and
+XDJ-RX3; WAV, AIFF, MP3 and AAC only on every other unit. It says nothing of
+32 kHz, so it is not read as ruling 32 kHz out where a manual lists it.
+
+### Choices where the maker states nothing
+
+- **Engine OS and Engine DJ: ALAC and FLAC.** No rate or depth is stated; they
+  are held to the 44.1-192 kHz, 16/24/32-bit stated for WAV and AIFF beside
+  them. "44.1-192 kHz" is read as the standard rates in that range (44.1, 48,
+  88.2, 96, 176.4, 192) and "16-32-bit" as 16, 24 and 32-bit integer; a
+  floating-point file is converted, as no list names floating point.
+- **Engine OS and Engine DJ: AAC and Ogg Vorbis.** No rate or bitrate is stated;
+  they are held to the 320 kbps stated for MP3. MP3 rates are not stated either;
+  a copy made as MP3 uses MP3's own 32/44.1/48 kHz.
+- **The software with no limits** (djay Pro, Traktor Pro, Serato DJ Pro) converts
+  only what its maker does not list at all.
+- **AAC as a raw .aac file.** The code knows AAC as one format, in an M4A or MP4
+  or as a raw stream. rekordbox lists only .m4a and .mp4, Serato's .aac is macOS
+  only and the players list .aac; a raw .aac is rare in downloads, so this is
+  not modelled, and an AAC file is taken as playable wherever AAC is listed.
+- **MPEG-2 Layer III.** Where a manual lists it (the CDJ-900NXS, CDJ-2000,
+  CDJ-2000NXS, CDJ-2000NXS2, XDJ-700, XDJ-1000, XDJ-1000MK2, XDJ-R1, rekordbox),
+  its 16/22.05/24 kHz are among the MP3 rates the profile takes, and the lowest
+  MP3 bitrate is the MPEG-2 one (8 kbps; 16 for rekordbox and the CDJ-2000; the
+  XDJ-R1 lists 32 for both). A copy made as MP3 below 32 kHz is held to 160 kbps,
+  MPEG-2 Layer III's ceiling, whatever the device.
+- **Discs.** The CDJ-850, CDJ-900NXS, CDJ-2000, CDJ-2000NXS, CDJ-2000NXS2 and
+  XDJ-R1 also play discs (the CDJ-2000NXS2's manual names narrower limits there,
+  and the XDJ-R1's says AAC on a CD-ROM does not play); the profiles are for USB
+  and SD, which is what cratedig fills.
+
+### Adding or changing a device
+
+1. Find the maker's own statement of what the device plays: the operating
+   instructions or instruction manual (Pioneer DJ and AlphaTheta manuals are at
+   `downloads.support.alphatheta.com/manuals/`), the product's specification
+   page, or the maker's FAQ or support article. Not a forum, a retailer or a
+   manual mirror.
+2. Edit `src/slskd/Transfers/Conversion/device-profiles.json`: one object per
+   device, every profile field written out (`name`, `label`, `maker`, `kind`,
+   `covers`, `sources`, `plays`, `losslessTarget`, `lossyTarget`, `maxChannels`,
+   `id3Version`, `maxArtwork`, `jpegArtworkOnly`). In `plays`, one entry per
+   format the maker lists, with only the limits it states: `sampleRates` (Hz),
+   `bitDepths` for a lossless format, `minBitrate` and `maxBitrate` (kbps) for a
+   lossy one; leave a limit out where none is stated, or hold it to one stated
+   beside it and say so in `note`. Where the maker's documents disagree, take the
+   more restrictive.
+3. In `sources`, cite each document with its `url`, a `title` naming the section
+   and page, and `checked`, the day you read it (`yyyy-MM-dd`). Add the device
+   to the tables above with the same facts.
+4. Add the profile's rows to the table-driven tests in
+   `tests/slskd.Tests.Unit/Transfers/Conversion/DeviceProfilesTests.cs` (a test
+   fails until every profile has one), and run
+   `dotnet test tests/slskd.Tests.Unit`. The file is checked when it loads, and
+   a mistake names the profile and field.
 
 Not added, and why:
 
 - **"Rekordbox on a USB stick"** is the player that reads the stick, so it is
-  the player's profile (`pioneer-cdj-3000`, `pioneer-xdj-rx2`), not one of its own.
+  the player's profile, not rekordbox's. `alphatheta-rekordbox` is for files
+  played in rekordbox on the computer; the rekordbox manual itself says to check
+  the DJ equipment's manual for what the equipment plays.
+- **VirtualDJ.** Its manual's File List page names the extensions the browser
+  shows (mp3, wav, cda, wma, asf, ogg, ogm, m4a, aac, aif, aiff, flac, mpc, ape),
+  not what plays or with what limits, and nothing else from VirtualDJ states a
+  format list. Not a real list, so no profile.
+- **Denon DJ SC5000 and SC5000M, PRIME 4 G2, MIXSTREAM PRO/PRO+/PRO GO** share the
+  Engine OS list in their own guides or FAQ articles; the Engine OS profile's
+  `covers` names the SC5000 pair, and the others are not named in the menu.
 - **iPhone.** Apple's spec page (for example the iPhone 18 Pro's) lists "AAC,
   APAC, MP3, Apple Lossless, FLAC, Dolby Digital, Dolby Digital Plus, and Dolby
   Atmos" with no rates or depths, and no Apple document found says whether the
   Music app syncs FLAC from a computer; secondary sources say it does not. A
   profile that left FLAC alone could then deliver files the sync refuses. Next,
-  once that is settled from an Apple source.
+  once that is settled from an Apple source. (Not re-checked on 2026-12-05.)
 
 ## The decision
 
@@ -306,7 +475,52 @@ always run there.
 |---|---|---|
 | `POST /api/v0/conversions` `{ "ids": [...], "target": {...} }` | read/write | Queue downloads by id, for `target` or, without one, the configured target. 202 with `queued` (queued now, or already queued or converting) and `refused` (`id`, `reason`: no such download, not finished, file gone, not an audio file in the downloads directory). 400 for a body that is not ids, more than 1000, or a target that cannot be met (below). 404 while conversion is off. |
 | `POST /api/v0/conversions/preview` `{ "ids": [...], "target": {...} }` | read/write | What converting each would do for `target` (or the configured one), without converting: `outcome` (`convert`, `leave`, `refuse`, or null where it cannot be converted at all), `reason`, `source` and `copy` summaries. A probe per file, so at most 100 per request. 400 as above. |
-| `GET /api/v0/conversions/profiles` | any | The device profiles: `name`, `label`, `covers`, `source`, and the formats each plays with their limits. |
+| `GET /api/v0/conversions/profiles` | any | The device profiles, sorted by label (case ignored), each in full (shape below). Answered whether conversion is on or not. |
+
+The profiles list is one shape for every profile, every field always present
+(null where it does not apply or the maker states no limit), so a page can lay
+the devices side by side by format. `name`, `label`, `covers`, `source` and
+`plays` are what the Convert dialog and the Mac app read; the rest was added
+beside them.
+
+```json
+{
+  "name": "pioneer-cdj-3000",
+  "label": "Pioneer DJ CDJ-3000",
+  "maker": "AlphaTheta",
+  "kind": "hardware",
+  "covers": "CDJ-3000 playing from USB or SD, per its Instruction Manual (DRI1586A)",
+  "source": "https://downloads.support.alphatheta.com/manuals/dj-players/CDJ-3000/CDJ-3000_DRI1586A_manual.pdf",
+  "sources": [
+    { "url": "https://downloads.support.alphatheta.com/manuals/...", "title": "CDJ-3000 Instruction Manual DRI1586A, \"Supported file formats\", printed page 13", "checked": "2026-12-05" }
+  ],
+  "plays": [
+    { "format": "mp3", "lossless": false, "sampleRates": [44100, 48000], "bitDepths": null, "minBitrate": 32, "maxBitrate": 320, "note": null },
+    { "format": "flac", "lossless": true, "sampleRates": [44100, 48000, 88200, 96000], "bitDepths": [16, 24], "minBitrate": null, "maxBitrate": null, "note": null }
+  ],
+  "losslessTarget": "aiff",
+  "lossyTarget": "mp3",
+  "maxChannels": 2,
+  "id3Version": 3,
+  "maxArtwork": null,
+  "jpegArtworkOnly": false
+}
+```
+
+- `kind`: `hardware` or `software`. `maker`: the company (AlphaTheta for its
+  Pioneer DJ products).
+- `sources`: every maker's document the limits came from, `checked` the day it
+  was last read (`yyyy-MM-dd`); `source` is the first one's `url`.
+- `plays`, one entry per format the device plays, in the maker's order:
+  `format` (as `AudioFormats.Readable` names it: `aiff`, `wav`, `flac`, `alac`,
+  `mp3`, `aac`, `ogg`, `opus`, `wma`, `ape`, `wv`); `lossless`; `sampleRates` in
+  Hz; for a lossless format `bitDepths`, for a lossy one `minBitrate` and
+  `maxBitrate` in kbps (the other pair is null); `note` where a limit is a
+  choice rather than the maker's statement. A null list means the maker states
+  no limit.
+- `losslessTarget` and `lossyTarget`: what a lossless or lossy file the device
+  cannot play becomes. `maxArtwork` (pixels, longer side) and `jpegArtworkOnly`:
+  the cover it shows.
 
 A target is either a device, `{ "profile": "pioneer-xdj-rx2" }`, or an exact
 format, `{ "format": "aiff", "sampleRate": null, "bitDepth": 16, "bitrate": null }`
@@ -523,8 +737,9 @@ for covers `mjpeg` and the `scale` filter (swscale); and `aresample`.
 - The remembered choices kept on the server, per user, rather than per browser.
 - A rules editor in the browser, for the Docker image; today its rules are set in
   `slskd.yml`.
-- An iPhone profile, once Apple's own pages settle FLAC and the Music app; more
-  players (CDJ-2000NXS2, XDJ-RX3, Denon) from their manuals.
+- An iPhone profile, once Apple's own pages settle FLAC and the Music app.
+- A compatibility map in the web UI: every profile by format, with each format's
+  limits, from `GET /conversions/profiles` (the shape above carries all of it).
 - Dither when reducing bit depth (today ffmpeg truncates 24 to 16 bits).
 - Removing folders `remove` leaves empty, as removal already does.
 - A cap on the in-memory status table, and a way to cancel what is queued.
