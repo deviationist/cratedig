@@ -32,6 +32,7 @@
 
 namespace slskd.Tests.Unit.Transfers.Conversion;
 
+using System;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -102,7 +103,14 @@ public class ConversionOwnersRulesTests : ConversionTestBase
             return;
         }
 
-        var download = Finished(Tone("04 Tone.m4a", 44100, ["-c:a", "aac", "-b:a", "320k"]));
+        var source = Tone("04 Tone.m4a", 44100, ["-c:a", "aac", "-b:a", "320k"]);
+        var download = Finished(source);
+
+        // the rule's 256, or the source's own where its encoder fell short of 320: ffmpeg's AAC encoder measures
+        // about 320 kbps on one build and under 256 on another, and a copy is never raised above its source
+        var sourceKbps = int.Parse(Probe(source).Audio.GetProperty("bit_rate").GetString()) / 1000;
+        int[] steps = [320, 256, 224, 192, 160, 128, 112, 96, 80, 64, 56, 48, 40, 32];
+        var expected = steps.First(step => step <= Math.Min(256, sourceKbps)) * 1000;
 
         var status = await Rules().ConvertAsync(download.Id);
 
@@ -113,7 +121,7 @@ public class ConversionOwnersRulesTests : ConversionTestBase
         var (audio, format) = Probe(status.Output);
         Assert.Equal("mp3", audio.GetProperty("codec_name").GetString());
         Assert.Equal("mp3", format.GetProperty("format_name").GetString());
-        Assert.Equal(256000, int.Parse(audio.GetProperty("bit_rate").GetString()));
+        Assert.Equal(expected, int.Parse(audio.GetProperty("bit_rate").GetString()));
     }
 
     [Fact]
