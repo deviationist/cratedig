@@ -15,10 +15,25 @@
  *   the track it was set on. A pause, a seek or a reload keeps it; any other
  *   track starts at 0, so a track is always heard as recorded first, and going
  *   back to one heard before starts it at 0 as well;
- * - Match: one BPM every track plays at (say 124), the percentage worked out
- *   per track from its own measured BPM. A track with none, or one too far
- *   away for the range, plays as recorded and says why, never at a guess.
- * The range, Master Tempo and Match are kept per browser, as preferences.
+ * - Fixed: one BPM every track plays at (say 124), the percentage worked out
+ *   per track from its own BPM (the measured one, else the file's tag). A
+ *   track with none, or one too far away even for WIDE, plays as recorded and
+ *   says why, never at a guess. It was called Match, and its stored keys still
+ *   say so (remember.js).
+ * The range, Master Tempo and Fixed are kept per browser, as preferences.
+ *
+ * Fixed's tempo may be unset: never typed, or cleared. Fixed is never on
+ * without one (PlayerContext.jsx), and a stored "on" with no tempo reads as
+ * off. There was a default of 124; a tempo nobody typed could not be told from
+ * one somebody did, and the tempo is now shown on Fixed's button.
+ *
+ * Fixed widens the range it needs, and only while it is on: a tempo the chosen
+ * range cannot reach for this track is played in the narrowest range that can
+ * (±16 and a track 20% away plays in WIDE), rather than refused, which read as
+ * the tempo thrown away. The chosen range is never written by it: the range in
+ * use is worked out per track (`rangeInUse`), so Fixed off is the chosen range
+ * again, after a reload too. While Fixed is on, the ranges narrower than it
+ * needs are not offered.
  */
 
 import { tempoRange } from './tempo';
@@ -154,65 +169,90 @@ export const bpmAt = (bpm, pct) =>
  */
 export const deckBpm = (bpm) => bpm.toFixed(1);
 
-// the lowest and highest tempo the BPM field takes: outside it is a typo, not
-// a tempo -- "1" on the way to "124", or a digit too many
-export const BPM_MIN = 40;
-export const BPM_MAX = 300;
+/**
+ * What a BPM field holds after a keystroke, or null to refuse the keystroke:
+ * digits and one decimal point, at most three digits before it and two after,
+ * the shape `parseBpm` takes, so a key that could only make the text wrong does
+ * nothing. A comma is taken as the point, for a keypad that writes decimals
+ * with one. Whether it is a number at all ("." is not) is `parseBpm`'s to say,
+ * when the field is left.
+ */
+export const bpmTyped = (text) => {
+  const typed = String(text ?? '').replaceAll(',', '.');
+
+  return /^\d{0,3}(?:\.\d{0,2})?$/u.test(typed) ? typed : null;
+};
+
+/**
+ * A tempo as it reads on a button: no trailing zeros (126, 126.5, 126.25).
+ */
+export const bpmLabel = (bpm) => String(Number(bpm.toFixed(2)));
 
 /**
  * A BPM as typed: whole, or with one or two decimals, `.` or `,` (a keypad
  * that writes decimals with a comma). Null for anything else.
+ *
+ * Any tempo from 0 up; the range decides the rest, as it does for the fader:
+ * the BPM field sets a tempo past the range at its edge and says so, and Fixed
+ * widens the range as far as WIDE (`fixedPct`). WIDE runs from −100%, where the
+ * track stops, to +100%. The field took only 40 to 300 before, anything else
+ * counted a typo, while the fader went to the bottom: a fixed 20 on a 142 track
+ * was put back without a word.
  */
 export const parseBpm = (text) => {
   const typed = String(text ?? '')
     .trim()
     .replace(',', '.');
 
-  if (!/^\d{1,3}(?:\.\d{1,2})?$/u.test(typed)) {
-    return null;
-  }
-
-  const value = Number(typed);
-
-  return value >= BPM_MIN && value <= BPM_MAX ? value : null;
+  return /^\d{1,3}(?:\.\d{1,2})?$/u.test(typed) ? Number(typed) : null;
 };
 
-// where Match starts when no BPM has been given it: a house tempo
-export const MATCH_DEFAULT = 124;
-
 /**
- * What Match makes of one track: the percentage that plays it at `target`, or
- * why it plays as recorded. `bpm` is the track's measured tempo, null for none,
- * undefined while it is still being measured.
+ * What Fixed makes of one track: the percentage that plays it at `target` and
+ * the narrowest range that reaches it, or why it plays as recorded (and no
+ * range). `bpm` is the track's BPM, null for none, undefined while it is still
+ * being measured.
  *
  * Exact, not stepped: the point is that the track plays at the target, and the
  * fader's step would leave it a few hundredths off. No half or double time: a
- * 174 track "matched" to 87 would play at 174, which is not what was asked.
+ * 174 track fixed at 87 plays at 87, half its speed, rather than being left at
+ * 174 as if the two were one tempo. 0 is a tempo: −100%, the bottom of WIDE,
+ * where the track stops as it does at the fader's.
  */
-export const matchPct = (target, bpm, range) => {
+export const fixedPct = (target, bpm) => {
   if (bpm === undefined) {
-    return { pct: 0, why: 'its BPM is not measured yet' };
+    return { pct: 0, range: null, why: 'its BPM is not measured yet' };
   }
 
   if (!valid(bpm) || bpm <= 0) {
-    return { pct: 0, why: 'this track has no BPM' };
+    return { pct: 0, range: null, why: 'this track has no BPM' };
   }
 
-  if (!valid(target) || target <= 0) {
-    return { pct: 0, why: 'no tempo to match' };
+  if (!valid(target) || target < 0) {
+    return { pct: 0, range: null, why: 'no fixed tempo' };
   }
 
   const pct = (target / bpm - 1) * 100;
+  const range =
+    RANGES.find((each) => Math.abs(pct) <= SPAN[each] + 1e-9) ?? null;
 
-  if (Math.abs(pct) > (SPAN[range] ?? SPAN[DEFAULT_RANGE]) + 1e-9) {
+  if (!range) {
     return {
       pct: 0,
-      why: `it would need ${signed(pct)}, beyond ${rangeLabel(range)}`,
+      range: null,
+      why: `it would need ${signed(pct)}, beyond ${rangeLabel('wide')}`,
     };
   }
 
-  return { pct, why: null };
+  return { pct, range, why: null };
 };
+
+/**
+ * The range in use: the chosen one, or, while Fixed needs more for this track,
+ * the narrowest that reaches Fixed's tempo. Never narrower than the chosen one.
+ */
+export const rangeInUse = (chosen, needs) =>
+  needs && SPAN[needs] > SPAN[chosen] ? needs : chosen;
 
 /**
  * Puts a tempo on the element (or the Mac app's stand-in for one).

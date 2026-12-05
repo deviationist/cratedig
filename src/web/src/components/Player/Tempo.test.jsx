@@ -1,10 +1,10 @@
 import * as api from '../../lib/player/api';
 import { resetNativeAudio } from '../../lib/player/nativeAudio';
 import {
+  FIXED_BPM_KEY,
+  FIXED_KEY,
   LAST_KEY,
   MASTER_TEMPO_KEY,
-  MATCH_BPM_KEY,
-  MATCH_KEY,
   TEMPO_KEY,
   TEMPO_RANGE_KEY,
 } from '../../lib/player/remember';
@@ -13,6 +13,7 @@ import { forgetAnalysis } from './analysis';
 import PlayerBar from './PlayerBar';
 import { PlayerProvider, usePlayer } from './PlayerContext';
 import { PlayList, resetPlayLists, usePlayList } from './PlayList';
+import { SETTLE_MS } from './quietDismiss';
 import { changeSetting } from './settings';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -148,13 +149,64 @@ const click = async (element) => {
   });
 };
 
-// a BPM typed into the field and entered
-const type = async (text) => {
+// a BPM typed into a field and entered: the top one unless another is named
+const type = async (text, into = field) => {
   await act(async () => {
-    field().focus();
+    into().focus();
   });
-  await setValue(field(), text);
-  await press('Enter', field());
+  await setValue(into(), text);
+  await press('Enter', into());
+};
+
+// Fixed: its button, named by what it reads ("Fixed", "Fixed 126"), its field,
+// and the clear and the pencil beside it
+const fixedButton = () =>
+  container.querySelector('.player-tempo-fixed > button:first-child');
+const fixedField = () =>
+  container.querySelector('input[aria-label="Fixed tempo in BPM"]');
+const pencil = () => byLabel('Change the fixed tempo');
+const clear = () => byLabel('Clear the fixed tempo');
+
+// a tempo set from scratch: Fixed pressed with none asks for one, and the one
+// entered turns it on
+const fixAt = async (bpm) => {
+  await click(fixedButton());
+  await type(bpm, fixedField);
+};
+
+// a tempo stored, Fixed off: as a browser that set one earlier
+const stored = (bpm) => localStorage.setItem(FIXED_BPM_KEY, bpm);
+
+// which range is lit (*), and which cannot be pressed (-)
+const rangeStates = () =>
+  [...container.querySelectorAll('[role="radio"]')].map(
+    (each) =>
+      `${each.textContent}${each.getAttribute('aria-checked') === 'true' ? '*' : ''}${each.disabled ? '-' : ''}`,
+  );
+
+const status = () => panel().querySelector('[role="status"]');
+
+// typed one after another, as keystrokes: each change is the text so far
+const keys = async (element, text) => {
+  for (const key of text) {
+    await setValue(element, element.value + key);
+  }
+};
+
+// a pointer event as the platform sends one, the primary button's
+const pointer = async (kind, element) => {
+  await act(async () => {
+    element.dispatchEvent(
+      new MouseEvent(kind, { bubbles: true, button: 0, cancelable: true }),
+    );
+  });
+};
+
+// a mouse press as the platform sends it: down, up, then the click
+const pressOn = async (element) => {
+  await pointer('pointerdown', element);
+  await pointer('pointerup', element);
+  await pointer('click', element);
 };
 
 // on, playing `index`, the panel open
@@ -191,13 +243,6 @@ const realistic = async () => {
   return () => paused;
 };
 
-// Match on, then the BPM typed into the one field, which with Match on is the
-// BPM every track is matched to
-const matchTo = async (bpm) => {
-  await click(byLabel('Match'));
-  await type(bpm);
-};
-
 // every control in the panel, as a hand uses it
 const everything = async () => {
   for (let step = 0; step < 40; step++) {
@@ -231,8 +276,13 @@ const everything = async () => {
   await move(100);
   await click(byText('±6%'));
   await type('126');
-  await click(byLabel('Match'));
-  await type('124');
+  await fixAt('124');
+  await click(fixedButton());
+  await click(fixedButton());
+  await click(pencil());
+  await type('20', fixedField);
+  await click(clear());
+  await fixAt('124');
   await click(byText('Reset'));
 };
 
@@ -429,7 +479,7 @@ describe('the tempo control on the bar', () => {
   describe('the panel', () => {
     beforeEach(() => localStorage.setItem(TEMPO_KEY, 'on'));
 
-    it('is laid out as the deck’s: the BPM largest, then the change and where it is from, the fader, the range, MT, Match, Reset', async () => {
+    it('is laid out as the deck’s: the BPM largest, then the change and where it is from, the fader, the range, MT, Fixed, Reset', async () => {
       expect.hasAssertions();
       await playing();
 
@@ -461,11 +511,15 @@ describe('the tempo control on the bar', () => {
       expect(panel().querySelector('.player-tempo-scale').textContent).toBe(
         '−100+10',
       );
+      // three columns; Fixed alone while no tempo is set
       expect(
-        [...panel().querySelectorAll('.player-tempo-buttons > button')].map(
+        [...panel().querySelector('.player-tempo-buttons').children].map(
           (each) => each.textContent,
         ),
-      ).toEqual(['MT', 'Match', 'Reset']);
+      ).toEqual(['MT', 'Fixed', 'Reset']);
+      expect(
+        panel().querySelector('.player-tempo-fixed').children,
+      ).toHaveLength(1);
       // at 0 there is nothing to reset
       expect(byText('Reset').disabled).toBe(true);
       // no sentences: the words are in tooltips
@@ -788,18 +842,18 @@ describe('the tempo control on the bar', () => {
     });
   });
 
-  describe('Match', () => {
+  describe('Fixed', () => {
     it('plays each track at the BPM asked for, from its own', async () => {
       expect.hasAssertions();
       await playing();
-      await matchTo('124');
+      await fixAt('124');
 
       expect(audio().playbackRate).toBeCloseTo(124 / 128, 6);
       expect(readout().bpm).toBe('124.0');
-      expect(byLabel('Match').getAttribute('aria-pressed')).toBe('true');
-      expect(localStorage.getItem(MATCH_KEY)).toBe('on');
-      expect(localStorage.getItem(MATCH_BPM_KEY)).toBe('124');
-      // the fader shows what Match chose, and is not a second way to set it
+      expect(fixedButton().getAttribute('aria-pressed')).toBe('true');
+      expect(localStorage.getItem(FIXED_KEY)).toBe('on');
+      expect(localStorage.getItem(FIXED_BPM_KEY)).toBe('124');
+      // the fader shows what Fixed chose, and is not a second way to set it
       expect(fader().disabled).toBe(true);
       expect(byLabel('Faster').disabled).toBe(true);
 
@@ -808,56 +862,384 @@ describe('the tempo control on the bar', () => {
       expect(audio().playbackRate).toBeCloseTo(124 / 120, 6);
     });
 
-    it('with Match on, the field is the BPM every track is matched to', async () => {
+    it('works from the file’s own BPM tag where nothing was measured', async () => {
       expect.hasAssertions();
-      await playing();
-      await click(byLabel('Match'));
+      rows[2].bpmTag = 124;
 
-      expect(field().getAttribute('aria-label')).toBe(
-        'Tempo every track is matched to, in BPM',
-      );
-      expect(field().value).toBe('124.00');
+      try {
+        await playing(2);
+        await fixAt('120');
+
+        expect(audio().playbackRate).toBeCloseTo(120 / 124, 6);
+        expect(status()).toBeNull();
+      } finally {
+        delete rows[2].bpmTag;
+      }
     });
 
-    it('a track it cannot reach plays as recorded, and says why', async () => {
+    it('carries over what Match was set to', async () => {
       expect.hasAssertions();
-      await playing(3);
-      await matchTo('124');
+      // the keys Match wrote, which Fixed keeps
+      localStorage.setItem('slskd-player-tempo-match', 'on');
+      localStorage.setItem('slskd-player-tempo-match-bpm', '126');
+      await playing();
+
+      expect(fixedButton().textContent).toBe('Fixed 126');
+      expect(fixedButton().getAttribute('aria-pressed')).toBe('true');
+      expect(audio().playbackRate).toBeCloseTo(126 / 128, 6);
+    });
+
+    it('on with no tempo stored is off', async () => {
+      expect.hasAssertions();
+      // a browser that turned Match on while 124 stood in for a tempo nobody
+      // typed
+      localStorage.setItem(FIXED_KEY, 'on');
+      await playing();
+
+      expect(fixedButton().textContent).toBe('Fixed');
+      expect(fixedButton().getAttribute('aria-pressed')).toBe('false');
+      expect(audio().playbackRate).toBe(1);
+      expect(fader().disabled).toBe(false);
+    });
+
+    it('with no tempo set it is the button alone, and pressing it asks for one', async () => {
+      expect.hasAssertions();
+      await playing();
+
+      expect(fixedButton().textContent).toBe('Fixed');
+      expect(pencil()).toBeNull();
+      expect(clear()).toBeNull();
+
+      await click(fixedButton());
+
+      // the whole control is the field now, with the cursor in it
+      expect(document.activeElement).toBe(fixedField());
+      expect(fixedField().value).toBe('');
+      expect(fixedButton()).toBeNull();
+      expect(audio().playbackRate).toBe(1);
+    });
+
+    it('set, it reads its tempo, with a clear and a pencil beside it', async () => {
+      expect.hasAssertions();
+      stored('126.5');
+      await playing();
+
+      expect(fixedButton().textContent).toBe('Fixed 126.5');
+      expect(fixedButton().getAttribute('aria-pressed')).toBe('false');
+      expect(clear().querySelector('svg')).not.toBeNull();
+      expect(pencil().querySelector('svg')).not.toBeNull();
+      // set is not on: the track plays as recorded until Fixed is pressed
+      expect(audio().playbackRate).toBe(1);
+
+      await click(fixedButton());
+
+      expect(audio().playbackRate).toBeCloseTo(126.5 / 128, 6);
+    });
+
+    it('the pencil changes the tempo without turning Fixed on or off', async () => {
+      expect.hasAssertions();
+      stored('126');
+      await playing();
+      await click(pencil());
+
+      expect(document.activeElement).toBe(fixedField());
+      expect(fixedField().value).toBe('126.00');
+
+      await type('125', fixedField);
+
+      expect(fixedButton().textContent).toBe('Fixed 125');
+      expect(fixedButton().getAttribute('aria-pressed')).toBe('false');
+      expect(audio().playbackRate).toBe(1);
+    });
+
+    it('its tempo set while it is on moves the track at once', async () => {
+      expect.hasAssertions();
+      await playing();
+      await fixAt('124');
+      await click(pencil());
+      await type('126', fixedField);
+
+      expect(audio().playbackRate).toBeCloseTo(126 / 128, 6);
+    });
+
+    it('Enter sets it and hands the cursor back to Fixed', async () => {
+      expect.hasAssertions();
+      await playing();
+      await fixAt('128');
+
+      expect(fixedField()).toBeNull();
+      expect(document.activeElement).toBe(fixedButton());
+      expect(localStorage.getItem(FIXED_BPM_KEY)).toBe('128');
+    });
+
+    it('leaving the field sets it', async () => {
+      expect.hasAssertions();
+      stored('126');
+      await playing();
+      await click(pencil());
+      await setValue(fixedField(), '127.25');
+      await act(async () => {
+        fixedField().blur();
+      });
+
+      expect(fixedField()).toBeNull();
+      expect(fixedButton().textContent).toBe('Fixed 127.25');
+    });
+
+    it('what is not a number puts the last tempo back', async () => {
+      expect.hasAssertions();
+      // "." alone is the only thing the field lets be typed that is no number
+      stored('126');
+      await playing();
+      await click(pencil());
+      await setValue(fixedField(), '.');
+
+      expect(fixedField().getAttribute('aria-invalid')).toBe('true');
+
+      await act(async () => {
+        fixedField().blur();
+      });
+
+      expect(fixedButton().textContent).toBe('Fixed 126');
+      expect(localStorage.getItem(FIXED_BPM_KEY)).toBe('126');
+    });
+
+    it('asked for and given no tempo, Fixed stays off and unset', async () => {
+      expect.hasAssertions();
+      await playing();
+      await fixAt('.');
+
+      expect(fixedButton().textContent).toBe('Fixed');
+      expect(fixedButton().getAttribute('aria-pressed')).toBe('false');
+      expect(audio().playbackRate).toBe(1);
+    });
+
+    it('Escape puts the last tempo back, hands the cursor to Fixed, and leaves the panel open', async () => {
+      expect.hasAssertions();
+      stored('126');
+      await playing();
+      await click(pencil());
+      await setValue(fixedField(), '130');
+      await press('Escape', fixedField());
+
+      expect(fixedField()).toBeNull();
+      expect(fixedButton().textContent).toBe('Fixed 126');
+      expect(document.activeElement).toBe(fixedButton());
+      expect(panel()).not.toBeNull();
+    });
+
+    it('a tempo being typed is set as the panel closes', async () => {
+      expect.hasAssertions();
+      stored('126');
+      await playing();
+      await click(pencil());
+      await setValue(fixedField(), '127');
+      await click(byLabel('Close tempo'));
+
+      expect(panel()).toBeNull();
+      expect(localStorage.getItem(FIXED_BPM_KEY)).toBe('127');
+
+      await openPanel();
+
+      // opened again, it is drawn as it was, not mid-edit
+      expect(fixedField()).toBeNull();
+      expect(fixedButton().textContent).toBe('Fixed 127');
+    });
+
+    it('the clear takes the tempo away and turns Fixed off', async () => {
+      expect.hasAssertions();
+      await playing();
+      await fixAt('124');
+
+      expect(audio().playbackRate).toBeCloseTo(124 / 128, 6);
+
+      await click(clear());
 
       expect(audio().playbackRate).toBe(1);
-      expect(panel().querySelector('[role="status"]').textContent).toBe(
-        'Plays as recorded: it would need −28.74%, beyond ±10%',
-      );
+      expect(fixedButton().textContent).toBe('Fixed');
+      expect(fixedButton().getAttribute('aria-pressed')).toBe('false');
+      expect(clear()).toBeNull();
+      expect(document.activeElement).toBe(fixedButton());
+      expect(localStorage.getItem(FIXED_BPM_KEY)).toBe('');
+      expect(localStorage.getItem(FIXED_KEY)).toBe('off');
+    });
 
-      // WIDE reaches it
-      await click(byText('WIDE'));
+    it('with Fixed on, the top field shows the tempo playing and takes nothing', async () => {
+      expect.hasAssertions();
+      await playing();
+      await fixAt('124');
+
+      expect(field().value).toBe('124.00');
+      expect(field().getAttribute('aria-label')).toBe('Tempo in BPM');
+      expect(field().disabled).toBe(true);
+      expect(field().classList.contains('player-tempo-held')).toBe(true);
+
+      // a track Fixed cannot move shows its own tempo there -- here none --
+      // not Fixed's
+      await play(2);
+
+      expect(field().value).toBe('');
+    });
+
+    it('Fixed off gives the field back to the track, at the fader kept', async () => {
+      expect.hasAssertions();
+      await playing();
+      await move(2);
+      await fixAt('124');
+      await click(fixedButton());
+
+      expect(audio().playbackRate).toBeCloseTo(1.02, 6);
+      expect(field().disabled).toBe(false);
+      expect(field().classList.contains('player-tempo-held')).toBe(false);
+    });
+
+    it('a tempo beyond the chosen range widens it while Fixed is on, and Fixed off puts it back', async () => {
+      expect.hasAssertions();
+      // ±10 chosen, a 174 track fixed at 124 is −28.74%: it was refused, and
+      // now plays in WIDE
+      await playing(3);
+      await fixAt('124');
 
       expect(audio().playbackRate).toBeCloseTo(124 / 174, 6);
+      expect(rangeStates()).toEqual(['±6%-', '±10%-', '±16%-', 'WIDE*']);
+      expect(button().textContent).toContain('WIDE');
+      expect(fader().max).toBe('100');
+      expect(status()).toBeNull();
+      // the chosen range was never written
+      expect(localStorage.getItem(TEMPO_RANGE_KEY)).toBeNull();
+      expect(container.querySelector('[role="radio"]:disabled').title).toBe(
+        'Fixed needs WIDE for this track',
+      );
+
+      await click(fixedButton());
+
+      expect(audio().playbackRate).toBe(1);
+      expect(rangeStates()).toEqual(['±6%', '±10%*', '±16%', 'WIDE']);
+      expect(button().textContent).toContain('±10%');
+    });
+
+    it('widens only as far as needed, and only for the track that needs it', async () => {
+      expect.hasAssertions();
+      await playing();
+      // −10.16% from 128: ±16
+      await fixAt('115');
+
+      expect(audio().playbackRate).toBeCloseTo(115 / 128, 6);
+      expect(rangeStates()).toEqual(['±6%-', '±10%-', '±16%*', 'WIDE']);
+
+      // −4.17% from 120: the chosen ±10 reaches it
+      await play(1);
+
+      expect(audio().playbackRate).toBeCloseTo(115 / 120, 6);
+      expect(rangeStates()).toEqual(['±6%', '±10%*', '±16%', 'WIDE']);
+    });
+
+    it('a range Fixed can use is still chosen, and stays chosen after', async () => {
+      expect.hasAssertions();
+      await playing();
+      await fixAt('115');
+      await click(byText('WIDE'));
+
+      expect(rangeStates()).toEqual(['±6%-', '±10%-', '±16%', 'WIDE*']);
+
+      await click(fixedButton());
+
+      expect(rangeStates()).toEqual(['±6%', '±10%', '±16%', 'WIDE*']);
+      expect(localStorage.getItem(TEMPO_RANGE_KEY)).toBe('wide');
+    });
+
+    it('a fixed tempo far below the track plays, as the fader could take it', async () => {
+      expect.hasAssertions();
+      // a fixed 20 was put back as a typo while the fader in WIDE went to the
+      // bottom. here 20 on 128 is −84.38%
+      await playing();
+      await fixAt('20');
+
+      expect(audio().playbackRate).toBeCloseTo(20 / 128, 6);
+      expect(fixedButton().textContent).toBe('Fixed 20');
+      expect(rangeStates()).toEqual(['±6%-', '±10%-', '±16%-', 'WIDE*']);
+    });
+
+    it('a fixed 0 is WIDE’s bottom, and stops the track as the fader’s does', async () => {
+      expect.hasAssertions();
+      await playing();
+      const paused = await realistic();
+      await fixAt('0');
+
+      expect(fixedButton().textContent).toBe('Fixed 0');
+      expect(fixedButton().getAttribute('aria-pressed')).toBe('true');
+      expect(readout().bpm).toBe('0.0');
+      expect(status()).toBeNull();
+      // held, as at the fader's bottom: paused underneath, playing on the bar
+      expect(paused()).toBe(true);
+      expect(player.playing).toBe(true);
+    });
+
+    it('only a tempo beyond WIDE plays as recorded, and says why', async () => {
+      expect.hasAssertions();
+      await playing();
+      // +103.13% from 128
+      await fixAt('260');
+
+      expect(audio().playbackRate).toBe(1);
+      expect(status().textContent).toBe(
+        'Plays as recorded: it would need +103.13%, beyond WIDE',
+      );
+      // nothing to widen for: the chosen range, all of it offered
+      expect(rangeStates()).toEqual(['±6%', '±10%*', '±16%', 'WIDE']);
     });
 
     it('a track with no BPM plays as recorded, and says why', async () => {
       expect.hasAssertions();
       await playing(2);
-      await matchTo('124');
+      await fixAt('124');
 
       expect(audio().playbackRate).toBe(1);
-      expect(panel().querySelector('[role="status"]').textContent).toBe(
+      expect(status().textContent).toBe(
         'Plays as recorded: this track has no BPM',
       );
     });
 
-    it('Reset turns it off, and the track plays as recorded', async () => {
+    it('Reset turns it off, keeps its tempo, and the track plays as recorded', async () => {
       expect.hasAssertions();
       await playing();
-      await matchTo('124');
+      await fixAt('124');
 
       expect(byText('Reset').disabled).toBe(false);
 
       await click(byText('Reset'));
 
       expect(audio().playbackRate).toBe(1);
-      expect(byLabel('Match').getAttribute('aria-pressed')).toBe('false');
-      expect(localStorage.getItem(MATCH_KEY)).toBe('off');
+      expect(fixedButton().getAttribute('aria-pressed')).toBe('false');
+      expect(fixedButton().textContent).toBe('Fixed 124');
+      expect(localStorage.getItem(FIXED_KEY)).toBe('off');
+    });
+
+    it('draws the fader’s cap locked while it is on', () => {
+      expect.hasAssertions();
+      // disabled, the fader only faded, and the fade did not show on the cap:
+      // it still looked ready to drag
+      const css = readFileSync(path.join(__dirname, 'Player.css'), 'utf8');
+
+      for (const thumb of ['::-webkit-slider-thumb', '::-moz-range-thumb']) {
+        const start = css.indexOf(`.player-tempo-fader:disabled${thumb} {`);
+        const rule = css.slice(start, css.indexOf('}', start));
+
+        expect(start).toBeGreaterThan(-1);
+        expect(rule).toContain('box-shadow: none;');
+        // a flat grey face, with the grip dim rather than in the text colour
+        expect(rule).toMatch(
+          /linear-gradient\(var\(--player-dim\), var\(--player-dim\)\)[^;]*var\(--player-border\);/u,
+        );
+        // and no light on hover while it is locked
+        expect(css).toContain(
+          `.player-tempo-fader:hover:not(:disabled)${thumb}`,
+        );
+      }
+
+      expect(css).toMatch(
+        /\.player-tempo-fader:disabled \{[^}]*cursor: not-allowed;/u,
+      );
     });
   });
 
@@ -884,13 +1266,18 @@ describe('the tempo control on the bar', () => {
       expect(audio().playbackRate).toBeCloseTo(125.25 / 128, 6);
     });
 
-    it('marks what is not a BPM, and plays nothing of it', async () => {
+    it('a third decimal cannot be typed; what is not a number is marked and not played', async () => {
       expect.hasAssertions();
       await playing();
       await act(async () => {
         field().focus();
       });
+      await setValue(field(), '125.25');
       await setValue(field(), '125.255');
+
+      expect(field().value).toBe('125.25');
+
+      await setValue(field(), '.');
 
       expect(field().getAttribute('aria-invalid')).toBe('true');
 
@@ -898,6 +1285,59 @@ describe('the tempo control on the bar', () => {
 
       expect(audio().playbackRate).toBe(1);
       expect(field().value).toBe('128.00');
+    });
+
+    it('lets only digits and one point be typed', async () => {
+      expect.hasAssertions();
+      await playing();
+      await act(async () => {
+        field().focus();
+      });
+      await setValue(field(), '');
+      await keys(field(), '1a2-5. 5.3e');
+
+      expect(field().value).toBe('125.53');
+    });
+
+    it('lets only digits and one point be typed in Fixed’s field too', async () => {
+      expect.hasAssertions();
+      stored('126');
+      await playing();
+      await click(pencil());
+      await setValue(fixedField(), '');
+      await keys(fixedField(), '1a2-5. 5.3e');
+
+      expect(fixedField().value).toBe('125.53');
+    });
+
+    it('takes a comma as the point as it is typed', async () => {
+      expect.hasAssertions();
+      await playing();
+      await act(async () => {
+        field().focus();
+      });
+      await setValue(field(), '');
+      await keys(field(), '125,5');
+
+      expect(field().value).toBe('125.5');
+    });
+
+    it('takes any tempo from 0; the range, not a list of tempos, bounds it', async () => {
+      expect.hasAssertions();
+      await playing();
+      // past ±10 it goes to the edge and says so, as 150 does
+      await type('20');
+
+      expect(audio().playbackRate).toBeCloseTo(0.9, 9);
+      expect(status().textContent).toBe(
+        '20.00 is beyond ±10%: set to the edge',
+      );
+
+      // in WIDE it is played
+      await click(byText('WIDE'));
+      await type('20');
+
+      expect(audio().playbackRate).toBeCloseTo(20 / 128, 9);
     });
 
     it('plays nothing while typing, only on Enter or leaving the field', async () => {
@@ -957,6 +1397,119 @@ describe('the tempo control on the bar', () => {
       await click(byLabel('Faster'));
 
       expect(readout().change).toBe('−1.90%');
+    });
+  });
+
+  // the panel lies over the page, and a press outside closes it; that same
+  // press used to go on to the row under it, opening or playing it
+  describe('a press outside the open panel', () => {
+    let under;
+    let heard;
+
+    beforeEach(() => {
+      heard = jest.fn();
+      under = document.createElement('button');
+      under.textContent = 'a row under the panel';
+      under.addEventListener('click', heard);
+      document.body.append(under);
+    });
+
+    afterEach(() => under.remove());
+
+    it('closes it and reaches nothing under it', async () => {
+      expect.hasAssertions();
+      await playing();
+      await pressOn(under);
+
+      expect(panel()).toBeNull();
+      expect(heard).not.toHaveBeenCalled();
+      expect(player.current.id).toBe(uuid(1));
+    });
+
+    it('the press after it is an ordinary one', async () => {
+      expect.hasAssertions();
+      await playing();
+      await pressOn(under);
+      await pressOn(under);
+
+      expect(heard).toHaveBeenCalledTimes(1);
+    });
+
+    it('with the panel closed nothing is stopped', async () => {
+      expect.hasAssertions();
+      localStorage.setItem(TEMPO_KEY, 'on');
+      await render();
+      await play(0);
+      await pressOn(under);
+
+      expect(heard).toHaveBeenCalledTimes(1);
+    });
+
+    it('a press inside the panel, or on the readout that opens it, is its own', async () => {
+      expect.hasAssertions();
+      await playing();
+      const master = byLabel('Master Tempo');
+      await pressOn(master);
+
+      expect(master.getAttribute('aria-pressed')).toBe('false');
+      expect(panel()).not.toBeNull();
+
+      // the readout closes the panel by its own click, so that click lands
+      await pressOn(button());
+
+      expect(panel()).toBeNull();
+    });
+
+    it('a press that ends in no click leaves nothing to stop a later one', async () => {
+      expect.hasAssertions();
+      // a scroll on a phone: the pointer is cancelled, and no click comes.
+      // the next click -- Enter on a focused row -- is the person's
+      await playing();
+      await pointer('pointerdown', under);
+      await pointer('pointercancel', under);
+      await pointer('click', under);
+
+      expect(heard).toHaveBeenCalledTimes(1);
+    });
+
+    it('a click long after the release is not that press’s', async () => {
+      expect.hasAssertions();
+      await playing();
+      jest.useFakeTimers();
+
+      try {
+        act(() => {
+          for (const kind of ['pointerdown', 'pointerup']) {
+            under.dispatchEvent(
+              new MouseEvent(kind, { bubbles: true, button: 0 }),
+            );
+          }
+        });
+
+        expect(panel()).toBeNull();
+
+        act(() => {
+          jest.advanceTimersByTime(SETTLE_MS + 1);
+        });
+      } finally {
+        jest.useRealTimers();
+      }
+
+      await pointer('click', under);
+
+      expect(heard).toHaveBeenCalledTimes(1);
+    });
+
+    it('a tempo being typed is set as it closes', async () => {
+      expect.hasAssertions();
+      stored('126');
+      await playing();
+      await click(pencil());
+      await setValue(fixedField(), '127');
+      await pressOn(under);
+
+      expect(panel()).toBeNull();
+      expect(localStorage.getItem(FIXED_BPM_KEY)).toBe('127');
     });
   });
 

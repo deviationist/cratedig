@@ -1,12 +1,12 @@
 import {
+  FIXED_BPM_KEY,
+  FIXED_KEY,
   LAST_KEY,
   MASTER_TEMPO_KEY,
-  MATCH_BPM_KEY,
-  MATCH_KEY,
+  readFixed,
+  readFixedBpm,
   readLast,
   readMasterTempo,
-  readMatch,
-  readMatchBpm,
   readTempoRange,
   readVolume,
   setSetting,
@@ -14,10 +14,10 @@ import {
   TEMPO_KEY,
   TEMPO_RANGE_KEY,
   VOLUME_KEY,
+  writeFixed,
+  writeFixedBpm,
   writeLast,
   writeMasterTempo,
-  writeMatch,
-  writeMatchBpm,
   writeTempoRange,
 } from './remember';
 
@@ -166,17 +166,33 @@ describe('the tempo control', () => {
     expect(readTempoRange(memory({ [TEMPO_RANGE_KEY]: 'x' }))).toBe('10');
   });
 
-  it('has Match off, at 124, until it is set', () => {
+  it('has Fixed off, with no tempo, until it is set', () => {
     const storage = memory();
-    expect(readMatch(storage)).toBe(false);
-    expect(readMatchBpm(storage)).toBe(124);
-    writeMatch(true, storage);
-    writeMatchBpm(128.5, storage);
-    expect(storage.values[MATCH_KEY]).toBe('on');
-    expect(readMatch(storage)).toBe(true);
-    expect(readMatchBpm(storage)).toBe(128.5);
-    // a BPM the field would not take reads as the default
-    expect(readMatchBpm(memory({ [MATCH_BPM_KEY]: '1' }))).toBe(124);
+    expect(readFixed(storage)).toBe(false);
+    // no default: the 124 that stood in could not be told from a typed one
+    expect(readFixedBpm(storage)).toBeNull();
+    writeFixed(true, storage);
+    writeFixedBpm(128.5, storage);
+    expect(storage.values[FIXED_KEY]).toBe('on');
+    expect(readFixed(storage)).toBe(true);
+    expect(readFixedBpm(storage)).toBe(128.5);
+    // cleared, it is none again
+    writeFixedBpm(null, storage);
+    expect(storage.values[FIXED_BPM_KEY]).toBe('');
+    expect(readFixedBpm(storage)).toBeNull();
+    // 0 is a tempo (a standstill); what is not a number is none
+    expect(readFixedBpm(memory({ [FIXED_BPM_KEY]: '0' }))).toBe(0);
+    expect(readFixedBpm(memory({ [FIXED_BPM_KEY]: 'x' }))).toBeNull();
+  });
+
+  it('keeps what Match was set to: Fixed reads the keys it wrote', () => {
+    const storage = memory({
+      'slskd-player-tempo-match': 'on',
+      'slskd-player-tempo-match-bpm': '126',
+    });
+
+    expect(readFixed(storage)).toBe(true);
+    expect(readFixedBpm(storage)).toBe(126);
   });
 
   it('keeps the key unless Master Tempo is switched off', () => {
