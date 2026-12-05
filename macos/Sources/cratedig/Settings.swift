@@ -232,6 +232,16 @@ struct DesktopSettings: Codable, Equatable {
             compare("conversionOnCompletion", "transfers.conversion.onCompletion", conversion.onCompletion)
         }
 
+        // the rules the server converts by, as it reads them: a list in slskd.yml wins over the ones Settings sends.
+        // Compared by what they do, so the order of the rules or of the types in one does not count
+        if conversion.enabled, conversion.target == Conversion.custom,
+           let actual = value("transfers.conversion.rulesInEffect") as? [[String: Any]] {
+            let theirs = actual.compactMap(Conversion.Rule.init(json:))
+            if Set(theirs.map(\.line)) != Set(conversion.sentRules.map(\.line)) {
+                differ["conversionRules"] = theirs.isEmpty ? "no rules" : theirs.map(\.summary).joined(separator: "; ")
+            }
+        }
+
         if let profileDescription, let actual = value("soulseek.description") as? String, actual != profileDescription {
             differ["profileDescription"] = actual
         }
@@ -261,12 +271,11 @@ struct DesktopSettings: Codable, Equatable {
         var enabled = true
         /// Each download converted as it finishes, as well.
         var onCompletion = false
-        /// A DJ player's profile, by its name on the server, or `custom` for `format`.
+        /// A DJ player's profile, by its name on the server, or `custom` for `rules`.
         var target = Self.custom
-        /// The format for `custom`: one of `formats`.
-        var format = "aiff"
-        /// The highest bitrate of an MP3 or AAC copy, in kbps.
-        var bitrate = 320
+        /// The rules for `custom`: each converts the file types ticked in it. A type is in one rule at most, and a type
+        /// in none is left as it is. The server's own default is the one rule FLAC to AIFF.
+        var rules: [Rule] = [Rule()]
         var tags = true
         var artwork = true
         /// `beside` the original, or `folder`: in `folder`.
@@ -276,11 +285,199 @@ struct DesktopSettings: Codable, Equatable {
         var original = "keep"
 
         static let custom = "custom"
-        static let formats = ["aiff", "wav", "flac", "alac", "aac", "mp3"]
+        static let formats = ["aiff", "wav", "flac", "alac", "mp3", "aac"]
         static let lossy: Set<String> = ["aac", "mp3"]
-        static let bitrates = [128, 192, 256, 320]
+        static let bitrates = [320, 256, 224, 192, 160, 128, 96]
+
+        /// A type of file a rule converts, as the server names it and as a person reads it. An M4A is two: the server
+        /// tells ALAC from AAC by what the file holds.
+        struct SourceType: Equatable {
+            let name: String
+            let label: String
+        }
+
+        /// Every type a rule can convert, in the order Settings shows them.
+        static let sourceTypes = [
+            SourceType(name: "flac", label: "FLAC"),
+            SourceType(name: "wav", label: "WAV"),
+            SourceType(name: "aiff", label: "AIFF"),
+            SourceType(name: "alac", label: "M4A (ALAC)"),
+            SourceType(name: "aac", label: "M4A (AAC)"),
+            SourceType(name: "mp3", label: "MP3"),
+            SourceType(name: "ogg", label: "OGG"),
+            SourceType(name: "opus", label: "Opus"),
+            SourceType(name: "wma", label: "WMA"),
+            SourceType(name: "ape", label: "APE"),
+            SourceType(name: "wv", label: "WavPack"),
+        ]
+
+        /// One rule of "a format of my choosing": the file types it converts, the format their copies are written in,
+        /// and that format's ceilings. A ceiling a file is already under leaves the file's own.
+        struct Rule: Codable, Equatable, Identifiable {
+            /// Tells the rules apart in Settings' list; neither saved nor compared.
+            var id = UUID()
+            /// The types it converts, by the server's names (`sourceTypes`).
+            var from: [String]
+            /// One of `formats`.
+            var format: String
+            /// For a lossless format: the deepest a copy is, or nil to keep the file's own.
+            var bitDepth: Int?
+            /// The highest sample rate of a copy, in Hz, or nil to keep the file's own.
+            var sampleRate: Int?
+            /// For MP3 or AAC: the highest bitrate of a copy, in kbps.
+            var bitrate: Int
+
+            enum CodingKeys: String, CodingKey {
+                case from, format, bitDepth, sampleRate, bitrate
+            }
+
+            init(from types: [String] = ["flac"], format: String = "aiff", bitDepth: Int? = nil, sampleRate: Int? = nil, bitrate: Int = 320) {
+                self.from = types
+                self.format = format
+                self.bitDepth = bitDepth
+                self.sampleRate = sampleRate
+                self.bitrate = bitrate
+            }
+
+            // a field this version did not write yet takes its default
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                let fallback = Rule()
+                from = try c.decodeIfPresent([String].self, forKey: .from) ?? fallback.from
+                format = try c.decodeIfPresent(String.self, forKey: .format) ?? fallback.format
+                bitDepth = try c.decodeIfPresent(Int.self, forKey: .bitDepth)
+                sampleRate = try c.decodeIfPresent(Int.self, forKey: .sampleRate)
+                bitrate = try c.decodeIfPresent(Int.self, forKey: .bitrate) ?? fallback.bitrate
+            }
+
+            /// A rule as the server lists it in `transfers.conversion.rulesInEffect`; nil for anything else.
+            init?(json: [String: Any]) {
+                guard let types = json["from"] as? [String], let format = json["format"] as? String else { return nil }
+                self.init(from: types, format: format, bitDepth: json["bitDepth"] as? Int, sampleRate: json["sampleRate"] as? Int,
+                          bitrate: json["bitrate"] as? Int ?? 320)
+            }
+
+            static func == (a: Rule, b: Rule) -> Bool {
+                a.from == b.from && a.format == b.format && a.bitDepth == b.bitDepth && a.sampleRate == b.sampleRate
+                    && a.bitrate == b.bitrate
+            }
+
+            var isLossy: Bool { Conversion.lossy.contains(format) }
+
+            /// The depths a copy in `format` is written at: none for MP3 and AAC.
+            static func bitDepths(for format: String) -> [Int] {
+                switch format {
+                case "aiff", "wav": [16, 24, 32]
+                case "flac", "alac": [16, 24]
+                default: []
+                }
+            }
+
+            /// The sample rates Settings offers as a ceiling for `format`: MP3 goes no higher than 48 kHz, AAC than 96.
+            static func sampleRates(for format: String) -> [Int] {
+                let rates = [44_100, 48_000, 88_200, 96_000, 176_400, 192_000]
+                switch format {
+                case "mp3": return rates.filter { $0 <= 48_000 }
+                case "aac": return rates.filter { $0 <= 96_000 }
+                default: return rates
+                }
+            }
+
+            /// The rule with every value one its format takes: a depth or rate the format has not got is dropped (the
+            /// file's own is kept), the bitrate held to 96-320 kbps, and its types known ones, each once, in Settings'
+            /// order.
+            func fitted() -> Rule {
+                var rule = self
+                if !Conversion.formats.contains(rule.format) { rule.format = "aiff" }
+                if let depth = rule.bitDepth, !Self.bitDepths(for: rule.format).contains(depth) { rule.bitDepth = nil }
+                if let rate = rule.sampleRate, !Self.sampleRates(for: rule.format).contains(rate) { rule.sampleRate = nil }
+                rule.bitrate = min(max(rule.bitrate, 96), 320)
+                rule.from = Conversion.sourceTypes.map(\.name).filter { from.contains($0) }
+                return rule
+            }
+
+            /// The rule as `SLSKD_CONVERSION_RULES` writes one: `flac,wav to aiff bit_depth=24`, `aac to mp3 bitrate=256`.
+            /// A lossless rule has no bitrate and a lossy one always has one, so two rules that do the same read the same.
+            var line: String {
+                let rule = fitted()
+                var words = ["\(rule.from.joined(separator: ",")) to \(rule.format)"]
+                if let depth = rule.bitDepth { words.append("bit_depth=\(depth)") }
+                if let rate = rule.sampleRate { words.append("sample_rate=\(rate)") }
+                if rule.isLossy { words.append("bitrate=\(rule.bitrate)") }
+                return words.joined(separator: " ")
+            }
+
+            /// The rule in words: "FLAC and WAV to AIFF, at most 24-bit".
+            var summary: String {
+                let rule = fitted()
+                let types = rule.from.map { name in Conversion.sourceTypes.first { $0.name == name }?.label ?? name }
+                let named = types.count > 1 ? types.dropLast().joined(separator: ", ") + " and " + types[types.count - 1] : types.first ?? "nothing"
+                var limits: [String] = []
+                if let depth = rule.bitDepth { limits.append("\(depth)-bit") }
+                if let rate = rule.sampleRate { limits.append(Self.kilohertz(rate)) }
+                if rule.isLossy { limits.append("\(rule.bitrate) kbps") }
+                let format = "\(named) to \(rule.format.uppercased())"
+                return limits.isEmpty ? format : "\(format), at most \(limits.joined(separator: ", "))"
+            }
+
+            /// A sample rate as Settings shows it: "44.1 kHz".
+            static func kilohertz(_ rate: Int) -> String {
+                String(format: "%g kHz", Double(rate) / 1000)
+            }
+        }
+
+        /// The rules as they are sent: each type in the first rule that has it only, a rule left with none dropped, and
+        /// every value one its format takes. Settings never lets a type into two rules; this holds it whatever.
+        var sentRules: [Rule] {
+            var taken = Set<String>()
+            return rules.compactMap { rule in
+                var rule = rule.fitted()
+                rule.from = rule.from.filter { taken.insert($0).inserted }
+                return rule.from.isEmpty ? nil : rule
+            }
+        }
+
+        /// `SLSKD_CONVERSION_RULES`: the rules on one line, separated by semicolons, or `none`.
+        var rulesLine: String {
+            let sent = sentRules
+            return sent.isEmpty ? "none" : sent.map(\.line).joined(separator: "; ")
+        }
+
+        /// The number, counted from 1, of the rule other than `id` that converts `type`; nil when none does.
+        func ruleNumber(holding type: String, except id: UUID) -> Int? {
+            rules.firstIndex { $0.id != id && $0.from.contains(type) }.map { $0 + 1 }
+        }
+
+        /// Ticks or unticks `type` in the rule `id`: never into a second rule.
+        mutating func setType(_ type: String, on: Bool, inRule id: UUID) {
+            guard let index = rules.firstIndex(where: { $0.id == id }) else { return }
+            if on {
+                guard ruleNumber(holding: type, except: id) == nil, !rules[index].from.contains(type) else { return }
+                rules[index].from.append(type)
+                rules[index] = rules[index].fitted()
+            } else {
+                rules[index].from.removeAll { $0 == type }
+            }
+        }
+
+        /// A new rule, to AIFF, with the first type no rule has ticked; none when every type has its rule.
+        mutating func addRule() {
+            let used = Set(rules.flatMap(\.from))
+            let free = Self.sourceTypes.map(\.name).first { !used.contains($0) }
+            rules.append(Rule(from: free.map { [$0] } ?? []))
+        }
+
+        mutating func removeRule(_ id: UUID) {
+            rules.removeAll { $0.id == id }
+        }
 
         init() {}
+
+        // settings written before rules existed had one format, which the app sent for FLAC files only (the server's
+        // own `from`), and the bitrate beside it
+        private enum EarlierKeys: String, CodingKey {
+            case format, bitrate
+        }
 
         // a field this version did not write yet takes its default
         init(from decoder: Decoder) throws {
@@ -289,8 +486,14 @@ struct DesktopSettings: Codable, Equatable {
             enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? fallback.enabled
             onCompletion = try c.decodeIfPresent(Bool.self, forKey: .onCompletion) ?? fallback.onCompletion
             target = try c.decodeIfPresent(String.self, forKey: .target) ?? fallback.target
-            format = try c.decodeIfPresent(String.self, forKey: .format) ?? fallback.format
-            bitrate = try c.decodeIfPresent(Int.self, forKey: .bitrate) ?? fallback.bitrate
+            if let rules = try c.decodeIfPresent([Rule].self, forKey: .rules) {
+                self.rules = rules
+            } else {
+                let earlier = try decoder.container(keyedBy: EarlierKeys.self)
+                let format = try earlier.decodeIfPresent(String.self, forKey: .format) ?? "aiff"
+                let bitrate = try earlier.decodeIfPresent(Int.self, forKey: .bitrate) ?? 320
+                rules = [Rule(from: ["flac"], format: Self.formats.contains(format) ? format : "aiff", bitrate: bitrate)]
+            }
             tags = try c.decodeIfPresent(Bool.self, forKey: .tags) ?? fallback.tags
             artwork = try c.decodeIfPresent(Bool.self, forKey: .artwork) ?? fallback.artwork
             destination = try c.decodeIfPresent(String.self, forKey: .destination) ?? fallback.destination
@@ -316,9 +519,8 @@ struct DesktopSettings: Codable, Equatable {
 
             if onCompletion { environment["SLSKD_CONVERSION_ON_COMPLETION"] = "true" }
             if !target.isEmpty, target != defaults.target { environment["SLSKD_CONVERSION_TARGET"] = target }
-            if Self.formats.contains(format), format != defaults.format { environment["SLSKD_CONVERSION_FORMAT"] = format }
-            let bitrate = min(max(self.bitrate, 96), 320)
-            if bitrate != defaults.bitrate { environment["SLSKD_CONVERSION_BITRATE"] = String(bitrate) }
+            // compared as sent: rules that do what the server's default does are the default
+            if rulesLine != defaults.rulesLine { environment["SLSKD_CONVERSION_RULES"] = rulesLine }
             if !tags { environment["SLSKD_CONVERSION_TAGS"] = "false" }
             if !artwork { environment["SLSKD_CONVERSION_ARTWORK"] = "false" }
 

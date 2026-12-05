@@ -6,10 +6,16 @@
  * dialog noticing: it asks `choiceFor` and tells `rememberChoice`, and nothing
  * else reads or writes the store.
  *
- * A choice is one of two shapes:
+ * A choice is one of three shapes:
  *   { mode: 'format', format, sampleRate, bitDepth, bitrate } -- exact format;
  *     null rate or depth means "same as the source"
  *   { mode: 'device', profile } -- compatible with a device profile, by name
+ *   { mode: 'leave' } -- not converted
+ *
+ * Where the server converts by rules (`target: custom`), each file type starts
+ * from the rule for it, as an exact-format choice; a type in no rule starts
+ * from the choice last used for its extension, or else is left. The rules are
+ * the server's (`transfers.conversion.rulesInEffect`), read here, never kept.
  *
  * Every read is checked for shape, because the store outlives this code: a
  * value written by an older version, or by hand, reads as nothing rather than
@@ -28,9 +34,16 @@ const LOSSLESS = new Set(['aiff', 'wav', 'flac', 'alac']);
 const RATES = [32_000, 44_100, 48_000, 88_200, 96_000, 176_400, 192_000];
 
 /**
- * The bit depths offered for a lossless copy, besides the source's own.
+ * The bit depths offered for a lossless copy, besides the source's own: the
+ * ones the server writes the format at.
+ * @param {string} format - The format.
+ * @returns {number[]} The depths; none for a lossy format.
  */
-export const BIT_DEPTHS = [16, 24];
+export const depthsFor = (format) => {
+  if (format === 'aiff' || format === 'wav') return [16, 24, 32];
+  if (format === 'flac' || format === 'alac') return [16, 24];
+  return [];
+};
 
 /**
  * The bitrates offered for a lossy copy, highest first. The server holds a
@@ -56,6 +69,11 @@ export const ratesFor = (format) => {
   return RATES;
 };
 
+/**
+ * The choice that converts nothing.
+ */
+export const LEAVE = Object.freeze({ mode: 'leave' });
+
 const FALLBACK = {
   bitDepth: null,
   bitrate: null,
@@ -66,15 +84,17 @@ const FALLBACK = {
 
 /**
  * A choice made whole and checked, or null when it is not one: a rate the
- * format does not take is dropped to "same as the source", a depth on a lossy
- * format or a bitrate on a lossless one is dropped, and a lossy format with no
- * bitrate gets the highest.
+ * format does not take is dropped to "same as the source", a depth the format
+ * is not written at or a bitrate on a lossless one is dropped, and a lossy
+ * format with no bitrate gets the highest.
  * @param {object} choice - A choice, possibly partial or stale.
  * @param {string[]} [profiles] - The profile names there are, where known; a
  * device choice naming none of them is no choice.
  * @returns {object|null} The choice, or null.
  */
 export const normalise = (choice, profiles) => {
+  if (choice?.mode === 'leave') return LEAVE;
+
   if (choice?.mode === 'device') {
     const named = typeof choice.profile === 'string' && choice.profile !== '';
     const known = !profiles || profiles.includes(choice.profile);
@@ -89,8 +109,9 @@ export const normalise = (choice, profiles) => {
   const lossless = isLosslessFormat(choice.format);
 
   return {
-    bitDepth:
-      lossless && BIT_DEPTHS.includes(choice.bitDepth) ? choice.bitDepth : null,
+    bitDepth: depthsFor(choice.format).includes(choice.bitDepth)
+      ? choice.bitDepth
+      : null,
     bitrate: lossless
       ? null
       : BITRATES.includes(choice.bitrate)
@@ -105,8 +126,10 @@ export const normalise = (choice, profiles) => {
 };
 
 /**
- * The choice the server is configured with: what the automatic rule converts
- * for, and the dialog's starting point where nothing is remembered.
+ * The choice the server is configured with, for a device or the older single
+ * format: where switching to that way of choosing starts, and, where the
+ * server converts for a device, the dialog's starting point when nothing is
+ * remembered.
  * @param {object} options - The server's options.
  * @param {string[]} [profiles] - The profile names there are, where known.
  * @returns {object} The choice.
@@ -135,6 +158,61 @@ export const defaultChoice = (options, profiles) => {
       profiles,
     ) ?? normalise(FALLBACK)
   );
+};
+
+/**
+ * Whether the server converts by rules: its target is `custom`, and it says
+ * which rules are in effect.
+ * @param {object} options - The server's options.
+ * @returns {boolean} Whether it does.
+ */
+export const followsRules = (options) => {
+  const settings = options?.transfers?.conversion;
+
+  return (
+    Boolean(settings) &&
+    !settings.usesProfile &&
+    Array.isArray(settings.rulesInEffect)
+  );
+};
+
+/**
+ * The rule the server converts files of a type by, or null: a type is in one
+ * rule at most.
+ * @param {object} options - The server's options.
+ * @param {string} [type] - The files' type, as the server names it (`flac`,
+ * `alac`, `aac` ...).
+ * @returns {object|null} The rule: `from`, `format`, `sampleRate`,
+ * `bitDepth`, `bitrate`.
+ */
+export const ruleFor = (options, type) => {
+  if (!type || !followsRules(options)) return null;
+
+  return (
+    options.transfers.conversion.rulesInEffect.find(
+      (rule) => Array.isArray(rule?.from) && rule.from.includes(type),
+    ) ?? null
+  );
+};
+
+/**
+ * A rule as the exact-format choice that does what it does. A bitrate between
+ * the steps offered comes down to the step below it, as the server's does.
+ * @param {object} rule - The rule.
+ * @returns {object|null} The choice, or null for a rule this cannot show.
+ */
+export const ruleChoice = (rule) => {
+  const kbps = Number(rule?.bitrate);
+  const bitrate =
+    BITRATES.find((step) => step <= kbps) ?? BITRATES[BITRATES.length - 1];
+
+  return normalise({
+    bitDepth: rule?.bitDepth ?? null,
+    bitrate,
+    format: rule?.format,
+    mode: 'format',
+    sampleRate: rule?.sampleRate ?? null,
+  });
 };
 
 const store = () => {
@@ -192,32 +270,50 @@ export const rememberChoice = (extension, choice, storage = store()) => {
 };
 
 /**
- * The choice the dialog starts a group of files with: the one last used for
- * their extension, or the configured one.
+ * The choice the dialog starts a group of files with. Where the server
+ * converts by rules: the rule for the files' type, else the choice last used
+ * for their extension, else leave them. Where it converts for a device: the
+ * choice last used for their extension, else that device.
  * @param {object} params
  * @param {string} params.extension - The extension, without its dot.
  * @param {object} params.options - The server's options.
  * @param {string[]} [params.profiles] - The profile names there are, where known.
  * @param {object} [params.storage] - The store; the browser's own by default.
+ * @param {string} [params.type] - The files' type, where the server has said.
  * @returns {object} The choice.
  */
-export const choiceFor = ({ extension, options, profiles, storage }) =>
-  readChoice(extension, { profiles, storage }) ??
-  defaultChoice(options, profiles);
+export const choiceFor = ({ extension, options, profiles, storage, type }) => {
+  if (followsRules(options)) {
+    const rule = ruleFor(options, type);
+
+    return (
+      (rule && ruleChoice(rule)) ??
+      readChoice(extension, { profiles, storage }) ??
+      LEAVE
+    );
+  }
+
+  return (
+    readChoice(extension, { profiles, storage }) ??
+    defaultChoice(options, profiles)
+  );
+};
 
 /**
- * A choice switched to the other way of choosing: to a device, the first
- * profile unless it already names one; to a format, the configured format
- * choice.
+ * A choice switched to another way of choosing: to a device, the configured
+ * one or else the first profile; to a format, the rule for the files' type
+ * where there is one, else the configured format choice; or to leaving them.
  * @param {object} params
  * @param {object} params.choice - The choice as it is.
- * @param {'format'|'device'} params.mode - The way to switch to.
+ * @param {'format'|'device'|'leave'} params.mode - The way to switch to.
  * @param {object} params.options - The server's options.
  * @param {string[]} params.profiles - The profile names there are.
+ * @param {string} [params.type] - The files' type, where the server has said.
  * @returns {object} The choice.
  */
-export const switchMode = ({ choice, mode, options, profiles }) => {
+export const switchMode = ({ choice, mode, options, profiles, type }) => {
   if (mode === choice?.mode) return choice;
+  if (mode === 'leave') return LEAVE;
 
   const configured = defaultChoice(options, profiles);
 
@@ -227,6 +323,10 @@ export const switchMode = ({ choice, mode, options, profiles }) => {
       : normalise({ mode: 'device', profile: profiles?.[0] }, profiles) ??
           choice;
   }
+
+  const rule = ruleFor(options, type);
+
+  if (rule) return ruleChoice(rule) ?? normalise(FALLBACK);
 
   return configured.mode === 'format' ? configured : normalise(FALLBACK);
 };
@@ -243,12 +343,30 @@ export const changeFormat = (choice, change) =>
   normalise({ ...choice, ...change, mode: 'format' }) ?? choice;
 
 /**
+ * Whether a choice does what the rule does, so the dialog can say the files
+ * go by their rule rather than by a choice made for this once.
+ * @param {object} choice - The choice.
+ * @param {object} [rule] - The rule for the files' type.
+ * @returns {boolean} Whether it does.
+ */
+export const isRuleChoice = (choice, rule) => {
+  const ruled = rule ? ruleChoice(rule) : null;
+  return (
+    Boolean(ruled) &&
+    JSON.stringify(ruled) === JSON.stringify(normalise(choice))
+  );
+};
+
+/**
  * What the server is sent for a choice.
  * @param {object} choice - The choice.
- * @returns {object} The request's target.
+ * @returns {object|null} The request's target; null for leaving the files,
+ * which asks nothing of the server.
  */
-export const targetOf = (choice) =>
-  choice.mode === 'device'
+export const targetOf = (choice) => {
+  if (choice.mode === 'leave') return null;
+
+  return choice.mode === 'device'
     ? { profile: choice.profile }
     : {
         bitDepth: choice.bitDepth,
@@ -256,3 +374,4 @@ export const targetOf = (choice) =>
         format: choice.format,
         sampleRate: choice.sampleRate,
       };
+};

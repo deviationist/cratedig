@@ -74,6 +74,18 @@
   opacity: 0.75;
 }
 
+/* the files' type, where the extension does not say it (an M4A of ALAC) */
+.conversion-type {
+  opacity: 0.85;
+}
+
+/* whether the group goes by the rule for its type, at the head's far end */
+.conversion-rule {
+  font-size: 0.9em;
+  margin-left: auto;
+  opacity: 0.75;
+}
+
 /* the way of choosing, then its fields, wrapping on a narrow screen */
 .conversion-choice {
   align-items: center;

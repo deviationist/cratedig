@@ -202,18 +202,18 @@ const FORMAT_OPTIONS = choices.FORMATS.map((format) => ({
   value: format,
 }));
 
-const DEPTH_OPTIONS = [
+const depthOptions = (format) => [
   { key: SAME, text: 'Same depth as the source', value: SAME },
-  ...choices.BIT_DEPTHS.map((depth) => ({
+  ...choices.depthsFor(format).map((depth) => ({
     key: depth,
-    text: `${depth}-bit, or the source's if lower`,
+    text: `${depth}-bit`,
     value: depth,
   })),
 ];
 
 const BITRATE_OPTIONS = choices.BITRATES.map((kbps) => ({
   key: kbps,
-  text: `${kbps} kbps, or the source's if lower`,
+  text: `${kbps} kbps`,
   value: kbps,
 }));
 
@@ -221,7 +221,7 @@ const rateOptions = (format) => [
   { key: SAME, text: 'Same rate as the source', value: SAME },
   ...choices.ratesFor(format).map((rate) => ({
     key: rate,
-    text: `${kilohertzText(rate)}, or the source's if lower`,
+    text: kilohertzText(rate),
     value: rate,
   })),
 ];
@@ -230,8 +230,7 @@ const valueOf = (value) => (value === SAME ? null : value);
 
 /**
  * How one group of files is to be converted: an exact format with its rate
- * and depth or bitrate, or compatible with a device. Every part says that a
- * source below it is not raised, because the server will not.
+ * and depth or bitrate, compatible with a device, or not at all.
  * @param {object} params
  * @param {object} params.choice - The choice, as `lib/conversionChoices` shapes it.
  * @param {Function} params.onChoice - Takes the changed choice.
@@ -241,14 +240,15 @@ const valueOf = (value) => (value === SAME ? null : value);
  */
 export const ChoiceForm = ({ choice, onChoice, onMode, profiles }) => {
   const device = choice.mode === 'device';
-  const lossless = !device && choices.isLosslessFormat(choice.format);
+  const leave = choice.mode === 'leave';
+  const lossless = choices.isLosslessFormat(choice.format);
   const change = (part) => onChoice(choices.changeFormat(choice, part));
 
   return (
     <div className="conversion-choice">
       <Button.Group size="tiny">
         <Button
-          active={!device}
+          active={!device && !leave}
           content="Exact format"
           onClick={() => onMode('format')}
           type="button"
@@ -260,8 +260,14 @@ export const ChoiceForm = ({ choice, onChoice, onMode, profiles }) => {
           onClick={() => onMode('device')}
           type="button"
         />
+        <Button
+          active={leave}
+          content="Leave as it is"
+          onClick={() => onMode('leave')}
+          type="button"
+        />
       </Button.Group>
-      {device ? (
+      {leave ? null : device ? (
         <Dropdown
           aria-label="Device"
           onChange={(_event, { value }) =>
@@ -300,7 +306,7 @@ export const ChoiceForm = ({ choice, onChoice, onMode, profiles }) => {
               onChange={(_event, { value }) =>
                 change({ bitDepth: valueOf(value) })
               }
-              options={DEPTH_OPTIONS}
+              options={depthOptions(choice.format)}
               selection
               value={choice.bitDepth ?? SAME}
             />
@@ -320,30 +326,78 @@ export const ChoiceForm = ({ choice, onChoice, onMode, profiles }) => {
 };
 
 /**
- * One extension's files in the dialog: their choice, and what each would
- * become by it, asked of the server again whenever the choice changes.
+ * The words above the dialog's groups: where each file type starts.
+ * @param {object} params
+ * @param {boolean} params.rules - Whether the server converts by rules.
+ * @returns {object} The words.
+ */
+export const ConvertNote = ({ rules }) => (
+  <p className="conversion-why">
+    {rules
+      ? 'Each file type starts from your rule for it, and a choice made here for such a type is for this time only. A type with no rule starts from the choice last used for it in this browser, or is left as it is.'
+      : 'Each file type’s choice is remembered in this browser.'}
+  </p>
+);
+
+/**
+ * Whether a group goes by the rule for its type, or by a choice made for this
+ * once, where there is a rule for it.
+ * @param {object} params
+ * @param {object} params.choice - The group's choice.
+ * @param {object} [params.rule] - The rule for the group's type.
+ * @param {string} [params.type] - The group's type.
+ * @returns {object} The words, or nothing where there is no rule.
+ */
+export const RuleNote = ({ choice, rule, type }) => {
+  if (!rule) return null;
+
+  const label = conversion.typeLabel(type) ?? type;
+
+  return (
+    <span className="conversion-rule">
+      {choices.isRuleChoice(choice, rule)
+        ? `By your rule for ${label}`
+        : `For this time only, not your rule for ${label}`}
+    </span>
+  );
+};
+
+/**
+ * One extension's files in the dialog, of one type where the server has said:
+ * their choice, and what each would become by it, asked of the server again
+ * whenever the choice changes. Files left as they are ask nothing.
  * @param {object} params
  * @param {object} params.choice - The group's choice.
  * @param {string} params.extension - The files' extension.
  * @param {object[]} params.files - The group's rows.
+ * @param {string} params.groupKey - The group's key, as `groupByExtension` gives it.
+ * @param {object} [params.known] - What the server said of each file when the
+ * dialog opened, by id, where it was asked: its source, for files left.
  * @param {Function} params.onChoice - Takes the group's changed choice.
  * @param {Function} params.onMode - Takes the way of choosing switched to.
  * @param {Function} params.onPreviewed - Told the ids the server would convert, empty while it is asked.
  * @param {object[]} [params.profiles] - The device profiles, once known.
+ * @param {object} [params.rule] - The rule for the files' type, where there is one.
+ * @param {string} [params.type] - The files' type, where the server has said.
  * @returns {object} The group.
  */
 const ConvertGroup = ({
   choice,
   extension,
   files,
+  groupKey,
+  known,
   onChoice,
   onMode,
   onPreviewed,
   profiles,
+  rule,
+  type,
 }) => {
   const [previews, setPreviews] = useState(null);
   const [failed, setFailed] = useState(null);
   const asked = JSON.stringify(choice);
+  const target = choices.targetOf(choice);
 
   useEffect(() => {
     // a later choice's answer replaces this one; an earlier one that arrives
@@ -352,24 +406,25 @@ const ConvertGroup = ({
 
     setPreviews(null);
     setFailed(null);
-    onPreviewed(extension, []);
+    onPreviewed(groupKey, []);
 
     const ask = async () => {
       try {
         const answer = await conversion.preview(
           files.map((file) => file.id),
-          choices.targetOf(choice),
+          target,
         );
 
         if (!live) return;
         setPreviews(answer);
-        onPreviewed(extension, conversion.convertedIds(answer));
+        onPreviewed(groupKey, conversion.convertedIds(answer));
       } catch (error) {
         if (live) setFailed(errorMessage(error));
       }
     };
 
-    ask();
+    // files left as they are need no answer: nothing is converted
+    if (target) ask();
 
     return () => {
       live = false;
@@ -380,6 +435,29 @@ const ConvertGroup = ({
   const names = new Map(
     files.map((file) => [file.id, getFileName(file.filename)]),
   );
+  const label = conversion.typeLabel(type);
+
+  // where the server converts by rules, a type with none is left by them; any
+  // other group left was left by the choice made here
+  const why =
+    known && !rule ? `no rule converts ${label ?? 'its type'}` : 'chosen here';
+  // a file the server could not read when the dialog opened (gone, say) says
+  // so, rather than that it is left
+  const shown = target
+    ? previews
+    : files.map((file) => {
+        const answer = known?.[file.id];
+
+        return answer && !answer.source && !answer.outcome
+          ? answer
+          : {
+              copy: null,
+              id: file.id,
+              outcome: 'leave',
+              reason: why,
+              source: answer?.source,
+            };
+      });
 
   return (
     <Segment className="conversion-group">
@@ -387,9 +465,17 @@ const ConvertGroup = ({
         <span className="conversion-extension">
           {extension ? `.${extension}` : 'no extension'}
         </span>
+        {label && label.toLowerCase() !== extension && (
+          <span className="conversion-type">{label}</span>
+        )}
         <span className="conversion-count">
           {files.length === 1 ? '1 file' : `${files.length} files`}
         </span>
+        <RuleNote
+          choice={choice}
+          rule={rule}
+          type={type}
+        />
       </div>
       <ChoiceForm
         choice={choice}
@@ -398,21 +484,21 @@ const ConvertGroup = ({
         profiles={profiles}
       />
       {failed && <p className="conversion-failed">{failed}</p>}
-      {!previews && !failed && (
+      {!shown && !failed && (
         <Loader
           active
           inline="centered"
           size="small"
         />
       )}
-      {previews && (
+      {shown && (
         <Table
           basic="very"
           compact
           unstackable
         >
           <Table.Body>
-            {previews.map((answer) => (
+            {shown.map((answer) => (
               <PreviewRow
                 answer={answer}
                 key={answer.id}
@@ -428,16 +514,21 @@ const ConvertGroup = ({
 
 /**
  * Convert: the files grouped by extension, each group converted to an exact
- * format or for a device, chosen here, starting from the choice last used for
- * that extension in this browser or else the configured one. Each file's
- * source and the copy it would get, each lossless or lossy, or why it would be
- * left or refused, is asked of the server again as a choice changes. Convert
- * sends only the files the server said it would convert, each group with its
- * choice, and remembers every group's choice for its extension.
+ * format, for a device, or left, chosen here. Where the server converts by
+ * rules, each file's type is asked of it first, an extension holding two
+ * types (an M4A of ALAC beside one of AAC) is split, and each group starts
+ * from the rule for its type; a type with no rule starts from the choice last
+ * used for its extension in this browser, or is left. Where it converts for a
+ * device, each group starts from the choice last used for its extension, or
+ * that device. Each file's source and the copy it would get, each lossless or
+ * lossy, or why it would be left or refused, is asked of the server again as a
+ * choice changes. Convert sends only the files the server said it would
+ * convert, each group with its choice, and remembers for its extension the
+ * choice of each group whose type has no rule.
  * @param {object} params
  * @param {object[]} params.files - The rows to convert.
  * @param {Function} params.onClose - Closes the dialog.
- * @param {object} [params.options] - The server's options, for the configured target.
+ * @param {object} [params.options] - The server's options, for the configured target and rules.
  * @returns {object} The dialog.
  */
 export const ConvertDialog = ({ files, onClose, options }) => {
@@ -446,7 +537,9 @@ export const ConvertDialog = ({ files, onClose, options }) => {
     () => files.slice(0, conversion.MAXIMUM_PREVIEWS),
     [], // eslint-disable-line react-hooks/exhaustive-deps
   );
-  const groups = useMemo(() => conversion.groupByExtension(shown), [shown]);
+  const rules = choices.followsRules(options);
+  const [groups, setGroups] = useState(null);
+  const [known, setKnown] = useState(null);
   const [profiles, setProfiles] = useState(null);
   const [chosen, setChosen] = useState(null);
   const [ready, setReady] = useState({});
@@ -455,26 +548,45 @@ export const ConvertDialog = ({ files, onClose, options }) => {
   useEffect(() => {
     let live = true;
 
-    // the profiles first, so a remembered device that has since gone is not offered
+    // the profiles first, so a remembered device that has since gone is not
+    // offered; and, where there are rules, each file's type, since an M4A is
+    // ALAC or AAC by what it holds, and each has its own rule
     const load = async () => {
-      let list = [];
-
-      try {
-        list = await conversion.profiles();
-      } catch (error) {
-        // exact formats need no profiles; "Compatible with" is then disabled
-        console.error(error);
-      }
+      const [list, answers] = await Promise.all([
+        conversion.profiles().catch((error) => {
+          // exact formats need no profiles; "Compatible with" is then disabled
+          console.error(error);
+          return [];
+        }),
+        rules
+          ? conversion.preview(shown.map((file) => file.id)).catch((error) => {
+              // without the types, each group starts as if it had no rule
+              console.error(error);
+              return [];
+            })
+          : null,
+      ]);
 
       if (!live) return;
 
       const names = list.map((profile) => profile.name);
+      const grouped = conversion.groupByExtension(
+        shown,
+        conversion.typesOf(answers),
+      );
+
       setProfiles(list);
+      setKnown(
+        answers
+          ? Object.fromEntries(answers.map((answer) => [answer.id, answer]))
+          : null,
+      );
+      setGroups(grouped);
       setChosen(
         Object.fromEntries(
-          groups.map(({ extension }) => [
-            extension,
-            choices.choiceFor({ extension, options, profiles: names }),
+          grouped.map(({ extension, key, type }) => [
+            key,
+            choices.choiceFor({ extension, options, profiles: names, type }),
           ]),
         ),
       );
@@ -489,32 +601,33 @@ export const ConvertDialog = ({ files, onClose, options }) => {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onPreviewed = useCallback(
-    (extension, converted) =>
-      setReady((previous) => ({ ...previous, [extension]: converted })),
+    (key, converted) =>
+      setReady((previous) => ({ ...previous, [key]: converted })),
     [],
   );
 
-  const choose = (extension, choice) =>
-    setChosen((previous) => ({ ...previous, [extension]: choice }));
+  const choose = (key, choice) =>
+    setChosen((previous) => ({ ...previous, [key]: choice }));
 
-  const ids = groups.flatMap(({ extension }) => ready[extension] ?? []);
+  const ids = (groups ?? []).flatMap(({ key }) => ready[key] ?? []);
 
   const send = async () => {
     setSending(true);
 
     try {
-      for (const { extension } of groups) {
-        choices.rememberChoice(extension, chosen[extension]);
+      // a type with a rule starts from it every time: a choice made for it here
+      // is for this time only
+      for (const { extension, key, type } of groups) {
+        if (!choices.ruleFor(options, type)) {
+          choices.rememberChoice(extension, chosen[key]);
+        }
       }
 
       const responses = await Promise.all(
         groups
-          .filter(({ extension }) => (ready[extension] ?? []).length > 0)
-          .map(({ extension }) =>
-            conversion.convert(
-              ready[extension],
-              choices.targetOf(chosen[extension]),
-            ),
+          .filter(({ key }) => (ready[key] ?? []).length > 0)
+          .map(({ key }) =>
+            conversion.convert(ready[key], choices.targetOf(chosen[key])),
           ),
       );
       const outcome = conversion.describeRequests(responses);
@@ -540,11 +653,7 @@ export const ConvertDialog = ({ files, onClose, options }) => {
           : `Convert ${shown.length} files`}
       </Modal.Header>
       <Modal.Content scrolling>
-        <p className="conversion-why">
-          A copy is never made at a higher sample rate, bit depth or bitrate
-          than its source, and a lossy file never becomes a lossless format.
-          Each file type&apos;s choice is remembered in this browser.
-        </p>
+        <ConvertNote rules={rules} />
         {files.length > shown.length && (
           <p className="conversion-why">
             {`The first ${shown.length} of ${files.length} are shown and converted; convert the rest in another go.`}
@@ -558,26 +667,31 @@ export const ConvertDialog = ({ files, onClose, options }) => {
           />
         )}
         {chosen &&
-          groups.map(({ extension, files: grouped }) => (
+          groups.map(({ extension, files: grouped, key, type }) => (
             <ConvertGroup
-              choice={chosen[extension]}
+              choice={chosen[key]}
               extension={extension}
               files={grouped}
-              key={extension}
-              onChoice={(choice) => choose(extension, choice)}
+              groupKey={key}
+              key={key}
+              known={known}
+              onChoice={(choice) => choose(key, choice)}
               onMode={(mode) =>
                 choose(
-                  extension,
+                  key,
                   choices.switchMode({
-                    choice: chosen[extension],
+                    choice: chosen[key],
                     mode,
                     options,
                     profiles: (profiles ?? []).map((profile) => profile.name),
+                    type,
                   }),
                 )
               }
               onPreviewed={onPreviewed}
               profiles={profiles}
+              rule={choices.ruleFor(options, type)}
+              type={type}
             />
           ))}
       </Modal.Content>

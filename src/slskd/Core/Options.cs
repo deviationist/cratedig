@@ -1332,6 +1332,16 @@ namespace slskd
                 /// </summary>
                 public bool UsesProfile => !string.Equals(Target, "custom", StringComparison.OrdinalIgnoreCase);
 
+                /// <summary>
+                ///     Gets the custom target's rules as they are in effect, each with its bitrate filled in for a lossy
+                ///     format: <see cref="ConversionCustomOptions.Rules"/> where it names any, else
+                ///     <see cref="ConversionCustomOptions.RulesLine"/> where it is set, else the single rule
+                ///     <see cref="ConversionCustomOptions.Format"/>, <see cref="ConversionCustomOptions.From"/> and their
+                ///     ceilings make with <see cref="Bitrate"/>. Read by the page and the Mac app, which start from the
+                ///     rule for each file's format.
+                /// </summary>
+                public ConversionRuleOptions[] RulesInEffect => slskd.Transfers.Conversion.CustomRules.InEffect(Custom, Bitrate);
+
                 /// <inheritdoc/>
                 public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
                 {
@@ -1371,20 +1381,28 @@ namespace slskd
             }
 
             /// <summary>
-            ///     The plain format choice: which formats are converted, and to what.
+            ///     The custom target: rules, each naming the source formats it applies to and what their copies are
+            ///     written in. A format in no rule is left as it is.
             /// </summary>
+            /// <remarks>
+            ///     The rules are <see cref="Rules"/> (a list in slskd.yml), or <see cref="RulesLine"/> (the same written on
+            ///     one line, for the environment and the command line), or, where neither is set, the single rule the
+            ///     older keys make: <see cref="Format"/>, <see cref="From"/>, <see cref="SampleRate"/> and
+            ///     <see cref="BitDepth"/>, with the conversion's <c>bitrate</c>. See docs/audio-conversion.md.
+            /// </remarks>
             public class ConversionCustomOptions : IValidatableObject
             {
                 /// <summary>
-                ///     Gets the format a copy is written in: aiff, wav, flac, alac, mp3 or aac.
+                ///     Gets the format a copy is written in, for the single rule used when no rules are set: aiff, wav,
+                ///     flac, alac, mp3 or aac.
                 /// </summary>
                 [Argument(default, "conversion-format")]
                 [EnvironmentVariable("CONVERSION_FORMAT")]
-                [Description("the format a copy is written in, for the custom target")]
+                [Description("the format a copy is written in, for the custom target's single rule")]
                 public string Format { get; init; } = "aiff";
 
                 /// <summary>
-                ///     Gets the formats of the files this applies to; any other file is left as it is.
+                ///     Gets the formats of the files the single rule applies to; any other file is left as it is.
                 /// </summary>
                 public string[] From { get; init; } = ["flac"];
 
@@ -1400,10 +1418,80 @@ namespace slskd
                 /// </summary>
                 public int? BitDepth { get; init; } = null;
 
+                /// <summary>
+                ///     Gets the rules, as a list in slskd.yml: each names the source formats it applies to and the format
+                ///     their copies are written in, with that format's ceilings. A source format may be in one rule only.
+                ///     Where it names any, the one-line form and the single rule's keys are not used.
+                /// </summary>
+                public ConversionRuleOptions[] Rules { get; init; } = null;
+
+                /// <summary>
+                ///     Gets the rules written on one line, as the environment and the command line give them:
+                ///     <c>flac,wav to aiff bit_depth=24; aac to mp3 bitrate=256</c>, or <c>none</c> for no rules. Used
+                ///     where <see cref="Rules"/> names none.
+                /// </summary>
+                [Argument(default, "conversion-rules")]
+                [EnvironmentVariable("CONVERSION_RULES")]
+                [Description("the custom target's rules on one line: \"flac,wav to aiff bit_depth=24; aac to mp3 bitrate=256\", or none")]
+                public string RulesLine { get; init; } = null;
+
                 /// <inheritdoc/>
                 public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
-                    => slskd.Transfers.Conversion.ConversionTarget.Problems(Format, From, SampleRate, BitDepth)
-                        .Select(problem => new ValidationResult(problem));
+                {
+                    var problems = slskd.Transfers.Conversion.ConversionTarget.Problems(Format, From, SampleRate, BitDepth).ToList();
+
+                    if (Rules is { Length: > 0 })
+                    {
+                        problems.AddRange(slskd.Transfers.Conversion.CustomRules.Problems(Rules, nameof(Rules)));
+                    }
+
+                    // checked even where a list in slskd.yml is used instead: a mistake in it should not wait for the
+                    // list to be taken out to be found
+                    if (!string.IsNullOrWhiteSpace(RulesLine))
+                    {
+                        var parsed = slskd.Transfers.Conversion.CustomRules.Parse(RulesLine, out var problem);
+
+                        problems.AddRange(parsed is null
+                            ? [$"The {nameof(RulesLine)} field (SLSKD_CONVERSION_RULES, --conversion-rules) cannot be read: {problem}"]
+                            : slskd.Transfers.Conversion.CustomRules.Problems(parsed, nameof(RulesLine)));
+                    }
+
+                    return problems.Select(problem => new ValidationResult(problem));
+                }
+            }
+
+            /// <summary>
+            ///     One of the custom target's rules: the source formats it applies to, the format their copies are
+            ///     written in, and that format's ceilings. Each ceiling is unset by default, which keeps the source's own.
+            /// </summary>
+            public class ConversionRuleOptions
+            {
+                /// <summary>
+                ///     Gets the source formats the rule applies to: any of aiff, wav, flac, alac, mp3, aac, ogg, opus,
+                ///     wma, ape, wv. An M4A is alac or aac, by what it holds.
+                /// </summary>
+                public string[] From { get; init; } = null;
+
+                /// <summary>
+                ///     Gets the format a copy is written in: aiff, wav, flac, alac, mp3 or aac.
+                /// </summary>
+                public string Format { get; init; } = null;
+
+                /// <summary>
+                ///     Gets the highest sample rate of a copy, in Hz; unset keeps the source's.
+                /// </summary>
+                public int? SampleRate { get; init; } = null;
+
+                /// <summary>
+                ///     Gets the highest bit depth of an AIFF, WAV, FLAC or ALAC copy; unset keeps the source's.
+                /// </summary>
+                public int? BitDepth { get; init; } = null;
+
+                /// <summary>
+                ///     Gets the highest bitrate of an MP3 or AAC copy, in kbps, from 96 to 320; unset takes the
+                ///     conversion's <c>bitrate</c>.
+                /// </summary>
+                public int? Bitrate { get; init; } = null;
             }
 
             /// <summary>

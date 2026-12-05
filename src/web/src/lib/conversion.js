@@ -201,22 +201,66 @@ export const describeRequests = (responses) =>
   });
 
 /**
- * The files grouped by extension, each group with its own choice in the
- * dialog: a FLAC and an MP3 seldom want the same thing.
- * @param {object[]} rows - The rows.
- * @returns {{extension: string, files: object[]}[]} The groups, by extension.
+ * The source types the server converts by, as a person reads them: an M4A is
+ * two, by what it holds.
  */
-export const groupByExtension = (rows) => {
+export const TYPE_LABELS = {
+  aac: 'M4A (AAC)',
+  aiff: 'AIFF',
+  alac: 'M4A (ALAC)',
+  ape: 'APE',
+  flac: 'FLAC',
+  mp3: 'MP3',
+  ogg: 'OGG',
+  opus: 'Opus',
+  wav: 'WAV',
+  wma: 'WMA',
+  wv: 'WavPack',
+};
+
+/**
+ * A source type as a person reads it.
+ * @param {string} [type] - The type, as the server names it.
+ * @returns {string|null} The words, or null for no type it knows.
+ */
+export const typeLabel = (type) => TYPE_LABELS[type] ?? null;
+
+/**
+ * Each file's type, from the server's preview of it: the format its source was
+ * probed as.
+ * @param {object[]} [previews] - The server's previews.
+ * @returns {object} The types, by download id; a file it could not read has none.
+ */
+export const typesOf = (previews) =>
+  Object.fromEntries(
+    (previews ?? [])
+      .filter((answer) => typeLabel(answer?.source?.format))
+      .map((answer) => [answer.id, answer.source.format]),
+  );
+
+/**
+ * The files grouped by extension, each group with its own choice in the
+ * dialog: a FLAC and an MP3 seldom want the same thing. Where the files' types
+ * are known, an extension holding more than one (an M4A of ALAC beside one of
+ * AAC) is split by type, so each group is one type and can start from its rule.
+ * @param {object[]} rows - The rows.
+ * @param {object} [types] - Each file's type, by download id, where known.
+ * @returns {{key: string, extension: string, type: string|undefined, files: object[]}[]}
+ * The groups, by extension and then type.
+ */
+export const groupByExtension = (rows, types = {}) => {
   const groups = new Map();
 
   for (const row of rows ?? []) {
     const extension = extensionOf(row.filename);
-    groups.set(extension, [...(groups.get(extension) ?? []), row]);
+    const type = types[row.id];
+    const key = type ? `${extension}:${type}` : extension;
+    const group = groups.get(key) ?? { extension, files: [], key, type };
+
+    groups.set(key, { ...group, files: [...group.files, row] });
   }
 
-  return [...groups.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([extension, grouped]) => ({ extension, files: grouped }));
+  return [...groups.values()].sort((a, b) => a.key.localeCompare(b.key));
 };
 
 /**
