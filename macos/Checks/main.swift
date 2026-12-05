@@ -220,8 +220,8 @@ choice.rules = []
 check(choice.environment["SLSKD_CONVERSION_RULES"] == "none", "no rules at all is sent as none, not as the default rule")
 choice.rules = [Rule(from: [], format: "wav"), Rule(from: ["flac", "wav"], format: "mp3", bitDepth: 24, sampleRate: 96_000, bitrate: 400),
                 Rule(from: ["wav", "ogg"], format: "flac", bitDepth: 32)]
-check(choice.rulesLine == "flac,wav to mp3 bitrate=320",
-      "nothing the server would refuse is sent: no rule without a type, no type twice, no lossy type to a lossless format, no depth or rate the format has not got: \(choice.rulesLine)")
+check(choice.rulesLine == "flac,wav to mp3 bitrate=320; ogg to mp3 bitrate=320",
+      "nothing the server would refuse is sent: no rule without a type, no type twice, no lossy type to a lossless format (it goes to MP3), no depth or rate the format has not got: \(choice.rulesLine)")
 
 // a type is in one rule at most
 choice = DesktopSettings.Conversion()
@@ -233,16 +233,17 @@ check(choice.ruleNumber(holding: "flac", except: second) == 1, "FLAC is said to 
 check(choice.ruleNumber(holding: "flac", except: first) == nil, "and not in another rule, to rule 1 itself")
 choice.setType("flac", on: true, inRule: second)
 check(choice.rules[1].from == ["wav"], "a type another rule has cannot be ticked")
-choice.setType("mp3", on: true, inRule: second)
-check(choice.rules[1].from == ["wav"], "a lossy type cannot be ticked in a rule to a lossless format (AIFF)")
-choice.rules[1].format = "mp3"
+check(choice.rules[1].offeredFormats == DesktopSettings.Conversion.formats, "with lossless types only, every format is offered")
 choice.setType("aac", on: true, inRule: second)
+check(choice.rules[1].format == "mp3" && choice.rules[1].offeredFormats == ["mp3", "aac"],
+      "ticking a lossy type in a rule to AIFF turns it to MP3, and only MP3 and AAC are offered: \(choice.rules[1].format)")
 choice.setType("flac", on: false, inRule: first)
 choice.setType("flac", on: true, inRule: second)
 check(choice.rules[1].from == ["flac", "wav", "aac"] && choice.rules[0].from.isEmpty,
-      "to MP3, a lossy type can be ticked; and once untick from rule 1, FLAC can go in rule 2: \(choice.rules.map(\.from))")
+      "and once untick from rule 1, FLAC can go in rule 2: \(choice.rules.map(\.from))")
 choice.rules[1] = Rule(from: ["flac", "aac", "mp3"], format: "aiff").fitted()
-check(choice.rules[1].from == ["flac"], "a rule turned to a lossless format lets its lossy types go: \(choice.rules[1].from)")
+check(choice.rules[1].from == ["flac", "aac", "mp3"] && choice.rules[1].format == "mp3",
+      "a rule with a lossy type keeps its types and is held to a lossy format: \(choice.rules[1].format)")
 var lossyLeft = DesktopSettings.Conversion()
 lossyLeft.rules = [Rule(from: ["flac", "wav", "aiff", "alac", "ape", "wv"])]
 lossyLeft.addRule()

@@ -367,8 +367,14 @@ struct DesktopSettings: Codable, Equatable {
 
             var isLossy: Bool { Conversion.lossy.contains(format) }
 
-            /// Whether the rule can convert `type`: anything to a lossy format, only lossless types to a lossless one.
-            func takes(_ type: String) -> Bool { isLossy || !Conversion.lossySources.contains(type) }
+            /// Whether any type it converts is lossy: then only MP3 and AAC are formats it can write.
+            var hasLossySource: Bool { from.contains { Conversion.lossySources.contains($0) } }
+
+            /// The formats "Convert to" offers: all of them, or with a lossy type ticked only the lossy ones, since a
+            /// lossy file never becomes lossless.
+            var offeredFormats: [String] {
+                hasLossySource ? Conversion.formats.filter { Conversion.lossy.contains($0) } : Conversion.formats
+            }
 
             /// The depths a copy in `format` is written at: none for MP3 and AAC.
             static func bitDepths(for format: String) -> [Int] {
@@ -399,8 +405,8 @@ struct DesktopSettings: Codable, Equatable {
                 if let rate = rule.sampleRate, !Self.sampleRates(for: rule.format).contains(rate) { rule.sampleRate = nil }
                 rule.bitrate = min(max(rule.bitrate, 96), 320)
                 rule.from = Conversion.sourceTypes.map(\.name).filter { from.contains($0) }
-                // a lossy file never becomes lossless: a rule turned to a lossless format lets its lossy types go
-                if !rule.isLossy { rule.from.removeAll { Conversion.lossySources.contains($0) } }
+                // a lossy file never becomes lossless: with a lossy type ticked, a lossless format gives way to MP3
+                if rule.hasLossySource && !rule.isLossy { rule.format = "mp3" }
                 return rule
             }
 
@@ -460,8 +466,7 @@ struct DesktopSettings: Codable, Equatable {
         mutating func setType(_ type: String, on: Bool, inRule id: UUID) {
             guard let index = rules.firstIndex(where: { $0.id == id }) else { return }
             if on {
-                guard ruleNumber(holding: type, except: id) == nil, !rules[index].from.contains(type),
-                      rules[index].takes(type) else { return }
+                guard ruleNumber(holding: type, except: id) == nil, !rules[index].from.contains(type) else { return }
                 rules[index].from.append(type)
                 rules[index] = rules[index].fitted()
             } else {
@@ -469,18 +474,12 @@ struct DesktopSettings: Codable, Equatable {
             }
         }
 
-        /// A new rule with the first type no rule has ticked: to AIFF for a lossless one, to MP3 when only lossy types
-        /// are left; none ticked when every type has its rule.
+        /// A new rule with the first type no rule has ticked (to AIFF, or to MP3 for a lossy one); none ticked when
+        /// every type has its rule.
         mutating func addRule() {
             let used = Set(rules.flatMap(\.from))
-            let free = Self.sourceTypes.map(\.name).filter { !used.contains($0) }
-            if let lossless = free.first(where: { !Self.lossySources.contains($0) }) {
-                rules.append(Rule(from: [lossless]))
-            } else if let lossy = free.first {
-                rules.append(Rule(from: [lossy], format: "mp3"))
-            } else {
-                rules.append(Rule(from: []))
-            }
+            let free = Self.sourceTypes.map(\.name).first { !used.contains($0) }
+            rules.append(Rule(from: free.map { [$0] } ?? []).fitted())
         }
 
         mutating func removeRule(_ id: UUID) {
