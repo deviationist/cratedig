@@ -103,6 +103,24 @@ public record SourceAudio
     public Artwork Artwork { get; init; }
 
     /// <summary>
+    ///     Gets the container, as ffprobe names it (<c>flac</c>, <c>aiff</c>, <c>mov,mp4,m4a,3gp,3g2,mj2</c>).
+    /// </summary>
+    public string Container { get; init; }
+
+    /// <summary>
+    ///     Gets the container's bitrate, in kbps, where it says: the file's size over its length, cover included.
+    /// </summary>
+    /// <remarks>
+    ///     A reading for the record, never a ceiling: see <see cref="Bitrate"/> for the one a decision uses.
+    /// </remarks>
+    public int? ContainerBitrate { get; init; }
+
+    /// <summary>
+    ///     Gets the file's size in bytes, where ffprobe says.
+    /// </summary>
+    public long? Size { get; init; }
+
+    /// <summary>
     ///     Reads ffprobe's JSON for a file's streams and container (see <see cref="IConversionTool.ProbeAsync"/>).
     /// </summary>
     /// <param name="json">The JSON.</param>
@@ -177,6 +195,9 @@ public record SourceAudio
                 Artwork = cover.ValueKind == JsonValueKind.Object
                     ? new Artwork(Number(cover, "index") ?? 0, Text(cover, "codec_name"), Number(cover, "width") ?? 0, Number(cover, "height") ?? 0)
                     : null,
+                Container = container,
+                ContainerBitrate = format.ValueKind == JsonValueKind.Object && Number(format, "bit_rate") is > 0 and var total ? total / 1000 : null,
+                Size = format.ValueKind == JsonValueKind.Object ? Long(format, "size") : null,
             };
         }
     }
@@ -201,6 +222,23 @@ public record SourceAudio
 
         return value.ValueKind == JsonValueKind.String && long.TryParse(value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
             ? (int)Math.Clamp(parsed, int.MinValue, int.MaxValue)
+            : null;
+    }
+
+    private static long? Long(JsonElement element, string name)
+    {
+        if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty(name, out var value))
+        {
+            return null;
+        }
+
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var number))
+        {
+            return number;
+        }
+
+        return value.ValueKind == JsonValueKind.String && long.TryParse(value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+            ? parsed
             : null;
     }
 

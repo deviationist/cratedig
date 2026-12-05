@@ -60,6 +60,24 @@ public class SourceAudioTests
     }
 
     [Fact]
+    public void The_container_its_bitrate_and_the_files_size_are_read_for_the_record_even_with_a_cover()
+    {
+        var audio = SourceAudio.Parse("""
+            {"streams":[
+              {"index":0,"codec_name":"flac","codec_type":"audio","sample_rate":"96000","channels":2,"bits_per_raw_sample":"24","disposition":{"attached_pic":0}},
+              {"index":1,"codec_name":"mjpeg","codec_type":"video","width":1200,"height":1200,"disposition":{"attached_pic":1}}],
+             "format":{"format_name":"flac","duration":"5.000000","bit_rate":"1800000","size":"1125000"}}
+            """);
+
+        Assert.Equal("flac", audio.Container);
+        Assert.Equal(1125000, audio.Size);
+        Assert.Equal(1800, audio.ContainerBitrate);
+
+        // the ceiling a decision uses still leaves the cover's bytes out
+        Assert.Null(audio.Bitrate);
+    }
+
+    [Fact]
     public void Pcm_in_aiff_and_float_in_wav_read_their_sample_size()
     {
         var aiff = SourceAudio.Parse("""

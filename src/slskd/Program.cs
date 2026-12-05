@@ -935,6 +935,7 @@ namespace slskd
             services.AddSingleton<slskd.Transfers.Compare.Builtin.BuiltinCompare>();
             services.AddSingleton<slskd.Transfers.Compare.CompareProvider>();
             services.AddSingleton<slskd.Transfers.Conversion.IConversionTool, slskd.Transfers.Conversion.ConversionTool>();
+            services.AddSingleton<slskd.Transfers.Conversion.ConversionHistory>();
             services.AddSingleton<slskd.Transfers.Conversion.ConversionService>();
             services.AddSingleton<slskd.Search.SearchExistence>();
 

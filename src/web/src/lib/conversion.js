@@ -1,5 +1,6 @@
 import api from './api';
-import { extensionOf, PLAYABLE } from './player/rows';
+import { currentExtensionOf } from './conversionHistory';
+import { PLAYABLE } from './player/rows';
 import * as transfers from './transfers';
 
 /**
@@ -36,7 +37,7 @@ export const isEnabled = (options) => settings(options)?.enabled === true;
 export const isConvertible = (file) =>
   transfers.isRetrievable(file) &&
   file.localFileExists !== false &&
-  PLAYABLE.has(extensionOf(file.filename));
+  PLAYABLE.has(currentExtensionOf(file));
 
 /**
  * Whether a conversion is waiting or running.
@@ -321,7 +322,8 @@ export const groupByExtension = (rows, types = {}) => {
   const groups = new Map();
 
   for (const row of rows ?? []) {
-    const extension = extensionOf(row.filename);
+    // the file as it is now: a FLAC a conversion replaced with an AIFF is an AIFF
+    const extension = currentExtensionOf(row);
     const type = types[row.id];
     const key = type ? `${extension}:${type}` : extension;
     const group = groups.get(key) ?? { extension, files: [], key, type };

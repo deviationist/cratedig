@@ -57,6 +57,7 @@ namespace slskd.Transfers
         public DbSet<slskd.Player.StoredAnalysis> Analyses { get; set; }
         public DbSet<slskd.Player.DownloadAnalysis> DownloadAnalyses { get; set; }
         public DbSet<slskd.Player.BpmTagWrite> BpmTagWrites { get; set; }
+        public DbSet<slskd.Transfers.Conversion.ConversionStep> ConversionSteps { get; set; }
 
         public override int SaveChanges(bool acceptAllChangesOnSuccess)
         {
@@ -84,6 +85,45 @@ namespace slskd.Transfers
             ConfigureBatches(modelBuilder);
             ConfigureShareLinks(modelBuilder);
             ConfigureAnalyses(modelBuilder);
+            ConfigureConversionSteps(modelBuilder);
+        }
+
+        private void ConfigureConversionSteps(ModelBuilder modelBuilder)
+        {
+            modelBuilder
+                .Entity<slskd.Transfers.Conversion.ConversionStep>()
+                .Property(e => e.ConvertedAt)
+                .HasConversion(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+
+            // the target and the two files are documents: what ffprobe reads may grow, and a reader wants a whole step
+            var step = modelBuilder.Entity<slskd.Transfers.Conversion.ConversionStep>();
+
+            step.Property(s => s.Target)
+                .HasConversion(
+                    v => JsonSerializer.Serialize(v, new JsonSerializerOptions().WithStandardOptions()),
+                    v => JsonSerializer.Deserialize<slskd.Transfers.Conversion.ConversionHistoryTarget>(v, new JsonSerializerOptions().WithStandardOptions()))
+                .HasColumnName("Target")
+                .HasColumnType("TEXT");
+
+            step.Property(s => s.From)
+                .HasConversion(
+                    v => JsonSerializer.Serialize(v, new JsonSerializerOptions().WithStandardOptions()),
+                    v => JsonSerializer.Deserialize<slskd.Transfers.Conversion.ConversionHistoryFile>(v, new JsonSerializerOptions().WithStandardOptions()))
+                .HasColumnName("FromFile")
+                .HasColumnType("TEXT");
+
+            step.Property(s => s.To)
+                .HasConversion(
+                    v => JsonSerializer.Serialize(v, new JsonSerializerOptions().WithStandardOptions()),
+                    v => JsonSerializer.Deserialize<slskd.Transfers.Conversion.ConversionHistoryFile>(v, new JsonSerializerOptions().WithStandardOptions()))
+                .HasColumnName("ToFile")
+                .HasColumnType("TEXT");
+
+            // the downloads list reads the steps of the downloads it lists
+            modelBuilder
+                .Entity<slskd.Transfers.Conversion.ConversionStep>()
+                .HasIndex(s => s.TransferId)
+                .HasDatabaseName("IDX_ConversionSteps_TransferId");
         }
 
         private void ConfigureAnalyses(ModelBuilder modelBuilder)

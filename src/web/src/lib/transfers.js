@@ -1,13 +1,13 @@
 import { apiBaseUrl } from '../config';
 import api from './api';
+import {
+  currentExtensionOf,
+  currentNameOf,
+  shownPathOf,
+} from './conversionHistory';
 import { errorMessage, responseText } from './errors';
 import { tagBpmText, tagDisagrees, tempoRange } from './player/tempo';
-import {
-  downloadFile,
-  getFileExtension,
-  getFileName,
-  parseInstant,
-} from './util';
+import { downloadFile, parseInstant } from './util';
 
 export const getAll = async ({ direction, signal }) => {
   const response = (
@@ -269,6 +269,26 @@ export const summariseDeletions = (results = []) => {
 export const retrieveFile = async ({ username, id, filename }) => {
   const response = await api.get(
     `/transfers/downloads/${encodeURIComponent(username)}/${encodeURIComponent(id)}/file`,
+    { responseType: 'blob' },
+  );
+
+  downloadFile(response.data, filename, response.headers['content-type']);
+};
+
+/**
+ * Fetches a converted copy of a download, kept beside it, and hands it to the
+ * browser to save. As `retrieveFile`: the copy is named by its entry in the
+ * download's history, and the server serves only the path it recorded.
+ * @param {object} params
+ * @param {string} params.username - The user the download came from.
+ * @param {string} params.id - The id of the download.
+ * @param {number} params.copyId - The id of the copy's entry.
+ * @param {string} params.filename - The name to save as.
+ * @returns {Promise<void>} Resolves once the save has been handed to the browser.
+ */
+export const retrieveCopy = async ({ username, id, copyId, filename }) => {
+  const response = await api.get(
+    `/transfers/downloads/${encodeURIComponent(username)}/${encodeURIComponent(id)}/copies/${encodeURIComponent(copyId)}/file`,
     { responseType: 'blob' },
   );
 
@@ -1245,9 +1265,11 @@ export const TRANSFER_COLUMNS = [
 export const TRANSFER_SORT_COLUMNS = {
   attempts: { kind: 'number', of: (row) => row.attempts },
   bpm: { kind: 'number', of: (row) => bpmOf(row) },
-  ext: { kind: 'text', of: (row) => getFileExtension(row.filename ?? '') },
+  // the file as it is now: a FLAC a conversion replaced with an AIFF sorts as
+  // an AIFF
+  ext: { kind: 'text', of: (row) => currentExtensionOf(row) },
   length: { kind: 'number', of: (row) => row.length },
-  name: { kind: 'text', of: (row) => getFileName(row.filename ?? '') },
+  name: { kind: 'text', of: (row) => currentNameOf(row) },
   path: { kind: 'text', of: (row) => row.directory },
   search: { kind: 'text', of: (row) => row.searchText },
   size: { kind: 'number', of: (row) => row.size },
@@ -1297,8 +1319,9 @@ export const filterTransfers = ({ users = [], query = '' }) => {
     .filter(Boolean);
 
   const matches = (file, username) => {
+    // the peer's folder, and the file's name as it is now
     const hay =
-      `${username} ${file.filename ?? ''} ${file.state ?? ''}`.toLowerCase();
+      `${username} ${shownPathOf(file)} ${file.state ?? ''}`.toLowerCase();
 
     return (
       include.every((t) => hay.includes(t)) &&

@@ -264,6 +264,14 @@
   margin-top: 0.6em;
 }
 
+/* under a file a conversion already replaced */
+.conversion-converted-before {
+  display: block;
+  color: var(--slskd-color-subtle, rgba(0, 0, 0, 0.6));
+  font-size: 0.9em;
+  font-style: italic;
+}
+
 /* the pair as one sentence, for a screen reader only */
 .conversion-sr {
   border: 0;

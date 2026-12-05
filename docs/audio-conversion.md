@@ -460,15 +460,17 @@ conversion comes with tests for what it changes, in the file for its layer:
 | Server | `.../ConversionsApiTests.cs`, `ConversionOptionsBindingTests.cs` | Every route's answers; every option from YAML, the environment and the command line, which wins, and validation |
 | Server | `.../ConversionServiceTests.cs` | Real files made with ffmpeg: preview, convert, the copy read back with ffprobe, its name, where it goes, the original kept, replaced or removed |
 | Server | `.../ConversionOptionsTests.cs`, `ConversionTargetRequestTests.cs`, `SourceAudioTests.cs` | Validation of the options, of a target asked for per request, and reading ffprobe's answer |
+| Server | `.../ConversionHistoryTests.cs` | A replace's step on real files (a profile's target, both files' readings), FLAC to ALAC to AIFF as two steps in order listed by the API, then removed with its file, record and history; a kept copy recorded with its path and readings, its `exists` as the file comes and goes; a copy in the conversion folder served by its entry and refused for anything else (another download, a replacement, a path outside, a gone file, retrieval off); removing a download keeps its copies' files; remove records nothing; the migration; the list's histories in one query; removing and pruning drop a download's history and no other |
 | Web | `src/web/src/lib/conversion.test.js` | Words and parts shown: before and after, what changed, the sentence a screen reader hears |
 | Web | `src/web/src/lib/conversionChoices.test.js` | Where each group starts (rule, saved choice, leave), what is offered (no lossless for lossy files, nothing above the files' own), saving and forgetting a choice |
 | Web | `src/web/src/components/Conversion/Conversion.test.jsx` | The dialog's parts, and the dialog mounted with the API mocked |
 | Web | `src/web/src/components/Conversion/ConvertDialog.test.jsx` | The dialog driven as a user would: where each group starts, switching ways, the selects' limits, Skip, Choose for each file, saving choices, what Convert sends, errors |
 | Web | `src/web/src/components/Conversion/ConvertButton.test.jsx`, `src/web/src/components/Transfers/TransferListConvert.test.jsx` | The selection's Convert button, and a row's Convert control and status in the Downloads table |
+| Web | `src/web/src/lib/conversionHistory.test.js`, `src/web/src/components/Transfers/ConvertedMark.test.jsx`, `TransferDetailsHistory.test.jsx`, `TransferDetailsCopies.test.jsx` | A replaced row's name, type, sort and filter from the file now, its mark and tooltip, unconverted rows unchanged, the player's track and the dialog's groups; the details popup's history in order, only what changed repeated; the copies mark, the popup's Copies with Show in Finder in the app and Download in a browser, a copy gone |
 | Mac app | `macos/Checks/main.swift` (`bin/check-macos`) | The Conversion tab's model: rules, one type in one rule, formats offered by what is ticked, what is sent to the server, settings saved before rules existed |
 
 Run them with `dotnet test tests/slskd.Tests.Unit --filter "FullyQualifiedName~Conversion"`,
-`CI=true npx craco test --watchAll=false src/lib/conversion src/components/Conversion src/components/Transfers/TransferListConvert`
+`CI=true npx craco test --watchAll=false src/lib/conversion src/components/Conversion src/components/Transfers/TransferListConvert src/components/Transfers/ConvertedMark src/components/Transfers/TransferDetailsHistory src/components/Transfers/TransferDetailsCopies`
 (in `src/web`) and `bin/check-macos`. The tests on real files need `ffmpeg` and
 `ffprobe` on the `PATH` and return early without them; CI installs both, so they
 always run there.
@@ -547,6 +549,38 @@ only above the file's -- is refused for that file with its reason. A queued file
 was asked for; one queued without a target is converted for the configured target
 as it is when its turn comes.
 
+Each row of the downloads list also carries `conversionHistory`: every
+conversion of its file, replacements and copies, oldest first, read for the
+whole list in one query, and `[]` for a download never converted (see *The
+history: replacements and copies*). A copy also says whether its file is
+still there (`exists`), looked for on disk when the list is built, once per
+copy. A step, with values absent where null:
+
+```json
+{
+  "id": 12,
+  "kind": "copy",
+  "path": "/music/converted/Album/Track.aiff",
+  "exists": true,
+  "at": "2026-12-05T10:00:00Z",
+  "target": { "chosen": "format", "format": "aiff", "sampleRate": 48000, "tags": true, "artwork": true },
+  "from": { "name": "Track.flac", "size": 115000000, "container": "flac", "codec": "flac", "format": "flac", "lossless": true, "sampleRate": 96000, "bitDepth": 24, "floatingPoint": false, "bitrate": 2950, "channels": 2, "duration": 312.5 },
+  "to": { "name": "Track.aiff", "size": 90000000, "container": "aiff", "codec": "pcm_s24be", "format": "aiff", "lossless": true, "sampleRate": 48000, "bitDepth": 24, "floatingPoint": false, "bitrate": 2304, "channels": 2, "duration": 312.5 }
+}
+```
+
+A replacement has `"kind": "replace"` and no `path` or `exists`.
+
+A copy is fetched by its step's id, `GET
+/api/v0/transfers/downloads/{username}/{id}/copies/{copyId}/file` (read/write,
+and only while `remote_file_retrieval` is on, as the download's own file is):
+the server serves the path it recorded and nothing from the request, and only
+from inside the downloads directory or the configured conversion directory
+(`FileService.OpenFileWithin`, with the same checks as a downloaded file:
+absolute, no traversal, contained before and after links are resolved). 404
+for another download's step, a replacement, or a copy since moved or deleted;
+403 for a recorded path outside those directories, or with retrieval off.
+
 Where a download's conversion stands travels with the downloads list, as each
 row's `conversion`: `state` (`queued`, `converting`, `done`, `left`,
 `refused`, `failed`), `message`, `output` (the copy's path), `automatic`, `at`,
@@ -567,8 +601,30 @@ the page over the hub; until they do, nothing is drawn):
   it can be converted;
 - both open the Convert dialog.
 
+A download with converted copies kept beside it gets a muted `copy outline`
+icon beside its name, its tooltip counting them and naming their formats ("2
+converted copies: AIFF, MP3"); the row is otherwise the original's. Its details
+popup has a Copies part, one block per copy: its date, what it was made for,
+its settings, its file name and readings, and an action: **Show in Finder** in
+the Mac app, **Download** in a browser where remote file retrieval is on. A copy
+the list found gone says "moved or deleted" and offers nothing.
+
+A download whose file a conversion replaced is shown as the file it is now, in
+both views: its name (from `localFilename`), its Ext column, and sorting and
+filtering by name or type use the converted file, while the Path column and the
+filter's folder are still the peer's. A muted `history` icon beside the name
+says so, its tooltip naming what was downloaded ("Converted from FLAC
+(downloaded as Track.flac)"). The row's details popup lists the history, one
+block per step: Downloaded (the peer's name, then the file as downloaded with
+every reading), then each conversion with its date, what it was made for, its
+settings, its file and, of that file's readings, those that changed; the last
+is marked as the file now. The player plays it under its new name and type.
+Rows never converted are as they were.
+
 The dialog groups the files by extension (`.flac`, `.wav`, `.mp3` ...), up to
-100 files. Where the server converts by rules (`target: custom`), it first asks
+100 files, a replaced file by the type it is now. A file converted before says
+so under its before box ("Converted before; the original download is gone"):
+a new copy is made from it, and can be no better. Where the server converts by rules (`target: custom`), it first asks
 the server what each file is (one preview with no target, which probes them),
 and an extension holding two types is split: an M4A of ALAC and one of AAC are
 two groups, `.m4a M4A (ALAC)` and `.m4a M4A (AAC)`, since each type has its own
@@ -707,6 +763,61 @@ hidden file; the row says `failed` with ffmpeg's last line or the check's reason
 A failure to delete the original afterwards keeps the good copy and says so on the
 row. The download permissions configured under
 `transfers.download.destination.permissions` are given to the copy.
+
+### The history: replacements and copies
+
+Every conversion that writes a file is recorded as a step in the download's
+history, in the transfers database (table `ConversionSteps`, migration
+`Z2026_12_05_ConversionStepsMigration`), so it outlives a restart; the status a
+row shows while converting is held in memory only. A step holds its kind, when
+it happened, what the file was made for, and both files as ffprobe read them.
+Two kinds:
+
+- **`replace`** (`original: replace`): the copy takes the download's place. Its
+  record (`LocalFilename`) names the copy, and the original is gone. The step's
+  two files are the one replaced and the one it became; the first replacement's
+  file replaced is what was downloaded. The peer's own name for the file
+  (`Filename`) is never changed. Converting again converts the file the
+  download names now, so FLAC to ALAC, then ALAC to AIFF, is two steps, the
+  second starting from the first one's result.
+- **`copy`** (`original: keep`, beside the original or in the folder of its
+  own; or a `replace` or `remove` whose original could not be deleted): the
+  download's file is untouched, and the step records the copy's absolute path
+  on the server (`Path`), with the original's readings and the copy's. Without
+  it, nothing would know where the copy went once the status in memory is
+  forgotten.
+
+A successful `remove` records nothing: the record still names the deleted
+original, which its row already marks as missing. A failure to write a step is
+logged and does not fail the conversion.
+
+A download's history goes when the download does: removing or pruning it
+deletes its steps, copies included, with those of any other download no longer
+listed, such as one a new download of the same file replaced
+(`ConversionHistory.DropRemoved`). **The copies' files are never deleted**, not
+even when a removal deletes the download's own file: they are the user's own
+files, made at their asking, outside the download. Once the download is
+removed, cratedig no longer lists them.
+
+Each row is one step: `Id` (orders a download's steps, and names a copy to the
+API), `TransferId`, `ConvertedAt` (UTC), `Kind` (`replace` or `copy`), `Path`
+(a copy's; null for a replacement), and three JSON documents in columns of their
+own, in the API's shape below: `Target`, `FromFile` and `ToFile`. Documents rather than a
+column per reading, so a reading added later needs no migration.
+
+- **The target**: `chosen` (`profile`, `rule`, or `format` for an exact format
+  chosen in the dialog); `name` (the profile's label, or the rule in words,
+  "FLAC to ALAC"); `profile` (the profile's name); `format` written; the
+  ceilings in force for this file, `sampleRate` (Hz), `bitDepth` (lossless
+  formats) and `bitrate` (kbps, lossy formats), each absent where there was
+  none; and `tags` and `artwork`, whether they were carried over. A profile's
+  ceilings are its own limits in the format written.
+- **Each file**: `name`, `size` (bytes), `container` and `codec` as ffprobe
+  names them, `format` as conversion names it, `lossless`, `sampleRate`,
+  `bitDepth` (lossless) and `floatingPoint`, `bitrate` (kbps: the audio
+  stream's, or the container's where the stream gives none, so a FLAC's is
+  recorded too), `channels`, `duration` (seconds). The copy's readings are
+  the probe that checked it, so they are the file as it is, not the plan.
 
 ## ffmpeg builds
 

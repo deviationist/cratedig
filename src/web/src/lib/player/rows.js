@@ -8,6 +8,8 @@
  * the page does not offer what the server will refuse.
  */
 
+import { currentNameOf } from '../conversionHistory';
+
 // the same set as Codecs.Playable on the server
 export const PLAYABLE = new Set([
   'aac',
@@ -44,7 +46,7 @@ export const isPlayable = (file) =>
   Boolean(file?.id) &&
   file.direction === 'Download' &&
   file.state === 'Completed, Succeeded' &&
-  PLAYABLE.has(extensionOf(file.filename));
+  PLAYABLE.has(extensionOf(currentNameOf(file)));
 
 // what the player holds for a row. `file` is where the server wrote the
 // download (null for one finished before it recorded that): the Mac app reads
@@ -61,8 +63,9 @@ export const trackOf = (file) => ({
   // the file's own BPM tag, for the tempo control where nothing was measured
   bpmTag: tagBpm(file.bpmTag),
   file: file.localFilename || null,
-  format: extensionOf(file.filename),
+  // the file as it is now, where a conversion replaced the one downloaded
+  format: extensionOf(currentNameOf(file)),
   id: file.id,
-  title: fileNameOf(file.filename),
+  title: currentNameOf(file),
   username: file.username ?? '',
 });

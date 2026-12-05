@@ -182,6 +182,7 @@ const settle = async () => {
  * @param {Function} [params.onClose] - Told the dialog is closed.
  * @param {object} [params.options] - The server's options.
  * @param {object[]} [params.profiles] - The device profiles.
+ * @param {object[]} [params.rows] - The rows, where not made from the names.
  * @param {object} [params.sources] - What each file is, by name.
  * @returns {Promise} Done once the dialog has settled.
  */
@@ -193,6 +194,7 @@ const mount = async ({
   onClose = noop,
   options = rulesOptions([]),
   profiles = PROFILES,
+  rows = null,
   sources = SOURCES,
 } = {}) => {
   api.get.mockResolvedValue({ data: profiles });
@@ -206,7 +208,7 @@ const mount = async ({
   await act(async () => {
     ReactDOM.render(
       <ConvertDialog
-        files={rowsOf(names)}
+        files={rows ?? rowsOf(names)}
         onClose={onClose}
         options={options}
       />,
@@ -1187,6 +1189,62 @@ describe('the Convert dialog', () => {
           .querySelector('.conversion-before-after')
           .getAttribute('aria-hidden'),
       ).toBe('true');
+    });
+  });
+
+  describe('a file converted before', () => {
+    // a FLAC a conversion replaced with an AIFF: the dialog is given the row
+    const replaced = {
+      conversionHistory: [
+        {
+          at: '2026-12-01T10:00:00Z',
+          from: { format: 'flac', lossless: true, name: 'r.flac' },
+          target: { chosen: 'format', format: 'aiff' },
+          to: { format: 'aiff', lossless: true, name: 'r.aiff' },
+        },
+      ],
+      direction: 'Download',
+      filename: '@@peer\\Album\\r.flac',
+      id: 'r.aiff',
+      localFilename: '/downloads/Album/r.aiff',
+      state: 'Completed, Succeeded',
+    };
+
+    const sources = {
+      ...SOURCES,
+      'r.aiff': {
+        bitDepth: 24,
+        format: 'aiff',
+        lossless: true,
+        sampleRate: 48_000,
+      },
+    };
+
+    it('groups it by the type it is now and says, in its before box, that the original is gone', async () => {
+      expect.hasAssertions();
+
+      await mount({
+        options: rulesOptions([rule(['flac'])]),
+        rows: [replaced, ...rowsOf(['a.flac'])],
+        sources,
+      });
+
+      expect(groupWith('.aiff')).toBeDefined();
+      expect(
+        groupWith('.flac').querySelector('.conversion-count').textContent,
+      ).toBe('1 file');
+
+      const before = rowOf('r.aiff').querySelector('.conversion-before');
+
+      expect(before.textContent).toContain(
+        'Converted before; the original download is gone',
+      );
+      expect(
+        rowOf('r.aiff').querySelector('.conversion-sr').textContent,
+      ).toContain('Converted before; the original download is gone');
+      expect(
+        rowOf('a.flac').querySelector('.conversion-converted-before'),
+      ).toBeNull();
     });
   });
 });

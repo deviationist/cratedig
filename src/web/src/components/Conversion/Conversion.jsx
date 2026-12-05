@@ -1,8 +1,8 @@
 import './Conversion.css';
 import * as conversion from '../../lib/conversion';
 import * as choices from '../../lib/conversionChoices';
+import { currentNameOf, wasReplaced } from '../../lib/conversionHistory';
 import { errorMessage } from '../../lib/errors';
-import { getFileName } from '../../lib/util';
 import React, {
   useCallback,
   useEffect,
@@ -188,6 +188,10 @@ export const ConvertButton = ({
   );
 };
 
+// under a file a conversion already replaced: the copy is made from this file,
+// and the original download is no longer there to make a better one from
+const CONVERTED_BEFORE = 'Converted before; the original download is gone';
+
 // what a file that is not converted shows where its copy would be
 const OUTCOME_ICONS = {
   leave: { name: 'minus circle' },
@@ -203,11 +207,19 @@ const OUTCOME_ICONS = {
  * @param {object} params
  * @param {object} params.answer - The server's preview.
  * @param {string} params.name - The file's name.
+ * @param {boolean} [params.replaced] - Whether a conversion already replaced
+ *   the file downloaded: a new copy can be no better than this file, so the
+ *   before box says so.
  * @param {boolean} [params.skipped] - Whether its group is skipped: it says
  *   Skipped, with no reason under it.
  * @returns {object} The row.
  */
-export const PreviewRow = ({ answer, name, skipped = false }) => {
+export const PreviewRow = ({
+  answer,
+  name,
+  replaced = false,
+  skipped = false,
+}) => {
   const verdict = conversion.verdictOf(answer);
   const copy = verdict.kind === 'convert' ? answer.copy : null;
   const outcome = OUTCOME_ICONS[verdict.kind];
@@ -217,6 +229,7 @@ export const PreviewRow = ({ answer, name, skipped = false }) => {
       <div className="conversion-sr">
         {conversion.spokenPreview(answer)}
         {copy && answer.copyName ? `, as ${answer.copyName}` : ''}
+        {replaced ? `. ${CONVERTED_BEFORE}` : ''}
       </div>
       <div
         aria-hidden="true"
@@ -233,6 +246,11 @@ export const PreviewRow = ({ answer, name, skipped = false }) => {
             <AudioLine summary={answer.source} />
           ) : (
             <span className="conversion-outcome">Not readable</span>
+          )}
+          {replaced && (
+            <span className="conversion-converted-before">
+              {CONVERTED_BEFORE}
+            </span>
           )}
         </div>
         <Icon
@@ -698,8 +716,11 @@ const ConvertGroup = ({
     // the files are the ones the dialog opened with; only the choice changes
   }, [asked]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const names = new Map(
-    files.map((file) => [file.id, getFileName(file.filename)]),
+  // the file as it is now, and whether a conversion already replaced the one
+  // downloaded
+  const names = new Map(files.map((file) => [file.id, currentNameOf(file)]));
+  const replaced = new Set(
+    files.filter((file) => wasReplaced(file)).map((file) => file.id),
   );
   const label = conversion.typeLabel(type);
 
@@ -797,6 +818,7 @@ const ConvertGroup = ({
                 answer={answer}
                 key={answer.id}
                 name={names.get(answer.id) ?? answer.id}
+                replaced={replaced.has(answer.id)}
                 skipped={skipped}
               />
             ))}

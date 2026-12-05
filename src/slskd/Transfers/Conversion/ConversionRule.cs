@@ -932,7 +932,7 @@ public static class ConversionRule
     // the format names are read letter by letter or as a word, and both AIFF and ALAC begin with a vowel sound
     private static string Article(string name) => ("AEIOU".Contains(name[0], StringComparison.Ordinal) ? "an " : "a ") + name;
 
-    private static string Name(string format) => format switch
+    internal static string Name(string format) => format switch
     {
         AudioFormats.Alac => "ALAC",
         AudioFormats.WavPack => "WavPack",

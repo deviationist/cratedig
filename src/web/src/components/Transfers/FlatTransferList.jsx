@@ -1,5 +1,6 @@
 import { urlBase } from '../../config';
 import * as conversion from '../../lib/conversion';
+import { currentExtensionOf, currentNameOf } from '../../lib/conversionHistory';
 import { fileDragProps } from '../../lib/desktopApp';
 import * as shareLinks from '../../lib/shareLinks';
 import {
@@ -21,8 +22,6 @@ import {
   formatBytes,
   formatDuration,
   formatSeconds,
-  getFileExtension,
-  getFileName,
   offsetWithin,
   scrollParentOf,
 } from '../../lib/util';
@@ -39,6 +38,8 @@ import {
   SortRank,
   Timestamp,
 } from '../Shared';
+import ConvertedMark from './ConvertedMark';
+import CopiesMark from './CopiesMark';
 import MissingFileMark from './MissingFileMark';
 import ShowInFinderButton from './ShowInFinderButton';
 import TransferDetails from './TransferDetails';
@@ -198,7 +199,8 @@ const BpmCell = ({ row }) => {
  */
 const TEXT_COLUMNS = {
   attempts: (row) => row.attempts,
-  ext: (row) => getFileExtension(row.filename),
+  // the file as it is now, where a conversion replaced the one downloaded
+  ext: currentExtensionOf,
 
   // null until the server has read the file, and for one that is not audio --
   // formatSeconds would draw either as 00:00
@@ -621,7 +623,7 @@ const FlatTransferList = ({
     try {
       setRetrieving(row.id);
       await transfersLibrary.retrieveFile({
-        filename: getFileName(row.filename),
+        filename: currentNameOf(row),
         id: row.id,
         username: row.username,
       });
@@ -722,8 +724,10 @@ const FlatTransferList = ({
                 className="flatlist-name"
                 {...fileDragProps(row)}
               >
-                {getFileName(row.filename)}
+                {currentNameOf(row)}
               </span>
+              <ConvertedMark file={row} />
+              <CopiesMark file={row} />
               <RowBadge file={row} />
               <MissingFileMark file={row} />
             </div>
@@ -1162,7 +1166,12 @@ const FlatTransferList = ({
                         )}
                         <Popup
                           className="transfer-details-popup"
-                          content={<TransferDetails file={row} />}
+                          content={
+                            <TransferDetails
+                              file={row}
+                              retrievalEnabled={retrievalEnabled}
+                            />
+                          }
                           on="click"
                           popperModifiers={detailsPopperModifiers}
                           position="left center"
