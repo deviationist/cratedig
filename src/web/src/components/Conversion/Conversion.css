@@ -503,3 +503,16 @@
   border-top-width: 1px !important;
   border-radius: 0.28571429rem !important;
 }
+
+/* the header and the first group close together: Semantic's 17.5px header
+   padding and the content's 21px top padding left some 40px of nothing
+   between the title and the first group, height a tall dialog needs */
+.ui.modal.conversion-dialog > .header {
+  padding-top: 10px;
+  padding-bottom: 6px;
+  border-bottom: none;
+}
+
+.ui.modal.conversion-dialog > .content {
+  padding-top: 6px;
+}
