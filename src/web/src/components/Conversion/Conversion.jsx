@@ -203,9 +203,11 @@ const OUTCOME_ICONS = {
  * @param {object} params
  * @param {object} params.answer - The server's preview.
  * @param {string} params.name - The file's name.
+ * @param {boolean} [params.skipped] - Whether its group is skipped: it says
+ *   Skipped, with no reason under it.
  * @returns {object} The row.
  */
-export const PreviewRow = ({ answer, name }) => {
+export const PreviewRow = ({ answer, name, skipped = false }) => {
   const verdict = conversion.verdictOf(answer);
   const copy = verdict.kind === 'convert' ? answer.copy : null;
   const outcome = OUTCOME_ICONS[verdict.kind];
@@ -260,12 +262,12 @@ export const PreviewRow = ({ answer, name }) => {
                   name={outcome.name}
                 />
               )}
-              {verdict.title ?? 'Converted'}
+              {skipped ? 'Skipped' : verdict.title ?? 'Converted'}
             </span>
           )}
         </div>
       </div>
-      {verdict.reason && (
+      {verdict.reason && !skipped && (
         // the sentence above already says why a file is not converted
         <div
           aria-hidden={verdict.kind === 'convert' ? undefined : 'true'}
@@ -581,6 +583,10 @@ export const RuleNote = ({ rule, saved }) =>
     <span className="conversion-rule">Your saved choice</span>
   ) : null;
 
+// a group's classes: a skipped one fades all under its ways
+const groupClass = (skipped) =>
+  skipped ? 'conversion-group conversion-group-skipped' : 'conversion-group';
+
 // the Skip button's words, counted
 const skipWords = (count) =>
   count === 1 ? 'Skip this file' : `Skip these ${count} files`;
@@ -720,7 +726,7 @@ const ConvertGroup = ({
   const shown = target ? previews ?? left : left;
 
   return (
-    <Segment className="conversion-group">
+    <Segment className={groupClass(skipped)}>
       <div className="conversion-group-head">
         <span className="conversion-extension">
           {extension ? `.${extension}` : 'no extension'}
@@ -791,6 +797,7 @@ const ConvertGroup = ({
                 answer={answer}
                 key={answer.id}
                 name={names.get(answer.id) ?? answer.id}
+                skipped={skipped}
               />
             ))}
           </ul>
@@ -937,6 +944,10 @@ export const ConvertDialog = ({ files, onClose, options }) => {
     setChosen((previous) => ({ ...previous, [key]: choice }));
 
     const way = choice?.byRule ? null : choice?.mode;
+
+    if (way === 'device') {
+      choices.rememberDevice(choice.profile);
+    }
 
     if (way === 'format' || way === 'device') {
       setLastBy((previous) => ({

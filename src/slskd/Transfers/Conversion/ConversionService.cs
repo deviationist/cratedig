@@ -388,6 +388,14 @@ public class ConversionService
             Log.Warning("Could not convert download {Id}: {Message}", id, ex.Message);
             return Set(id, status with { State = ConversionStates.Failed, Message = ex.Message, Output = null });
         }
+        catch (OperationCanceledException)
+        {
+            // never left as converting: a row stuck there could not be queued again, since Enqueue skips what is
+            // queued or converting
+            Log.Information("Conversion of download {Id} was cancelled", id);
+            Set(id, status with { State = ConversionStates.Failed, Message = "cancelled", Output = null });
+            throw;
+        }
     }
 
     /// <summary>
@@ -423,17 +431,25 @@ public class ConversionService
                 var plan = ConversionRule.Decide(source, target);
                 var options = OptionsMonitor.CurrentValue;
 
-                // the name the copy would be given, as converting would choose it now
-                var name = plan.Copy is null
+                // the name the copy would be given, as converting would choose it now: where it replaces an original of
+                // its own format, the original's own name, which is free once the original is deleted (SettleOriginalAsync)
+                var placed = plan.Copy is null
                     ? null
-                    : Path.GetFileName(Place(
+                    : Place(
                         download.LocalFilename,
                         options.Directories.Downloads,
                         options.Transfers.Conversion,
                         plan.Extension,
-                        path => File.Exists(path) || System.IO.Directory.Exists(path)));
+                        path => File.Exists(path) || System.IO.Directory.Exists(path));
+                var keepsName = placed is not null
+                    && options.Transfers.Conversion.Original == "replace"
+                    && string.Equals(Path.GetExtension(download.LocalFilename), plan.Extension, StringComparison.OrdinalIgnoreCase);
+                var name = placed is null ? null : Path.GetFileName(keepsName ? download.LocalFilename : placed);
 
-                previews.Add(new ConversionPreview(id, plan.Outcome, plan.Reason, AudioSummary.Of(source), plan.Copy) { CopyName = name });
+                // audio the decision could not read (no rate or channels) has no summary worth showing: "0 kHz" is not a reading
+                var readable = source is not null && source.SampleRate > 0 && source.Channels > 0;
+
+                previews.Add(new ConversionPreview(id, plan.Outcome, plan.Reason, readable ? AudioSummary.Of(source) : null, plan.Copy) { CopyName = name });
             }
             catch (MediaToolException ex)
             {

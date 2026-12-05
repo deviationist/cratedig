@@ -1402,9 +1402,22 @@ namespace slskd
                 public string Format { get; init; } = "aiff";
 
                 /// <summary>
-                ///     Gets the formats of the files the single rule applies to; any other file is left as it is.
+                ///     The formats the single rule applies to when <see cref="From"/> names none.
                 /// </summary>
-                public string[] From { get; init; } = ["flac"];
+                public static readonly string[] DefaultFrom = ["flac"];
+
+                /// <summary>
+                ///     Gets the formats of the files the single rule applies to; any other file is left as it is. Unset,
+                ///     <see cref="DefaultFrom"/>. Null rather than that list by default: the configuration binder adds a
+                ///     list it reads to one already there, so a default list could never be replaced.
+                /// </summary>
+                public string[] From { get; init; } = null;
+
+                /// <summary>
+                ///     Gets the formats the single rule applies to, the default where none are named.
+                /// </summary>
+                [System.Text.Json.Serialization.JsonIgnore]
+                public string[] FromInEffect => From is { Length: > 0 } ? From : DefaultFrom;
 
                 /// <summary>
                 ///     Gets the highest sample rate of a copy, in Hz: a source above it comes down to it, and one at or
@@ -1438,7 +1451,7 @@ namespace slskd
                 /// <inheritdoc/>
                 public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
                 {
-                    var problems = slskd.Transfers.Conversion.ConversionTarget.Problems(Format, From, SampleRate, BitDepth).ToList();
+                    var problems = slskd.Transfers.Conversion.ConversionTarget.Problems(Format, FromInEffect, SampleRate, BitDepth).ToList();
 
                     if (Rules is { Length: > 0 })
                     {

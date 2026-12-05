@@ -147,7 +147,7 @@ public record ConversionTarget
             .Select(rule => new CustomRule(rule.From, rule.Format, rule.SampleRate, rule.BitDepth, rule.Bitrate ?? options.Bitrate))
             .ToList(),
         Format = options.Custom.Format,
-        From = options.Custom.From ?? [],
+        From = options.Custom.FromInEffect,
         SampleRate = options.Custom.SampleRate,
         BitDepth = options.Custom.BitDepth,
         Bitrate = options.Bitrate,

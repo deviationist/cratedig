@@ -453,6 +453,24 @@ describe('PreviewRow', () => {
     expect(shown.getAttribute('title')).toBe(name);
   });
 
+  it('says Skipped, with no reason under it, in a skipped group', () => {
+    expect.hasAssertions();
+
+    const html = renderToStaticMarkup(
+      <ul>
+        <PreviewRow
+          answer={{ copy: null, id: 'a', outcome: 'leave', reason: 'skipped' }}
+          name="Track.aiff"
+          skipped
+        />
+      </ul>,
+    );
+
+    // shown: Skipped in the after box, and no reason line
+    expect(part(html, 'conversion-after').textContent).toBe('Skipped');
+    expect(html).not.toContain('conversion-reason');
+  });
+
   it('names the copy in the after box, as the server would name it', () => {
     expect.hasAssertions();
 

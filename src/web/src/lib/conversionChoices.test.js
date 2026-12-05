@@ -14,7 +14,9 @@ import {
   normalise,
   ratesFor,
   readChoice,
+  readDevice,
   rememberChoice,
+  rememberDevice,
   ruleChoice,
   ruleFor,
   sourceCeilings,
@@ -483,5 +485,35 @@ describe('following a rule', () => {
     expect(
       changeFormat(followed, { sampleRate: 44_100 }).byRule,
     ).toBeUndefined();
+  });
+});
+
+describe('the device last picked', () => {
+  it('is kept apart from the saved choices, and is where Compatible with starts', () => {
+    const storage = memory();
+
+    expect(readDevice(storage)).toBeNull();
+
+    rememberDevice('pioneer-xdj-rx', storage);
+    rememberDevice('', storage);
+
+    expect(readDevice(storage)).toBe('pioneer-xdj-rx');
+    expect(storage.getItem(CHOICES_KEY)).toBeNull();
+
+    window.localStorage.setItem('slskd-conversion-device', 'serato-dj-pro');
+
+    try {
+      expect(
+        switchMode({
+          choice: LEAVE,
+          mode: 'device',
+          options: { target: 'custom' },
+          profiles: ['pioneer-xdj-rx', 'serato-dj-pro'],
+          type: 'flac',
+        }),
+      ).toEqual({ mode: 'device', profile: 'serato-dj-pro' });
+    } finally {
+      window.localStorage.removeItem('slskd-conversion-device');
+    }
   });
 });

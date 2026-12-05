@@ -24,6 +24,10 @@
 
 export const CHOICES_KEY = 'slskd-conversion-choices';
 
+// the device last picked under Compatible with, whatever the file type: where
+// that way starts next time, apart from any choice kept for a type
+export const DEVICE_KEY = 'slskd-conversion-device';
+
 /**
  * The formats a copy can be written in, in the order the dialog offers them.
  */
@@ -341,6 +345,36 @@ export const readChoice = (extension, { profiles, storage = store() } = {}) =>
   normalise(readAll(storage)[keyOf(extension)], profiles);
 
 /**
+ * The device last picked under Compatible with, or null.
+ * @param {object} [storage] - The store.
+ * @returns {?string} The profile's name.
+ */
+export const readDevice = (storage = store()) => {
+  try {
+    const value = storage?.getItem(DEVICE_KEY);
+    return typeof value === 'string' && value !== '' ? value : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Keeps the device just picked under Compatible with, for the next time
+ * that way is pressed, in any group.
+ * @param {string} profile - The profile's name.
+ * @param {object} [storage] - The store.
+ */
+export const rememberDevice = (profile, storage = store()) => {
+  if (typeof profile !== 'string' || profile === '') return;
+
+  try {
+    storage?.setItem(DEVICE_KEY, profile);
+  } catch {
+    // a full or blocked store loses only the convenience
+  }
+};
+
+/**
  * Whether a choice is saved for files of this extension.
  * @param {string} extension - The extension, without its dot.
  * @param {object} [storage] - The store.
@@ -461,10 +495,14 @@ export const switchMode = ({ choice, mode, options, profiles, type }) => {
   const configured = defaultChoice(options, profiles);
 
   if (mode === 'device') {
-    return configured.mode === 'device'
-      ? configured
-      : normalise({ mode: 'device', profile: profiles?.[0] }, profiles) ??
-          choice;
+    // the device last picked, else the one configured, else the first
+    return (
+      normalise({ mode: 'device', profile: readDevice() }, profiles) ??
+      (configured.mode === 'device'
+        ? configured
+        : normalise({ mode: 'device', profile: profiles?.[0] }, profiles)) ??
+      choice
+    );
   }
 
   const rule = ruleFor(options, type);
