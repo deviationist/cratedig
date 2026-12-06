@@ -603,6 +603,12 @@
   flex: 1 0 auto;
 }
 
+/* In a column the view's auto side margins (App.css) would shrink it to its
+   content; full width, up to the view's own cap, as on every other page */
+.app-content-body > .view:has(> .convert-page) {
+  width: 100%;
+}
+
 .convert-page {
   display: flex;
   flex-direction: column;
