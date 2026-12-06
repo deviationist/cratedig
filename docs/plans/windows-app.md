@@ -1,7 +1,7 @@
 # Plan: cratedig as a Windows app
 
-Status: proposed 2026-12-06; the owner started it the same day, from W1 and
-W2 (open question 1 settled as recommended). Slug `windows-app`. Base branch:
+Status: started 2026-12-06 (open question 1 settled as recommended). Done:
+W0 (measured, below), W1 and W2 (in `main`). Next: W3. Slug `windows-app`. Base branch:
 `main`.
 
 Builds on `docs/desktop-app-plan.md`, the Mac app's plan, and its sketch under
@@ -109,6 +109,21 @@ why. File names are the Mac's, in `macos/Sources/cratedig/`.
 | Time zone handed to the server (`SLSKD_WATCH_TIMEZONE`) | Carried over: `TimeZoneInfo.Local`, converted to an IANA name (`TimeZoneInfo.TryConvertWindowsIdToIanaId`) | The server expects IANA names. |
 | Settings stays open when the window closes | Carried over | |
 | Open Advanced (the System page) | Carried over | |
+
+### Measured in W0 (2026-12-06)
+
+The spike (branch `spike/windows-webview2`, not merged): a WPF window hosting
+WebView2 158 on Windows 11, with a test page, driven over remote desktop.
+
+| Question | Measured | So |
+|---|---|---|
+| What WebView2 plays as it is | WAV, FLAC, MP3, AAC in M4A, Ogg Vorbis, Opus in Ogg and in WebM. Refused: AIFF, ALAC in M4A, WMA, WavPack (APE not measured: no fixture could be made) | `player.originals` on Windows: the desktop preset's AIFF and M4A come out; the server transcodes them, to Opus in WebM (W2's ffmpeg has it) |
+| The level meter (`createMediaElementSource` into an `AnalyserNode`) | Reads every format that plays, about -61 dBFS from a -40 dB test tone; a muted element feeds silence, as in Chrome | The page's player and meter as they are; no native player (open question 4) |
+| Media Session and the keyboard's media keys | `navigator.mediaSession` with every action handler; the play and next keys arrive as `pause` and `nexttrack` | Carried over by the page with no shell code; Windows' media overlay itself not seen in a screenshot |
+| Drag a file out to Explorer | A page message, then `DragDrop.DoDragDrop` with a `FileDrop`: Explorer copies the file. At the press WPF's `Mouse.LeftButton` read Released while `GetAsyncKeyState` read down | The shell checks the button with `GetAsyncKeyState` |
+| Files and folders dropped on the page | The page sends the `File` objects with `chrome.webview.postMessageWithAdditionalObjects`; the host reads `CoreWebView2File.Path`: full paths, a folder marked as one. A dropped item's `FileSystemHandle` arrives as nothing | The page's own drop handling, as on the Mac; no drop area of the shell's own |
+| Memory and CPU | With the window open: about 400 MB working set, 130 MB private, across the shell and six WebView2 processes; idle CPU under 1% of one core. With the web view disposed, only the shell stays: 55 to 65 MB working set | As the Mac: dispose the web view when the window closes |
+| Starting a second copy | The second WebView2 on the same user data folder fails with `0x8007139F` | The single-instance rule above is required, not only tidy |
 
 ### What the page asks of the shell, and the rest
 
@@ -661,7 +676,8 @@ Ranked by how much they change the plan; each with a recommendation.
    the tempo helper's source question is settled, since the Foundation signs
    only builds with no closed components, and before handing the app to
    anyone who is not a friend.
-4. **A native player on Windows?** *Recommendation:* no, the page's own
+4. **A native player on Windows?** *Answered by W0: no.* The page's player,
+   meter and media keys work in WebView2. *Recommendation was:* no, the page's own
    player, unless W0 finds the meter, the tempo or the media keys broken in
    WebView2.
 5. **The page's menu as the title bar?** *Recommendation:* not in the first
