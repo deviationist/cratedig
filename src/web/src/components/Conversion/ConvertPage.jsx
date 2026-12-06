@@ -267,12 +267,13 @@ const HistoryTab = () => {
         <Header as="h4">Converted since the app started</Header>
         <Button
           basic
-          content="Clear"
+          content="Clear History"
           disabled={clearing}
+          icon="trash alternate outline"
           loading={clearing}
           onClick={clear}
           size="small"
-          title="Take the finished ones off this list; the copies stay where they are"
+          title="Take every finished conversion off this list; the copies and the originals stay where they are. One still converting stays until it ends."
         />
       </div>
       <ul className="conversion-progress-list">
@@ -280,6 +281,7 @@ const HistoryTab = () => {
           <ProgressRow
             file={file}
             key={file.id}
+            timing
           />
         ))}
       </ul>

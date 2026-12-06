@@ -32,6 +32,42 @@ export const collectFiles = (handler) => {
 };
 
 /**
+ * How long a bar stays full before the end state replaces it. Display only:
+ * the conversion, the batch's end, its toast and its notification are not
+ * held.
+ */
+export const HOLD_MS = 1_000;
+
+/**
+ * Tells whether a value has just changed in a way that is held for a moment:
+ * true for `HOLD_MS` after `starts(previous, next)` says so.
+ * @param {*} value - What is watched.
+ * @param {Function} starts - Given the previous and the new value, whether to hold.
+ * @returns {boolean} Whether it is held now.
+ */
+export const useHold = (value, starts) => {
+  const [previous, setPrevious] = useState(value);
+  const [holding, setHolding] = useState(false);
+
+  // adjusted while rendering, so the end state is never drawn first
+  if (previous !== value) {
+    setPrevious(value);
+    if (starts(previous, value)) setHolding(true);
+  }
+
+  useEffect(() => {
+    if (!holding) return undefined;
+
+    const timer = setTimeout(() => setHolding(false), HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [holding]);
+
+  return holding;
+};
+
+const isWaiting = (state) => state === 'queued' || state === 'converting';
+
+/**
  * The batch being converted, as the shared watcher last read it.
  * @returns {object|null} The batch: ids, files, ended.
  */
@@ -61,14 +97,60 @@ export const sentFrom = (responses) => {
 };
 
 /**
+ * A Show in Finder button for one file. Where the server says the file is gone
+ * (`exists` is false), the button is off and says why on hover; it never opens
+ * Finder on a missing path.
+ * @param {object} params
+ * @param {boolean} [params.exists] - Whether the file is still there; unknown counts as there.
+ * @param {string} params.path - The file's path.
+ * @param {string} params.words - The button's words.
+ * @param {string} [params.icon] - Its icon.
+ * @param {string} [params.tip] - What hovering says while the file is there; its path by default.
+ * @returns {object} The button.
+ */
+const FinderButton = ({
+  exists,
+  icon = 'folder open outline',
+  path,
+  tip,
+  words,
+}) => {
+  const gone = exists === false;
+
+  return (
+    <Button
+      className="conversion-progress-finder"
+      content={words}
+      disabled={gone}
+      icon={icon}
+      onClick={() => {
+        if (!gone) showInFinder(path);
+      }}
+      title={gone ? 'This file was moved or deleted' : tip ?? path}
+      type="button"
+    />
+  );
+};
+
+/**
  * One file's line: its name, where its conversion stands with a bar while it
  * converts, the reason where it failed, and Show in Finder for the copy.
+ * A file that has just finished keeps its full bar for `HOLD_MS` before the
+ * line shows it done; a failure shows at once.
  * @param {object} params
  * @param {object} params.file - The server's file, with its `conversion`.
+ * @param {boolean} [params.timing] - Whether to show when it ended and how long it took.
  * @returns {object} The line.
  */
-export const ProgressRow = ({ file }) => {
-  const status = file.conversion;
+export const ProgressRow = ({ file, timing = false }) => {
+  const holding = useHold(
+    file.conversion?.state,
+    (was, now) => isWaiting(was) && now === 'done',
+  );
+  const status = holding
+    ? { ...file.conversion, progress: 1, state: 'converting' }
+    : file.conversion;
+  const when = timing ? conversion.describeTiming(file.conversion) : null;
   const shown = conversion.describeStatus({ status });
   const done = status?.state === 'done' && status.output;
   const converting = status?.state === 'converting';
@@ -105,16 +187,41 @@ export const ProgressRow = ({ file }) => {
             {shown.tip}
           </div>
         )}
+        {when && (
+          <div
+            className="conversion-progress-state conversion-progress-timing"
+            title={when.title}
+          >
+            {when.text}
+          </div>
+        )}
       </div>
       {done && canShowInFinder() && (
-        <Button
+        <Button.Group
           basic
-          className="conversion-progress-finder"
-          content="Show in Finder"
-          onClick={() => showInFinder(status.output)}
-          size="mini"
-          type="button"
-        />
+          className="conversion-progress-actions"
+          size="small"
+        >
+          <FinderButton
+            exists={file.copyExists}
+            path={status.output}
+            tip={
+              timing && file.path
+                ? `Show the copy in Finder: ${status.output}`
+                : undefined
+            }
+            words={timing && file.path ? 'Copy' : 'Show in Finder'}
+          />
+          {timing && file.path && (
+            <FinderButton
+              exists={file.originalExists}
+              icon="file audio outline"
+              path={file.path}
+              tip={`Show the original in Finder: ${file.path}`}
+              words="Original"
+            />
+          )}
+        </Button.Group>
       )}
     </li>
   );
@@ -142,16 +249,27 @@ const batchColour = ({ ended, failed }) => {
  */
 export const BatchProgress = ({ ended, files }) => {
   const summary = conversion.batchSummary(files);
+  // a batch that ended without a failure keeps its full bar for a moment
+  const holding = useHold(
+    ended ? 'ended' : 'running',
+    (was, now) => was === 'running' && now === 'ended' && summary.failed === 0,
+  );
+  const shown = holding
+    ? { ...summary, ended: summary.total - 1, part: 1 }
+    : summary;
 
   return (
     <div className="conversion-batch">
       <div className="conversion-batch-words">
-        {conversion.describeBatch(summary)}
+        {conversion.describeBatch(shown)}
       </div>
       <Progress
         className="conversion-batch-bar"
-        color={batchColour({ ended, failed: summary.failed })}
-        percent={Math.round(summary.part * 100)}
+        color={batchColour({
+          ended: ended && !holding,
+          failed: summary.failed,
+        })}
+        percent={Math.round(shown.part * 100)}
         size="small"
       />
     </div>

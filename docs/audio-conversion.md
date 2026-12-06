@@ -497,7 +497,7 @@ always run there.
 | `POST /api/v0/conversions` `{ "ids": [...], "target": {...}, "directory": "..." }` | read/write | Queue downloads, and registered files that are not downloads, by id (`directory`: see *Files that are not downloads*), for `target` or, without one, the configured target. 202 with `queued` (queued now, or already queued or converting) and `refused` (`id`, `reason`: no such download, not finished, file gone, not an audio file in the downloads directory). 400 for a body that is not ids, more than 1000, or a target that cannot be met (below). 404 while conversion is off. |
 | `POST /api/v0/conversions/preview` `{ "ids": [...], "target": {...} }` | read/write | What converting each would do for `target` (or the configured one), without converting: `outcome` (`convert`, `leave`, `refuse`, or null where it cannot be converted at all), `reason`, `source` and `copy` summaries. A probe per file, so at most 100 per request. 400 as above. |
 | `POST /api/v0/conversions/files` `{ "paths": [...] }` | administrator | Register files that are not downloads, and the audio files under folders, to convert by id. 200 with `files` (`id`, `path`, `name`; a folder's in name order, at most 1000 in all) and `refused` (`path`, `reason`: not an absolute path, no such file or folder, not an audio file conversion reads, no audio files in it, more than 1000 files). 400 for a body with no paths. 404 unless `enabled` and `files` are on. |
-| `GET /api/v0/conversions/files` | read/write | The registered files, each with `conversion`, where its conversion stands (null before one is asked for), with `progress` (0 to 1) while it converts. 404 as above. |
+| `GET /api/v0/conversions/files` | read/write | The registered files, each with `conversion`, where its conversion stands (null before one is asked for), with `progress` (0 to 1) while it converts, and `startedAt` (when it began converting) and `endedAt` (when it became done or failed), both UTC and null until they happen, kept through later changes. Each file also says whether it is still there, checked with `File.Exists` when the list is answered: `originalExists` for the file at `path`, and `copyExists` for the copy at `conversion.output` (null while there is no copy). The same `startedAt` and `endedAt` are on the `conversion` of a download's row. 404 as above. |
 | `DELETE /api/v0/conversions/files` | read/write | Forget the registered files whose conversion has ended, and their statuses: Convert's History, cleared. Those waiting or converting stay; the copies are never touched. 200 with how many. 404 as above. |
 | `GET /api/v0/conversions/profiles` | any | The device profiles, sorted by label (case ignored), each in full (shape below). Answered whether conversion is on or not. |
 
@@ -919,9 +919,21 @@ converted files is planned.
   the page while there are files (nothing shows when the list is empty);
   "Convert N files" opens the dialog with the whole list. Below the list, the
   batch converting now. **History** (`/convert/history`): what was
-  converted since the app started, each with Show in Finder, until Clear
+  converted since the app started, until Clear
   (`DELETE /conversions/files`) forgets those that have ended; their copies
-  stay. The Downloads header's convert button opens this page.
+  stay. Each finished row shows when it ended and how long it took ("15:42 ·
+  took 3.2 s"; under 10 s one decimal, then whole seconds, then "1 min 12 s"),
+  with the exact start and end, with seconds, in its tooltip; a failed row
+  shows the time it failed. Each row has Show in Finder for the copy and Show
+  original in Finder for the file it was made from. A file that was moved or
+  deleted since (`copyExists` or `originalExists` false) has its button off,
+  with the tooltip "This file was moved or deleted"; Finder is never opened on
+  a missing path. The same holds for Show in Finder in the progress dialog.
+  A file's bar fills to 100% and stays about a second (`HOLD_MS`) before the
+  row shows it done, and the batch bar likewise before its final colour and
+  words; this is display only and delays nothing. A failure shows at once.
+  For downloads, the persisted history does not store the elapsed time (that
+  would need a new column); the live status carries `startedAt` and `endedAt`. The Downloads header's convert button opens this page.
 - Then everything is as it is for downloads: your rule, an exact format, or a
   device; never upwards; tags and cover carried over.
 - Dropping files on the Dock icon, or "Open With" cratedig in Finder

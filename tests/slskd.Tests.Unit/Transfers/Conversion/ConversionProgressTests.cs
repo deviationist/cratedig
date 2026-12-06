@@ -32,6 +32,7 @@
 
 namespace slskd.Tests.Unit.Transfers.Conversion;
 
+using System;
 using System.Collections.Generic;
 using System.Text;
 using System.Threading.Tasks;
@@ -92,5 +93,51 @@ public class ConversionProgressTests : ConversionTestBase
         Assert.Equal(ConversionStates.Done, status.State);
         Assert.InRange(reached ?? 0, 0.9, 1.0);
         Assert.Null(status.Progress);
+    }
+
+    [Fact]
+    public async Task A_conversion_stamps_when_it_started_and_ended_and_keeps_both()
+    {
+        if (!HaveFfmpeg())
+        {
+            return;
+        }
+
+        var download = Finished(Flac("01 Tone.flac"));
+        DateTime? started = null;
+        DateTime? endedBefore = null;
+        ConversionService service = null;
+        var tool = new HookedTool
+        {
+            OnConvert = async (real, input, output, arguments, token) =>
+            {
+                await real();
+                started = service.StatusOf(download.Id).StartedAt;
+                endedBefore = service.StatusOf(download.Id).EndedAt;
+            },
+        };
+        service = Service(new() { Enabled = true, Custom = new() { Format = "wav" } }, tool);
+        var before = DateTime.UtcNow;
+
+        var status = await service.ConvertAsync(download.Id);
+
+        Assert.Equal(ConversionStates.Done, status.State);
+        Assert.NotNull(started);
+        Assert.Null(endedBefore);
+        Assert.Equal(started, status.StartedAt);
+        Assert.InRange(status.StartedAt.Value, before, status.EndedAt.Value);
+        Assert.Equal(status.At, status.EndedAt);
+    }
+
+    [Fact]
+    public async Task A_conversion_that_cannot_start_has_an_end_but_no_start()
+    {
+        var service = Service(new() { Enabled = true });
+
+        var status = await service.ConvertAsync(System.Guid.NewGuid());
+
+        Assert.Equal(ConversionStates.Failed, status.State);
+        Assert.Null(status.StartedAt);
+        Assert.NotNull(status.EndedAt);
     }
 }

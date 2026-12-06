@@ -107,6 +107,16 @@ public record ConversionStatus
     public DateTime At { get; init; }
 
     /// <summary>
+    ///     Gets when the conversion started, that is when the state became converting; null until it has.
+    /// </summary>
+    public DateTime? StartedAt { get; init; }
+
+    /// <summary>
+    ///     Gets when the conversion ended, that is when the state became done or failed; null until it has.
+    /// </summary>
+    public DateTime? EndedAt { get; init; }
+
+    /// <summary>
     ///     Gets the source as it was probed, lossless or lossy, once it has been.
     /// </summary>
     public AudioSummary Source { get; init; }
@@ -743,7 +753,19 @@ public class ConversionService
 
     private ConversionStatus Set(Guid id, ConversionStatus status)
     {
-        status = status with { At = DateTime.UtcNow };
+        var now = DateTime.UtcNow;
+        status = status with { At = now };
+
+        if (status.State == ConversionStates.Converting && status.StartedAt is null)
+        {
+            status = status with { StartedAt = now };
+        }
+
+        if (status.State is ConversionStates.Done or ConversionStates.Failed)
+        {
+            status = status with { EndedAt = now };
+        }
+
         Statuses[id] = status;
         return status;
     }
