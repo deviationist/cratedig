@@ -302,6 +302,25 @@ connections. Facts that shape the plan:
 - **Nothing can add the rule at install time**: Velopack's installer and its
   hooks are not elevated and show no window.
 
+**Measured on the test VM (2026-12-06, Windows 11, W4's build, a network
+whose profile is Private):**
+
+- The prompt names the server program, `cratedig\server\slskd.exe`, as
+  "cratedig server", and shows **Publisher: JP Dillingham**: the server
+  assembly's Company field, inherited from upstream. A cratedig build should
+  name cratedig there (to decide with W8's packaging).
+- The dialog asks to "allow public and private networks", yet whichever
+  button is pressed, Windows creates **two inbound rules** for the program
+  (TCP and UDP), named "cratedig server", **for the current profile only**
+  (`Profiles=2`, Private).
+- **Cancel** makes them Block rules (`Action=0`); **Allow** makes them Allow
+  rules (`Action=1`). With the rules deleted, the next start of the server
+  asks again.
+- `HNetCfg.FwPolicy2` lists them by `ApplicationName`, the full path
+  (read from an administrator session; an ordinary user's read is still to
+  measure).
+- The web UI on `127.0.0.1` caused no prompt.
+
 So: setup's sharing screen says, before the server first starts with an
 account, that Windows will ask and that Allow is the answer. Settings'
 Network reads the rules for the server's path (`INetFwPolicy2`, through its
@@ -543,6 +562,19 @@ minute; a link to another site opens the browser.
 
 **Done when** those checks pass and the app runs a day on the VM with a test
 account without a restart.
+
+**Checked on the test VM (2026-12-06):** the window opens logged in, with
+the banner and `platform: 'windows'`; the server runs in the job
+(`inJob: true`); the UI listens on `127.0.0.1` only; a killed server is back
+in 2 s; ending the shell during a conversion leaves no server, ffmpeg or
+WebView2 process; closing the window ends WebView2's processes within 2 s
+while the server runs on, with the once-only notice; a second launch shows
+the first window (one process); Ctrl+2, Ctrl+3, Ctrl+F, Alt+Left and
+Ctrl+comma act; a file dropped on the page opens Convert with it; a link to
+another site opens the browser and the window stays; Quit from the tray
+stops everything in 0.4 s ("server exited with code 0, as asked"). The day
+run with an account is left for later: it needs a Soulseek account of its
+own, as the owner's app uses the test account.
 
 ### W5: setup and Settings
 
