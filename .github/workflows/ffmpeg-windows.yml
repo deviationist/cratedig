@@ -1,0 +1,139 @@
+name: ffmpeg for Windows
+
+# Builds the ffmpeg and ffprobe the Windows app ships (bin/build-ffmpeg-windows, cross-compiled with mingw-w64 on
+# Ubuntu), then runs them on Windows: the licence they report, the formats the server reads and writes, Opus in WebM,
+# and a path over 260 characters.
+
+on:
+  pull_request:
+    paths:
+      - bin/build-ffmpeg-windows
+      - .github/workflows/ffmpeg-windows.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ffmpeg-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the compiler and build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mingw-w64 make pkg-config xz-utils curl
+
+      - name: Build
+        run: bin/build-ffmpeg-windows --output "$RUNNER_TEMP/ffmpeg"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-windows
+          path: ${{ runner.temp }}/ffmpeg
+          if-no-files-found: error
+
+  check:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ffmpeg-windows
+          path: ffmpeg
+
+      - name: Size, notices and licence
+        run: |
+          ls -la ffmpeg
+          for f in ffmpeg.exe ffprobe.exe; do
+            size=$(stat -c %s "ffmpeg/$f")
+            echo "$f: $size bytes"
+            test "$size" -lt $((20 * 1024 * 1024)) || { echo "::error::$f is 20 MB or more"; exit 1; }
+          done
+          for f in LICENSE.md COPYING.LGPLv2.1 COPYING.LAME COPYING.OPUS COPYING.MINGW-W64 SOURCE.txt; do
+            test -s "ffmpeg/$f" || { echo "::error::$f is missing or empty"; exit 1; }
+          done
+          ./ffmpeg/ffmpeg.exe -buildconf
+          conf=$(./ffmpeg/ffmpeg.exe -buildconf)
+          if echo "$conf" | grep -Eq -- '--enable-(gpl|nonfree|version3)'; then
+            echo "::error::the build is not LGPL v2.1"
+            exit 1
+          fi
+          echo "$conf" | grep -q -- '--enable-libmp3lame'
+          echo "$conf" | grep -q -- '--enable-libopus'
+          ./ffmpeg/ffmpeg.exe -version | tee version.txt
+          ./ffmpeg/ffprobe.exe -version
+
+      - name: Fixture
+        run: |
+          mkdir fixtures
+          python - <<'EOF'
+          import math, struct, wave
+          rate = 44100
+          with wave.open('fixtures/in.wav', 'wb') as w:
+              w.setnchannels(2)
+              w.setsampwidth(2)
+              w.setframerate(rate)
+              frames = bytearray()
+              for i in range(rate):
+                  v = int(12000 * math.sin(2 * math.pi * 440 * i / rate))
+                  frames += struct.pack('<hh', v, v)
+              w.writeframes(bytes(frames))
+          EOF
+          ls -la fixtures
+
+      - name: Opus in WebM
+        run: |
+          ff=./ffmpeg/ffmpeg.exe
+          $ff -hide_banner -loglevel error -i fixtures/in.wav -c:a libopus -b:a 96k -f webm fixtures/out.webm
+          ./ffmpeg/ffprobe.exe -v error -show_entries stream=codec_name,sample_rate,channels -of default=nw=1 fixtures/out.webm | tee probe.txt
+          grep -q 'codec_name=opus' probe.txt
+          $ff -hide_banner -loglevel error -i fixtures/out.webm -f hash -hash sha256 -
+
+      - name: One decode per format
+        run: |
+          ff=./ffmpeg/ffmpeg.exe
+          $ff -hide_banner -loglevel error -i fixtures/in.wav -c:a pcm_s24le fixtures/pcm.wav
+          $ff -hide_banner -loglevel error -i fixtures/in.wav -c:a pcm_s16be fixtures/pcm.aiff
+          $ff -hide_banner -loglevel error -i fixtures/in.wav -c:a flac fixtures/a.flac
+          $ff -hide_banner -loglevel error -i fixtures/in.wav -c:a libmp3lame -b:a 128k fixtures/a.mp3
+          $ff -hide_banner -loglevel error -i fixtures/in.wav -c:a alac fixtures/alac.m4a
+          $ff -hide_banner -loglevel error -i fixtures/in.wav -c:a aac -b:a 128k fixtures/aac.m4a
+          for f in pcm.wav pcm.aiff a.flac a.mp3 alac.m4a aac.m4a; do
+            echo "== $f"
+            ./ffmpeg/ffprobe.exe -v error -show_entries stream=codec_name,duration -of default=nw=1 "fixtures/$f"
+            # decode to PCM and hash it; an empty or failed decode fails the step
+            $ff -hide_banner -loglevel error -i "fixtures/$f" -f hash -hash sha256 - | tee hash.txt
+            grep -q '^SHA256=' hash.txt
+          done
+
+      - name: Path over 260 characters
+        shell: pwsh
+        run: |
+          Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -Value 1 -Type DWord
+          $dir = Join-Path $env:RUNNER_TEMP 'long'
+          while ($dir.Length -lt 290) { $dir = Join-Path $dir 'a-folder-with-a-longish-name' }
+          [System.IO.Directory]::CreateDirectory("\\?\$dir") | Out-Null
+          $in = "$dir\in.wav"
+          [System.IO.File]::Copy("$PWD\fixtures\in.wav", "\\?\$in")
+          Write-Host "path length: $($in.Length)"
+          $ff = "$PWD\ffmpeg\ffmpeg.exe"
+          $probe = "$PWD\ffmpeg\ffprobe.exe"
+          # the path as the server passes it, with no prefix of its own
+          & $probe -v error -show_entries stream=codec_name -of default=nw=1 $in
+          if ($LASTEXITCODE -ne 0) { throw "ffprobe could not open the long path" }
+          & $ff -hide_banner -loglevel error -i $in -c:a flac "$dir\out.flac"
+          if ($LASTEXITCODE -ne 0) { throw "ffmpeg could not read or write the long path" }
+          if (-not [System.IO.File]::Exists("\\?\$dir\out.flac")) { throw "no output at the long path" }

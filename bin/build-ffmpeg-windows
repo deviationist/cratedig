@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# Builds the ffmpeg and ffprobe the Windows app ships, from source, cross-compiled on Linux with mingw-w64.
+#
+# The same configuration as bin/build-ffmpeg-macos (LGPL only, no --enable-gpl, and only what the server asks of it:
+# decoding, probing, hashing and the formats audio conversion writes), with two additions: libopus and the webm muxer,
+# because Chromium asks the server for Opus in WebM and the Mac's ffmpeg has neither. Two differences from the Mac's:
+# no zlib (mingw-w64 has none, and only compressed headers in Matroska and MP4 need it), and ffmpeg's own Windows
+# threads instead of pthreads, so the binaries need no winpthread DLL.
+#
+# Two libraries from outside ffmpeg, both built from source here and linked in statically: LAME (MP3, LGPL) and Opus
+# (BSD-3-Clause). Nothing else is linked but Windows' own DLLs (kernel32, msvcrt and the like), so the binaries run
+# on any Windows the app supports.
+#
+# Needs on the Ubuntu runner: mingw-w64, make, pkg-config, xz-utils, curl.
+set -euo pipefail
+
+FFMPEG_VERSION=9.1
+FFMPEG_SHA256=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
+# from the LAME project's own downloads (lame.sourceforge.io); the checksum is also Homebrew's for the same release
+LAME_VERSION=4.0
+LAME_SHA256=3df5124d5ad3a98312ffd7ba6a9b36230e4f8a3e66d3ce0f425e336c32d216eb
+# from opus-codec.org/downloads, which links the Xiph download server and lists this checksum (the server's own
+# SHA256SUMS.txt has it too)
+OPUS_VERSION=1.6.1
+OPUS_SHA256=6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
+
+TARGET=x86_64-w64-mingw32
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$root/dist/windows/.build
+out=$root/dist/windows/ffmpeg
+
+while test $# -gt 0; do
+  case "$1" in
+    -h|--help)
+      echo 'options:'
+      echo '-h, --help          show help'
+      echo '--output            where ffmpeg.exe and ffprobe.exe go. defaults to dist/windows/ffmpeg'
+      exit 0
+      ;;
+    --output)
+      shift
+      out=$1
+      shift
+      ;;
+    *)
+      echo "error: unknown option $1"
+      exit 1
+      ;;
+  esac
+done
+
+if [ "$(uname -s)" != Linux ]; then
+  echo "error: this builds the Windows app's ffmpeg, and runs on Linux (an Ubuntu runner)"
+  exit 1
+fi
+
+for tool in "$TARGET-gcc" "$TARGET-strip" make pkg-config curl xz sha256sum; do
+  command -v "$tool" > /dev/null || { echo "error: $tool is not installed (apt: mingw-w64 make pkg-config xz-utils curl)"; exit 1; }
+done
+
+mkdir -p "$work/download" "$out"
+out=$(cd "$out" && pwd)
+
+fetch() { # name, url, sha256, file
+  if [ ! -f "$4" ]; then
+    printf '\n%s\n' "downloading $1"
+    curl -fsSL "$2" -o "$4.part"
+    mv "$4.part" "$4"
+  fi
+  echo "$3  $4" | sha256sum -c -
+}
+
+FFMPEG_URL=https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz
+LAME_URL=https://downloads.sourceforge.net/project/lame/lame/$LAME_VERSION/lame-$LAME_VERSION.tar.gz
+OPUS_URL=https://downloads.xiph.org/releases/opus/opus-$OPUS_VERSION.tar.gz
+
+tarball=$work/download/ffmpeg-$FFMPEG_VERSION.tar.xz
+lame_tarball=$work/download/lame-$LAME_VERSION.tar.gz
+opus_tarball=$work/download/opus-$OPUS_VERSION.tar.gz
+
+fetch "ffmpeg $FFMPEG_VERSION" "$FFMPEG_URL" "$FFMPEG_SHA256" "$tarball"
+fetch "LAME $LAME_VERSION" "$LAME_URL" "$LAME_SHA256" "$lame_tarball"
+fetch "Opus $OPUS_VERSION" "$OPUS_URL" "$OPUS_SHA256" "$opus_tarball"
+
+build=$work/x86_64
+prefix=$build/prefix
+lame_src=$build/lame-$LAME_VERSION
+opus_src=$build/opus-$OPUS_VERSION
+src=$build/ffmpeg-$FFMPEG_VERSION
+jobs=$(nproc)
+
+rm -rf "$build"
+mkdir -p "$build"
+tar -xzf "$lame_tarball" -C "$build"
+tar -xzf "$opus_tarball" -C "$build"
+tar -xf "$tarball" -C "$build"
+
+# LAME first, as a static library in the prefix ffmpeg is pointed at: the library alone, as on the Mac
+printf '\n%s\n' "LAME"
+(
+  cd "$lame_src"
+  CFLAGS="-O2 -Wno-implicit-function-declaration" \
+    ./configure --prefix="$prefix" --host=$TARGET --enable-static --disable-shared \
+      --disable-frontend --disable-decoder --disable-gtktest --disable-dependency-tracking \
+    > "$build/lame-configure.log" 2>&1 || { tail -40 "$build/lame-configure.log"; exit 1; }
+  make -j"$jobs" install > "$build/lame-make.log" 2>&1 || { tail -40 "$build/lame-make.log"; exit 1; }
+)
+
+# then Opus: the library, without its docs, its command line tools or its tests
+printf '\n%s\n' "Opus"
+(
+  cd "$opus_src"
+  ./configure --prefix="$prefix" --host=$TARGET --enable-static --disable-shared \
+    --disable-doc --disable-extra-programs --disable-dependency-tracking \
+    > "$build/opus-configure.log" 2>&1 || { tail -40 "$build/opus-configure.log"; exit 1; }
+  make -j"$jobs" install > "$build/opus-make.log" 2>&1 || { tail -40 "$build/opus-make.log"; exit 1; }
+)
+
+cd "$src"
+
+# what the player and comparison decode. generous on purpose: a decoder is small, and a missing one is a track that
+# will not play. image decoders are for embedded cover art, which ffprobe looks at while probing
+decoders=(
+  'pcm_*' 'adpcm_*'
+  mp1 mp1float mp2 mp2float mp3 mp3float mp3adu mp3adufloat mp3on4 mp3on4float
+  flac alac aac aac_fixed aac_latm als
+  vorbis opus
+  wmav1 wmav2 wmapro wmalossless wmavoice
+  ape wavpack tta tak
+  ac3 ac3_fixed eac3 dca truehd mlp
+  mjpeg png
+)
+
+join() { local IFS=,; echo "$*"; }
+
+printf '\n%s\n' "configure"
+PKG_CONFIG_PATH="$prefix/lib/pkgconfig" ./configure \
+  --prefix="$build/ffmpeg-prefix" \
+  --target-os=mingw32 --arch=x86_64 --cross-prefix=$TARGET- \
+  --enable-cross-compile --disable-x86asm \
+  --pkg-config=pkg-config --pkg-config-flags=--static \
+  --extra-cflags="-I$prefix/include" \
+  --extra-ldflags="-L$prefix/lib -static" \
+  --enable-static --disable-shared \
+  --disable-pthreads --enable-w32threads \
+  --disable-autodetect --enable-libmp3lame --enable-libopus \
+  --disable-everything --disable-doc --disable-debug --disable-network \
+  --disable-avdevice --enable-swscale --disable-ffplay \
+  --enable-ffmpeg --enable-ffprobe \
+  --enable-protocol=file,pipe \
+  --enable-demuxer=mp3,flac,aiff,wav,w64,mov,aac,ogg,ape,asf,wv,matroska \
+  --enable-decoder="$(join "${decoders[@]}")" \
+  --enable-parser=mpegaudio,flac,aac,aac_latm,vorbis,opus,ac3,dca,mlp,mjpeg,png \
+  --enable-encoder=aac,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_s16be,pcm_s24be,pcm_s32be,flac,alac,mjpeg,libmp3lame,libopus \
+  --enable-muxer=mp4,ipod,aiff,wav,flac,mp3,pcm_s16le,pcm_s32le,pcm_f32le,hash,webm \
+  --enable-filter=aresample,aformat,anull,atrim,asetnsamples,scale \
+  --enable-bsf=aac_adtstoasc \
+  | tee "$build/configure.log" | sed -n '/^License:/p'
+
+printf '\n%s\n' "make"
+make -j"$jobs" > "$build/make.log" 2>&1 || { tail -40 "$build/make.log"; exit 1; }
+
+for tool in ffmpeg ffprobe; do
+  cp "${tool}.exe" "$out/$tool.exe"
+  "$TARGET-strip" "$out/$tool.exe"
+done
+
+# the LGPL asks that the licence, and where the source is, travel with the binaries: ffmpeg's, LAME's and Opus's,
+# and the notice of the mingw-w64 runtime that is linked in (the package's copyright file lists its licences)
+cp LICENSE.md COPYING.LGPLv2.1 "$out/"
+cp "$lame_src/COPYING" "$out/COPYING.LAME"
+cp "$opus_src/COPYING" "$out/COPYING.OPUS"
+mingw_notice=/usr/share/doc/mingw-w64-x86-64-dev/copyright
+if [ ! -f "$mingw_notice" ]; then
+  echo "error: $mingw_notice is missing (apt: mingw-w64)"
+  exit 1
+fi
+cp "$mingw_notice" "$out/COPYING.MINGW-W64"
+mingw_version=$(dpkg-query -W -f='${Version}' mingw-w64-x86-64-dev)
+gcc_version=$("$TARGET-gcc" -dumpfullversion)
+cat > "$out/SOURCE.txt" <<EOF
+ffmpeg $FFMPEG_VERSION, built from $FFMPEG_URL
+(sha256 $FFMPEG_SHA256) by bin/build-ffmpeg-windows in https://github.com/deviationist/cratedig,
+which holds the exact configuration. Licensed under the LGPL v2.1 or later; see COPYING.LGPLv2.1.
+
+It includes LAME $LAME_VERSION, built from
+$LAME_URL
+(sha256 $LAME_SHA256) by the same script and linked in statically. Licensed under the LGPL; see COPYING.LAME.
+
+It includes Opus (libopus) $OPUS_VERSION, built from
+$OPUS_URL
+(sha256 $OPUS_SHA256) by the same script and linked in statically. Licensed under the BSD 3-clause licence; see
+COPYING.OPUS.
+
+It was compiled with mingw-w64 (Ubuntu package mingw-w64-x86-64-dev $mingw_version, gcc $gcc_version), whose runtime
+and headers are linked in statically. Their licences are in COPYING.MINGW-W64.
+EOF
+
+printf '\n%s\n' "$out"
+ls -la "$out"
+echo "DLLs the binaries import:"
+"$TARGET-objdump" -p "$out/ffmpeg.exe" | sed -n 's/^\s*DLL Name: //p' | sort -u
+
+printf '\n%s\n' "ffmpeg built"
