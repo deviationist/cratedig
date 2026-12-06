@@ -716,6 +716,12 @@ What the slice decided beyond the tables and the notes:
   the drag and for two seconds after (`DragGuard`).
 - **The pickers and the drag** start after the page's message has been
   answered, not inside WebView2's event: each runs a message loop of its own.
+- **The pickers open** in the folder last chosen from in the same run, or
+  in the user's Music folder, never in the process's working folder. Choose
+  Files offers "Audio files" first, then "All files"; the extensions are
+  listed once, in `Core` (`FilePickers.AudioExtensions`), after the formats
+  the server reads (`AudioFormats.Readable`), since the app shares no code
+  with the server.
 - **Choose Files offers files only.** A folder is dropped on the window. A
   second item for a folder needs a change to the page, and is left for later.
 - **Show in folder** selects the file, or, when it has gone, its folder in

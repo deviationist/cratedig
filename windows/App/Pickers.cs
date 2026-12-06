@@ -30,8 +30,11 @@
 //   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 // </copyright>
 
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Windows;
+using Cratedig.Desktop;
 using Microsoft.Win32;
 
 namespace Cratedig.Shell;
@@ -43,6 +46,9 @@ namespace Cratedig.Shell;
 /// </summary>
 internal static class Pickers
 {
+    /// <summary>The folder last chosen from in this run: the next picker opens there.</summary>
+    private static string? last;
+
     /// <summary>The files to convert, or none where the dialog was closed.</summary>
     public static IReadOnlyList<string> FilesToConvert(Window owner)
     {
@@ -51,10 +57,18 @@ internal static class Pickers
             Title = "Choose audio files to convert. The originals are kept.",
             Multiselect = true,
             CheckFileExists = true,
-            Filter = "All files|*.*",
+            Filter = FilePickers.ConvertFilter,
+            FilterIndex = 1,
         };
+        Start(dialog);
 
-        return Shown(dialog, owner) ? dialog.FileNames : [];
+        if (!Shown(dialog, owner) || dialog.FileNames.Length == 0)
+        {
+            return [];
+        }
+
+        last = Path.GetDirectoryName(dialog.FileNames[0]) ?? last;
+        return dialog.FileNames;
     }
 
     /// <summary>The folder the copies go in, or null where none was chosen.</summary>
@@ -65,8 +79,25 @@ internal static class Pickers
             Title = "Choose the folder the copies go in.",
             Multiselect = false,
         };
+        Start(dialog);
 
-        return Shown(dialog, owner) && dialog.FolderName is { Length: > 0 } folder ? folder : null;
+        if (!Shown(dialog, owner) || dialog.FolderName is not { Length: > 0 } folder)
+        {
+            return null;
+        }
+
+        last = folder;
+        return folder;
+    }
+
+    /// <summary>Opens <paramref name="dialog"/> where the last one was used, or in the user's Music folder.</summary>
+    private static void Start(CommonItemDialog dialog)
+    {
+        var folder = FilePickers.StartFolder(last, Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), Directory.Exists);
+        if (folder is not null)
+        {
+            dialog.InitialDirectory = folder;
+        }
     }
 
     private static bool Shown(CommonDialog dialog, Window owner)

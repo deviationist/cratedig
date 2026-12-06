@@ -295,6 +295,50 @@ public sealed class IntegrationTests
         Assert.IsType<PageRequest.ChooseFolder>(PageMessages.Parse("""{"action": "chooseFolder"}"""));
     }
 
+    // ---- the file pickers ----
+
+    [Fact]
+    public void The_picker_offers_audio_files_first_then_all_files()
+    {
+        var parts = FilePickers.ConvertFilter.Split('|');
+
+        Assert.Equal(4, parts.Length);
+        Assert.Equal("Audio files", parts[0]);
+        Assert.Equal("All files", parts[2]);
+        Assert.Equal("*.*", parts[3]);
+        Assert.Equal(FilePickers.AudioExtensions.Count, parts[1].Split(';').Length);
+        Assert.All(parts[1].Split(';'), pattern => Assert.Matches(@"^\*\.[a-z0-9]+$", pattern));
+    }
+
+    [Fact]
+    public void The_audio_files_are_the_formats_the_server_converts()
+    {
+        // one or more extensions for each of the server's AudioFormats.Readable, and each named once
+        foreach (var extension in new[] { "aiff", "aif", "wav", "flac", "m4a", "mp3", "aac", "ogg", "opus", "wma", "ape", "wv" })
+        {
+            Assert.Contains(extension, FilePickers.AudioExtensions);
+        }
+
+        Assert.Equal(FilePickers.AudioExtensions.Count, new HashSet<string>(FilePickers.AudioExtensions, StringComparer.OrdinalIgnoreCase).Count);
+        Assert.DoesNotContain("exe", FilePickers.AudioExtensions);
+    }
+
+    [Fact]
+    public void A_picker_opens_where_the_last_one_was_used_else_in_music_and_never_just_anywhere()
+    {
+        static bool There(string folder) => folder is @"D:\Rips" or @"C:\Users\someone\Music";
+
+        Assert.Equal(@"D:\Rips", FilePickers.StartFolder(@"D:\Rips", @"C:\Users\someone\Music", There));
+        Assert.Equal(@"C:\Users\someone\Music", FilePickers.StartFolder(null, @"C:\Users\someone\Music", There));
+
+        // the folder chosen before has gone since (a drive unplugged)
+        Assert.Equal(@"C:\Users\someone\Music", FilePickers.StartFolder(@"E:\Gone", @"C:\Users\someone\Music", There));
+
+        // no Music folder either: left to Windows
+        Assert.Null(FilePickers.StartFolder(null, string.Empty, There));
+        Assert.Null(FilePickers.StartFolder(@"E:\Gone", @"F:\Music", There));
+    }
+
     // ---- Show in folder, when Explorer does not find the file ----
 
     [Fact]
