@@ -102,12 +102,22 @@ public sealed class PageTests
     [Fact]
     public void The_offers_are_what_this_shell_implements()
     {
-        Assert.Equal(["sections", "showInFinder", "logOut", "restartServer", "dropFiles"], PageMessages.Offers);
+        Assert.Equal(
+            [
+                "sections", "showInFinder", "logOut", "restartServer", "dropFiles",
+                "dragFile", "chooseFiles", "chooseFolder", "conversionsEnded", "notify", "notifications",
+            ],
+            PageMessages.Offers);
 
         // every offer is read back as a request: none is declared that the shell would drop
         foreach (var offer in PageMessages.Offers)
         {
-            var extra = offer == "showInFinder" ? """, "path": "C:\\x" """ : string.Empty;
+            var extra = offer switch
+            {
+                "showInFinder" or "dragFile" => """, "path": "C:\\x" """,
+                "notify" => """, "id": "note-1", "kind": "error", "text": "The disk is full" """,
+                _ => string.Empty,
+            };
             Assert.NotNull(PageMessages.Parse($$"""{"action": "{{offer}}"{{extra}}}"""));
         }
     }
@@ -151,7 +161,7 @@ public sealed class PageTests
         Assert.Contains("window !== window.top", script);
         Assert.Contains("sessionStorage.setItem('slskd-token', ", script);
         Assert.Contains("platform: 'windows'", script);
-        Assert.Contains("offers: [\"sections\", \"showInFinder\", \"logOut\", \"restartServer\", \"dropFiles\"]", script);
+        Assert.Contains("offers: [\"sections\", \"showInFinder\", \"logOut\", \"restartServer\", \"dropFiles\", \"dragFile\", ", script);
 
         // the token cannot end its string, nor the script
         Assert.DoesNotContain("tok'en\"", script);
