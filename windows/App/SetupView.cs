@@ -37,6 +37,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Media;
 using Cratedig.Desktop;
 
 namespace Cratedig.Shell;
@@ -171,7 +172,9 @@ internal sealed class SetupView : ScrollViewer
     private void Draw()
     {
         column.Children.Clear();
-        column.Children.Add(new Image { Source = AppIcon.Image, Width = 72, Height = 72, HorizontalAlignment = HorizontalAlignment.Left });
+        var logo = new Image { Source = AppIcon.Image, Width = 72, Height = 72, HorizontalAlignment = HorizontalAlignment.Left };
+        RenderOptions.SetBitmapScalingMode(logo, BitmapScalingMode.HighQuality); // 256 pixels drawn at 72, smoothly
+        column.Children.Add(logo);
 
         var screen = step switch
         {

@@ -17,7 +17,7 @@
     <AssemblyTitle>cratedig</AssemblyTitle>
     <Product>cratedig</Product>
     <ApplicationManifest>..\app.manifest</ApplicationManifest>
-    <ApplicationIcon>..\..\src\web\public\favicon.ico</ApplicationIcon>
+    <ApplicationIcon>cratedig.ico</ApplicationIcon>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <IsPackable>false</IsPackable>
     <!-- WPF's Fluent theme (Application.ThemeMode) is still marked experimental in .NET 10: used in SettingsTheme.cs alone -->
@@ -38,7 +38,7 @@
 
   <ItemGroup>
     <!-- the page's own icon, for the window and the notification area -->
-    <EmbeddedResource Include="..\..\src\web\public\favicon.ico" LogicalName="cratedig.ico" />
+    <EmbeddedResource Include="cratedig.ico" LogicalName="cratedig.ico" />
   </ItemGroup>
 
 </Project>

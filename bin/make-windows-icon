@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Makes the Windows app's icon, windows/App/cratedig.ico, from the web UI's launcher icon (src/web/public/pwa/icon-512.png),
+# the same artwork the Mac app's icon is made from (macos/Tools/AppIcon.swift). One icon file holds every size Windows asks
+# for: 16 to 48 for title bars, the notification area and lists, 64 for large lists, and 256 for the taskbar at high DPI,
+# Alt-Tab, the Start menu and the app's own setup screen. Each size is a PNG, which Windows Vista and later read.
+#
+# Runs on a Mac (sips scales the artwork). The icon is committed, so builds elsewhere do not run this; run it again when
+# the artwork changes.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+source=$root/src/web/public/pwa/icon-512.png
+out=$root/windows/App/cratedig.ico
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+sizes=(16 20 24 32 40 48 64 256)
+for size in "${sizes[@]}"; do
+  sips -s format png -z "$size" "$size" "$source" --out "$work/$size.png" > /dev/null
+done
+
+python3 - "$out" "$work" "${sizes[@]}" <<'PY'
+import struct, sys
+out, work, sizes = sys.argv[1], sys.argv[2], [int(s) for s in sys.argv[3:]]
+images = [open(f'{work}/{s}.png', 'rb').read() for s in sizes]
+header = struct.pack('<HHH', 0, 1, len(images))
+offset = 6 + 16 * len(images)
+entries = b''
+for size, data in zip(sizes, images):
+    entries += struct.pack('<BBBBHHII', size % 256, size % 256, 0, 0, 1, 32, len(data), offset)
+    offset += len(data)
+with open(out, 'wb') as f:
+    f.write(header + entries + b''.join(images))
+print(f'{out}: {len(images)} sizes, {offset} bytes')
+PY

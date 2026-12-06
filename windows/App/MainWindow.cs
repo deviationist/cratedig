@@ -656,12 +656,20 @@ internal sealed class MainWindow : Window
     }
 }
 
-/// <summary>The app's icon, the page's own, for the window and the notification area.</summary>
+/// <summary>
+///     The app's icon (windows/App/cratedig.ico, made by bin/make-windows-icon from the web UI's launcher artwork, as the
+///     Mac app's is), for the windows, the setup screen, toasts and the notification area. It holds sizes from 16 to 256.
+/// </summary>
 internal static class AppIcon
 {
     public static Stream Open()
         => typeof(AppIcon).Assembly.GetManifestResourceStream("cratedig.ico")
             ?? throw new InvalidOperationException("the app's icon is missing from its build");
 
-    public static BitmapFrame Image { get; } = BitmapFrame.Create(Open(), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+    /// <summary>
+    ///     The largest size, scaled down where it is drawn. <see cref="BitmapFrame.Create(Stream)"/> on an icon gives its
+    ///     first frame, 16 by 16, which an image of 72 pixels stretched into a blur.
+    /// </summary>
+    public static BitmapFrame Image { get; } = BitmapDecoder.Create(Open(), BitmapCreateOptions.None, BitmapCacheOption.OnLoad)
+        .Frames.OrderByDescending(frame => frame.PixelWidth).First();
 }
