@@ -22,3 +22,6 @@ global.json
 
 # a local Soulseek test account, for trying the Mac app (never committed)
 .credentials
+
+# Playwright MCP console and page logs from local browser checks
+.playwright-mcp/
