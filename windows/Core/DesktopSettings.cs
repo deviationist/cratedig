@@ -33,6 +33,7 @@
 using System;
 using System.Buffers.Text;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -48,9 +49,8 @@ namespace Cratedig.Desktop;
 /// </summary>
 /// <remarks>
 ///     Nobody types the web login: it exists so that the UI is not open to other programs on the same computer. The
-///     file is readable by its user only by where it lives (a user's <c>AppData</c>), as on the Mac. Settings this
-///     version does not know yet (the Mac's conversion rules, rooms, retention, which Settings brings in a later
-///     slice) are kept as they are when the file is written again.
+///     file is readable by its user only by where it lives (a user's <c>AppData</c>), as on the Mac. Anything in the
+///     file this version does not know is kept as it is when the file is written again.
 /// </remarks>
 public sealed class DesktopSettings
 {
@@ -103,6 +103,51 @@ public sealed class DesktopSettings
     /// <summary><c>system</c>, <c>light</c> or <c>dark</c>; anything else reads as <c>system</c>.</summary>
     public string? Appearance { get; set; }
 
+    /// <summary>Converting finished downloads (docs/audio-conversion.md), as Settings' Conversion tab sets it.</summary>
+    public ConversionSettings Conversion { get; set; } = new();
+
+    /// <summary>
+    ///     Whether the computer passes other users' searches on (Soulseek's distributed network). Off, as the desktop
+    ///     preset has it: it costs wakeups and traffic on a laptop, and the user's own files are searched either way.
+    /// </summary>
+    public bool HelpOthersSearch { get; set; }
+
+    /// <summary>How many downloads run at once; no limit when not set.</summary>
+    public int? DownloadSlots { get; set; }
+
+    /// <summary>Whether removing a download from the list deletes its file too (the page asks first).</summary>
+    public bool DeleteFileOnRemoval { get; set; }
+
+    /// <summary>How many times a failed download is tried again; the server's own (3) when not set.</summary>
+    public int? DownloadRetries { get; set; }
+
+    /// <summary>
+    ///     Whether the measured BPM is written into the tags of downloads that have no BPM tag
+    ///     (docs/tempo-helper.md). On, as the desktop preset has it; only where the app carries the tempo helper.
+    /// </summary>
+    public bool WriteBpm { get; set; } = true;
+
+    /// <summary>
+    ///     What other users see on the user's Soulseek profile: the text (the server's own when not set), and a
+    ///     picture, kept in the app's folder so that moving the original does not lose it.
+    /// </summary>
+    public string? ProfileDescription { get; set; }
+
+    public string? ProfilePicture { get; set; }
+
+    /// <summary>Chat rooms joined each time the server starts.</summary>
+    public List<string> Rooms { get; set; } = [];
+
+    /// <summary>
+    ///     How many days finished downloads, finished uploads and searches stay in their lists before they are taken
+    ///     off; kept until removed when not set. Only the lists: no file is deleted.
+    /// </summary>
+    public int? KeepDownloadsDays { get; set; }
+
+    public int? KeepUploadsDays { get; set; }
+
+    public int? KeepSearchesDays { get; set; }
+
     /// <summary>
     ///     Windows only: whether the notification area's note, that cratedig keeps running there when its window is
     ///     closed, has been shown. It is shown once.
@@ -120,27 +165,239 @@ public sealed class DesktopSettings
     [JsonIgnore]
     public string AppearanceChosen => Appearance is "light" or "dark" ? Appearance : "system";
 
-    /// <summary>
-    ///     Whether Convert is offered: on, as the desktop preset has it, unless the Mac's Settings (or an edited file)
-    ///     turned it off (<c>conversion.enabled</c>).
-    /// </summary>
+    /// <summary>Whether Convert is offered: on, as the desktop preset has it, unless Settings turned it off.</summary>
     [JsonIgnore]
-    public bool ConversionEnabled
+    public bool ConversionEnabled => Conversion.Enabled;
+
+    /// <summary>The choices offered for how long a list keeps its entries, in days: none is until they are removed.</summary>
+    public static readonly IReadOnlyList<int?> KeepDays = [null, 1, 7, 30];
+
+    /// <summary>
+    ///     The server's environment for the choices Settings makes beyond the account, folders and speed, and the
+    ///     computer's time zone, which a search watch's schedule is read in (the server's own is UTC). A value at the
+    ///     server's default is left out, so its own configuration still has the say there; and nothing the server
+    ///     would refuse at startup is sent (a picture that is gone, an empty room name), since a server that refuses
+    ///     its configuration does not start. As the Mac's <c>DesktopSettings.environment</c>.
+    /// </summary>
+    /// <param name="timeZone">The computer's time zone as an IANA name, or null or empty where it has none.</param>
+    /// <param name="fileExists">Whether a file is there: the profile's picture.</param>
+    public Dictionary<string, string> Environment(string? timeZone, Func<string, bool> fileExists)
     {
-        get
+        static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
+
+        var environment = Conversion.Environment;
+
+        if (!string.IsNullOrEmpty(timeZone))
         {
-            if (Other is not null
-                && Other.TryGetValue("conversion", out var conversion)
-                && conversion.ValueKind == JsonValueKind.Object
-                && conversion.TryGetProperty("enabled", out var enabled)
-                && enabled.ValueKind == JsonValueKind.False)
+            environment["SLSKD_WATCH_TIMEZONE"] = timeZone;
+        }
+
+        if (HelpOthersSearch)
+        {
+            environment["SLSKD_SLSK_DNET_NO_CHILDREN"] = "false";
+        }
+
+        if (DownloadSlots is int slots)
+        {
+            environment["SLSKD_DOWNLOAD_SLOTS"] = Number(Math.Max(slots, 1));
+        }
+
+        if (DeleteFileOnRemoval)
+        {
+            environment["SLSKD_DELETE_FILE_ON_REMOVAL"] = "true";
+        }
+
+        if (DownloadRetries is int retries)
+        {
+            environment["SLSKD_DOWNLOAD_RETRY_ATTEMPTS"] = Number(Math.Max(retries, 1));
+        }
+
+        if (!WriteBpm)
+        {
+            environment["SLSKD_PLAYER_ANALYSIS_WRITE_BPM"] = "false";
+        }
+
+        if (ProfileDescription is not null)
+        {
+            environment["SLSKD_SLSK_DESCRIPTION"] = ProfileDescription;
+        }
+
+        if (!string.IsNullOrEmpty(ProfilePicture) && fileExists(ProfilePicture))
+        {
+            environment["SLSKD_SLSK_PICTURE"] = ProfilePicture;
+        }
+
+        // how long finished transfers and searches stay listed, in the minutes the server counts in; a transfer's
+        // every finished state alike: succeeded, errored, cancelled and failed
+        const int minutesPerDay = 24 * 60;
+        foreach (var (direction, days) in new[] { ("DOWNLOAD", KeepDownloadsDays), ("UPLOAD", KeepUploadsDays) })
+        {
+            if (days is not int kept || kept <= 0)
             {
-                return false;
+                continue;
             }
 
-            return true;
+            foreach (var state in new[] { "SUCCEEDED", "ERRORED", "CANCELLED", "FAILED" })
+            {
+                environment[$"SLSKD_RETENTION_{direction}_{state}"] = Number(kept * minutesPerDay);
+            }
         }
+
+        if (KeepSearchesDays is int searches && searches > 0)
+        {
+            environment["SLSKD_RETENTION_SEARCH"] = Number(searches * minutesPerDay);
+        }
+
+        // a list in one variable, separated by semicolons, as the server reads it
+        var rooms = Rooms.Select(room => room.Trim()).Where(room => room.Length > 0 && !room.Contains(';')).ToList();
+        if (rooms.Count > 0)
+        {
+            environment["SLSKD_ROOMS"] = string.Join(';', rooms);
+        }
+
+        return environment;
     }
+
+    /// <summary>
+    ///     The settings Settings shows that the server has otherwise, with the value it has: those <c>slskd.yml</c>
+    ///     (or anything else above the environment) overrides, which win over what Settings sent. Read from the
+    ///     server's current options (<c>GET /api/v0/options</c>), keyed by the setting's name in Settings. As the
+    ///     Mac's <c>overridden(by:)</c>.
+    /// </summary>
+    public Dictionary<string, string> Overridden(JsonElement options)
+    {
+        JsonElement? Value(string path)
+        {
+            var at = options;
+            foreach (var part in path.Split('.'))
+            {
+                if (at.ValueKind != JsonValueKind.Object || !at.TryGetProperty(part, out at))
+                {
+                    return null;
+                }
+            }
+
+            return at;
+        }
+
+        int? Whole(string path) => Value(path) is { ValueKind: JsonValueKind.Number } value && value.TryGetInt32(out var number) ? number : null;
+
+        const int unlimited = int.MaxValue;
+        const int minutesPerDay = 24 * 60;
+        var differ = new Dictionary<string, string>();
+
+        void Compare(string name, string path, int shown)
+        {
+            if (Whole(path) is int actual && actual != shown)
+            {
+                differ[name] = actual == unlimited ? "no limit" : actual.ToString(CultureInfo.InvariantCulture);
+            }
+        }
+
+        void CompareSwitch(string name, string path, bool shown)
+        {
+            if (Value(path) is { ValueKind: JsonValueKind.True or JsonValueKind.False } value && value.GetBoolean() != shown)
+            {
+                differ[name] = value.GetBoolean() ? "on" : "off";
+            }
+        }
+
+        Compare("uploadSlots", "transfers.upload.slots", UploadSlots ?? 10);
+        Compare("uploadSpeedLimit", "transfers.upload.speedLimit", UploadSpeedLimit ?? unlimited);
+        Compare("downloadSpeedLimit", "transfers.download.speedLimit", DownloadSpeedLimit ?? unlimited);
+        Compare("downloadSlots", "transfers.download.slots", DownloadSlots ?? unlimited);
+        CompareSwitch("deleteFileOnRemoval", "transfers.download.deleteFileOnRemoval", DeleteFileOnRemoval);
+        Compare("downloadRetries", "transfers.download.retry.attempts", DownloadRetries ?? 3);
+        CompareSwitch("writeBpm", "player.analysis.builtin.writeBpm", WriteBpm);
+        CompareSwitch("helpOthersSearch", "soulseek.distributedNetwork.disableChildren", !HelpOthersSearch);
+        CompareSwitch("conversionEnabled", "transfers.conversion.enabled", Conversion.Enabled);
+        if (Conversion.Enabled)
+        {
+            CompareSwitch("conversionOnCompletion", "transfers.conversion.onCompletion", Conversion.OnCompletion);
+        }
+
+        // the rules the server converts by, as it reads them: a list in slskd.yml wins over the ones Settings sends.
+        // Compared by what they do, so the order of the rules or of the types in one does not count
+        if (Conversion.Enabled && Conversion.Target == ConversionSettings.Custom
+            && Value("transfers.conversion.rulesInEffect") is { ValueKind: JsonValueKind.Array } inEffect)
+        {
+            var theirs = inEffect.EnumerateArray().Select(ConversionRule.FromServer).OfType<ConversionRule>().ToList();
+            if (!theirs.Select(rule => rule.Line).ToHashSet().SetEquals(Conversion.SentRules.Select(rule => rule.Line)))
+            {
+                differ["conversionRules"] = theirs.Count == 0 ? "no rules" : string.Join("; ", theirs.Select(rule => rule.Summary));
+            }
+        }
+
+        if (ProfileDescription is not null
+            && Value("soulseek.description") is { ValueKind: JsonValueKind.String } description
+            && description.GetString() != ProfileDescription)
+        {
+            differ["profileDescription"] = description.GetString()!;
+        }
+
+        // how long lists keep their entries: minutes on the server, days here, and none for until removed
+        void CompareDays(string name, string path, int? shown)
+        {
+            var actual = Whole(path);
+            if (actual != (shown is int days ? days * minutesPerDay : null))
+            {
+                differ[name] = actual is int minutes
+                    ? minutes % minutesPerDay == 0
+                        ? string.Create(CultureInfo.InvariantCulture, $"{minutes / minutesPerDay} days")
+                        : string.Create(CultureInfo.InvariantCulture, $"{minutes} minutes")
+                    : "until removed";
+            }
+        }
+
+        CompareDays("keepDownloadsDays", "retention.transfers.download.succeeded", KeepDownloadsDays);
+        CompareDays("keepUploadsDays", "retention.transfers.upload.succeeded", KeepUploadsDays);
+        CompareDays("keepSearchesDays", "retention.search", KeepSearchesDays);
+
+        if (Value("rooms") is { ValueKind: JsonValueKind.Array } rooms)
+        {
+            var actual = rooms.EnumerateArray().Where(room => room.ValueKind == JsonValueKind.String).Select(room => room.GetString()!).ToList();
+            if (!actual.ToHashSet().SetEquals(Rooms))
+            {
+                differ["rooms"] = actual.Count == 0 ? "none" : string.Join(", ", actual);
+            }
+        }
+
+        return differ;
+    }
+
+    /// <summary>
+    ///     The settings as Settings' form leaves them, tidied the way the Mac's form does before it saves: a choice at
+    ///     the server's default is not kept as a choice (so the server's own configuration still has the say), a limit
+    ///     is at least 1, the profile's text is trimmed, and the downloads folder is kept only when it is not
+    ///     <paramref name="defaultDownloads"/>.
+    /// </summary>
+    public DesktopSettings Tidied(string defaultDownloads)
+    {
+        var tidy = Copy();
+
+        if (string.IsNullOrWhiteSpace(tidy.DownloadsFolder)
+            || string.Equals(WindowsPath.Normalize(tidy.DownloadsFolder), WindowsPath.Normalize(defaultDownloads), StringComparison.OrdinalIgnoreCase))
+        {
+            tidy.DownloadsFolder = null;
+        }
+
+        tidy.UploadSlots = tidy.UploadSlots is null or 10 ? null : Math.Clamp(tidy.UploadSlots.Value, 1, 30);
+        tidy.UploadSpeedLimit = tidy.UploadSpeedLimit is int up ? Math.Max(up, 1) : null;
+        tidy.DownloadSpeedLimit = tidy.DownloadSpeedLimit is int down ? Math.Max(down, 1) : null;
+        tidy.DownloadSlots = tidy.DownloadSlots is int slots ? Math.Max(slots, 1) : null;
+        tidy.DownloadRetries = tidy.DownloadRetries is null or 3 ? null : Math.Clamp(tidy.DownloadRetries.Value, 1, 10);
+
+        var description = tidy.ProfileDescription?.Trim();
+        tidy.ProfileDescription = string.IsNullOrEmpty(description) ? null : description;
+        tidy.Shares = [.. tidy.Shares.Where(folder => !string.IsNullOrWhiteSpace(folder))];
+        return tidy;
+    }
+
+    /// <summary>
+    ///     Whether these and <paramref name="other"/> are the same settings, as saved. A conversion rule's
+    ///     <see cref="ConversionRule.Id"/> does not count: it is not saved.
+    /// </summary>
+    public bool SameAs(DesktopSettings other) => ToJson() == other.ToJson();
 
     /// <summary>A fresh copy, so a change made for a save does not reach the settings in use.</summary>
     public DesktopSettings Copy() => Parse(ToJson());
@@ -180,6 +437,9 @@ public sealed class DesktopSettings
         }
 
         settings.Shares ??= [];
+        settings.Rooms ??= [];
+        settings.Conversion ??= new ConversionSettings();
+        settings.Conversion.Settle();
         return settings;
     }
 

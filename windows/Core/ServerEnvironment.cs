@@ -134,10 +134,12 @@ public static class ServerEnvironment
             environment["SLSKD_SLSK_LISTEN_PORT"] = Number(listen);
         }
 
-        // search watches' schedules are read in the computer's time zone (the server's own is UTC)
-        if (!string.IsNullOrEmpty(timeZone))
+        // the choices Settings makes beyond the account, folders and speed (conversion, searching, downloads, the
+        // profile, rooms, how long lists keep their entries), and the computer's time zone, which a search watch's
+        // schedule is read in: DesktopSettings.Environment
+        foreach (var (name, value) in settings.Environment(timeZone, exists))
         {
-            environment["SLSKD_WATCH_TIMEZONE"] = timeZone;
+            environment[name] = value;
         }
 
         if (settings.UploadSlots is int slots)
@@ -190,11 +192,21 @@ public static class TimeZones
     ///     <paramref name="zone"/>'s IANA name (<c>Europe/Oslo</c>), which the server expects: Windows names its zones
     ///     its own way (<c>W. Europe Standard Time</c>). Null where there is none.
     /// </summary>
-    public static string? Iana(TimeZoneInfo zone)
+    /// <param name="zone">The computer's time zone.</param>
+    /// <param name="region">
+    ///     The computer's region, as two letters (<c>NO</c>), where known: a Windows zone covers several countries, and
+    ///     with the region the name is the one for that country (<c>Europe/Oslo</c>, not <c>Europe/Berlin</c>).
+    /// </param>
+    public static string? Iana(TimeZoneInfo zone, string? region = null)
     {
         if (zone.HasIanaId)
         {
             return zone.Id;
+        }
+
+        if (region is { Length: 2 } && TimeZoneInfo.TryConvertWindowsIdToIanaId(zone.Id, region, out var regional))
+        {
+            return regional;
         }
 
         return TimeZoneInfo.TryConvertWindowsIdToIanaId(zone.Id, out var iana) ? iana : null;

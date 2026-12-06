@@ -105,13 +105,13 @@ public sealed class ServerTests
         => new(loggedIn, false, refusal, null, "someone");
 
     [Fact]
-    public void Without_an_account_the_banner_says_so_and_leads_to_the_settings_file()
+    public void Without_an_account_the_banner_says_so_and_leads_to_settings_account()
     {
         var view = StatusView.Describe(hasAccount: false, null, Status());
 
         Assert.Equal("Not signed in to Soulseek", view.StatusLine);
         Assert.True(view.Trouble);
-        Assert.Equal(BannerAction.ShowSettingsFile, view.Banner!.Does);
+        Assert.Equal(BannerAction.OpenAccountSettings, view.Banner!.Does);
         Assert.StartsWith("You are not signed in to Soulseek", view.Banner.Message);
     }
 
@@ -123,6 +123,7 @@ public sealed class ServerTests
         Assert.Equal("Signed out: someone signed in elsewhere", view.StatusLine);
         Assert.Equal(BannerAction.SignInAgain, view.Banner!.Does);
         Assert.Contains("Nicotine+ or SoulseekQt", view.Banner.Message);
+        Assert.Equal(BannerAction.UseAnotherAccount, view.Banner.OtherDoes);
     }
 
     [Fact]
@@ -131,7 +132,7 @@ public sealed class ServerTests
         var view = StatusView.Describe(true, "someone", Status(refusal: "login"));
 
         Assert.Equal("Signed out: Soulseek refused someone", view.StatusLine);
-        Assert.Equal(BannerAction.ShowSettingsFile, view.Banner!.Does);
+        Assert.Equal(BannerAction.OpenAccountSettings, view.Banner!.Does);
     }
 
     [Fact]

@@ -83,12 +83,13 @@ public sealed class PageTests
         Assert.IsType<PageRequest.LogOut>(PageMessages.Parse("""{"action": "logOut"}"""));
         Assert.IsType<PageRequest.RestartServer>(PageMessages.Parse("""{"action": "restartServer"}"""));
         Assert.IsType<PageRequest.DropFiles>(PageMessages.Parse("""{"action": "dropFiles"}"""));
+        Assert.IsType<PageRequest.OpenSettings>(PageMessages.Parse("""{"action": "openSettings"}"""));
     }
 
     [Theory]
     [InlineData("""{"action": "nowPlaying", "state": null}""")]
     [InlineData("""{"action": "audio"}""")]
-    [InlineData("""{"action": "openSettings"}""")]
+    [InlineData("""{"action": "chooseFiles"}""")]
     [InlineData("""{"action": "showInFinder"}""")]
     [InlineData("""{"action": "showInFinder", "path": 4}""")]
     [InlineData("""{"action": 4}""")]
@@ -102,7 +103,7 @@ public sealed class PageTests
     [Fact]
     public void The_offers_are_what_this_shell_implements()
     {
-        Assert.Equal(["sections", "showInFinder", "logOut", "restartServer", "dropFiles"], PageMessages.Offers);
+        Assert.Equal(["sections", "showInFinder", "logOut", "restartServer", "dropFiles", "openSettings"], PageMessages.Offers);
 
         // every offer is read back as a request: none is declared that the shell would drop
         foreach (var offer in PageMessages.Offers)
@@ -151,7 +152,7 @@ public sealed class PageTests
         Assert.Contains("window !== window.top", script);
         Assert.Contains("sessionStorage.setItem('slskd-token', ", script);
         Assert.Contains("platform: 'windows'", script);
-        Assert.Contains("offers: [\"sections\", \"showInFinder\", \"logOut\", \"restartServer\", \"dropFiles\"]", script);
+        Assert.Contains("offers: [\"sections\", \"showInFinder\", \"logOut\", \"restartServer\", \"dropFiles\", \"openSettings\"]", script);
 
         // the token cannot end its string, nor the script
         Assert.DoesNotContain("tok'en\"", script);
