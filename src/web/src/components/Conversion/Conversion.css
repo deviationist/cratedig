@@ -589,6 +589,25 @@
   padding-top: 15px;
 }
 
+/* The page fills the height below the menu, down from the body that holds it
+   (App.css), so the actions bar can sit at the bottom of the window however
+   short the list is */
+.app-content-body:has(> .view > .convert-page),
+.app-content-body > .view:has(> .convert-page) {
+  display: flex;
+  flex-direction: column;
+}
+
+.app-content-body > .view:has(> .convert-page),
+.convert-page {
+  flex: 1 0 auto;
+}
+
+.convert-page {
+  display: flex;
+  flex-direction: column;
+}
+
 .convert-page .ui.placeholder.segment.convert-drop-zone {
   background: var(--smui-segment-background, #f9fafb);
   border: 2px dashed var(--slskd-divider-color, rgba(34, 36, 38, 0.15));
@@ -609,6 +628,36 @@
   display: flex;
   gap: 0.5em;
   margin-bottom: 0.5em;
+}
+
+/* The list's actions, in a bar at the bottom of the window: pushed there when
+   the list is short, and kept there while a long one scrolls (on a desktop the
+   page below the menu scrolls, App.css; on a phone the window). It is the last
+   thing on the page, so at the end of a long list it takes its own room and
+   covers no row. */
+.convert-actions {
+  background: var(--background-color);
+  border-top: 1px solid var(--slskd-divider-color, rgba(34, 36, 38, 0.15));
+  bottom: 0;
+  display: flex;
+  gap: 0.5em;
+  justify-content: space-between;
+  /* pushed to the bottom of the page when the list is short */
+  margin-top: auto;
+  padding: 0.75em 0;
+  position: sticky;
+  z-index: 10;
+}
+
+.convert-actions .ui.button {
+  margin: 0;
+}
+
+/* On a phone the footer is fixed over the window's bottom edge */
+@media only screen and (max-width: 767px), only screen and (max-height: 500px) and (orientation: landscape) {
+  .convert-actions {
+    bottom: 41px;
+  }
 }
 
 .convert-list-head > .ui.header {
@@ -643,4 +692,27 @@
 /* Convert's tabs, above its first card */
 .convert-page .ui.secondary.pointing.menu.convert-tabs {
   margin-bottom: 1em;
+}
+
+/* Dark mode: Semantic's pointing menu keeps near-black item text and a grey
+   rule, unreadable on the dark page. Light mode is left as Semantic has it. */
+:root.dark .convert-page .ui.secondary.pointing.menu.convert-tabs {
+  border-bottom-color: var(--slskd-divider-color);
+}
+
+:root.dark .convert-page .ui.secondary.pointing.menu.convert-tabs .item {
+  color: var(--slskd-color-subtle);
+}
+
+:root.dark .convert-page .ui.secondary.pointing.menu.convert-tabs .item:hover,
+:root.dark .convert-page .ui.secondary.pointing.menu.convert-tabs .item:focus {
+  background: var(--slskd-hover-background);
+  color: var(--slskd-color);
+}
+
+:root.dark .convert-page .ui.secondary.pointing.menu.convert-tabs .active.item,
+:root.dark .convert-page .ui.secondary.pointing.menu.convert-tabs .active.item:hover {
+  background: transparent;
+  border-color: var(--smui-site-link-color);
+  color: var(--slskd-color);
 }
