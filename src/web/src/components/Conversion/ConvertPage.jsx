@@ -101,23 +101,6 @@ const FilesTab = ({ options }) => {
                 ? '1 file to convert'
                 : `${list.length} files to convert`}
             </Header>
-            <Button
-              basic
-              content="Clear"
-              onClick={() => setList([])}
-              size="small"
-            />
-            <Button
-              content={
-                list.length === 1
-                  ? 'Convert 1 file…'
-                  : `Convert ${list.length} files…`
-              }
-              icon="exchange"
-              onClick={() => setConverting(conversion.rowsOfFiles(list))}
-              primary
-              size="small"
-            />
           </div>
           <ul className="conversion-progress-list">
             {list.map((file) => (
@@ -170,6 +153,28 @@ const FilesTab = ({ options }) => {
             ))}
           </ul>
         </Segment>
+      )}
+      {list.length > 0 && (
+        <div
+          className="convert-actions"
+          role="toolbar"
+        >
+          <Button
+            basic
+            content="Clear"
+            onClick={() => setList([])}
+          />
+          <Button
+            content={
+              list.length === 1
+                ? 'Convert 1 file…'
+                : `Convert ${list.length} files…`
+            }
+            icon="exchange"
+            onClick={() => setConverting(conversion.rowsOfFiles(list))}
+            primary
+          />
+        </div>
       )}
       {converting && (
         <ConvertDialog

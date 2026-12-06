@@ -915,8 +915,10 @@ converted files is planned.
   place to drop files or choose them, in two tabs. **Convert**: while it is
   open, each drop or choice adds to its list instead of opening the dialog, so
   files can be gathered one at a time, from several folders; each can be taken
-  off again, and "Convert N files" opens the dialog with the whole list; below,
-  the batch converting now. **History** (`/convert/history`): what was
+  off again. Clear and "Convert N files" sit in a bar kept at the bottom of
+  the page while there are files (nothing shows when the list is empty);
+  "Convert N files" opens the dialog with the whole list. Below the list, the
+  batch converting now. **History** (`/convert/history`): what was
   converted since the app started, each with Show in Finder, until Clear
   (`DELETE /conversions/files`) forgets those that have ended; their copies
   stay. The Downloads header's convert button opens this page.
