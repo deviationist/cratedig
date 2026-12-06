@@ -969,10 +969,13 @@ button.player-cover {
 /* Master Tempo, Fixed, Reset. MT and Fixed light when on, as a CDJ's do;
    Reset is a plain press, dim at 0. Fixed's column is twice the others': with
    a tempo set it holds `Fixed 126.25`, a clear and a pencil, joined into one
-   control, and on a 390px phone MT and Reset still read whole at half */
+   control, and on a 390px phone MT and Reset still read whole at half.
+   Fixed's column never goes under its content (`max-content`): a share of
+   the row alone left `Fixed 120.25` less than it needs, and the last digit
+   was cut by the clear button. MT and Reset give way (`minmax(0, 1fr)`) */
 .player-tempo-buttons {
   display: grid;
-  grid-template-columns: 1fr 2fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(max-content, 2fr) minmax(0, 1fr);
   gap: 8px;
 }
 
@@ -1006,9 +1009,11 @@ button.player-cover {
 }
 
 .player-tempo-fixed > button:first-child {
-  flex: 1;
-  min-width: 0;
+  flex: 1 0 auto;
+  min-width: max-content;
+  padding: 0 6px;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .player-tempo-fixed > button:first-child:not(:only-child) {
