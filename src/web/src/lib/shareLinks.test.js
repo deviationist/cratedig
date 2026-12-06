@@ -179,7 +179,7 @@ describe('generalAccessOf', () => {
   it('finds the general link that still works, not a revoked one or a recipient', () => {
     const link = {
       accesses: [
-        { id: 'old', recipient: null, revokedAt: '2026-10-20T00:00:00Z' },
+        { id: 'old', recipient: null, revokedAt: '2026-10-20T12:00:00' },
         { id: 'kim', recipient: 'kim@x.no', revokedAt: null },
         { id: 'new', recipient: null, revokedAt: null },
       ],
@@ -190,13 +190,16 @@ describe('generalAccessOf', () => {
   });
 });
 
+// The dates here are local noon, not UTC midnight: the day shown is the
+// computer's own, and UTC midnight on the 20th is still the 19th anywhere
+// west of UTC.
 describe('describeAccess', () => {
   it('puts a revocation first, keeping what the link did before it', () => {
     expect(
-      describeAccess({ downloadCount: 3, revokedAt: '2026-10-20T00:00:00Z' }),
+      describeAccess({ downloadCount: 3, revokedAt: '2026-10-20T12:00:00' }),
     ).toBe('revoked 20 Oct · downloaded 3 times');
     expect(
-      describeAccess({ downloadCount: 0, revokedAt: '2026-10-20T00:00:00Z' }),
+      describeAccess({ downloadCount: 0, revokedAt: '2026-10-20T12:00:00' }),
     ).toBe('revoked 20 Oct');
   });
 

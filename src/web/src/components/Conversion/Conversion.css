@@ -168,12 +168,6 @@
   max-height: var(--conversion-menu-room, 16rem);
 }
 
-/* A selection menu's items are divided by Semantic's #fafafa, a light rule on
-   the dark menu; the theme's own border colour instead. */
-.conversion-dialog .ui.selection.dropdown .menu > .item {
-  border-top-color: var(--slskd-tertiary-border-color, #fafafa);
-}
-
 /* "lossless" or "lossy" beside each format: Semantic's rgba(0,0,0,.4) is
    faint in light and black on the dark menu. The subtle colour at rest, and
    the item's own on the highlighted item, whose background is the emphasis
@@ -391,12 +385,6 @@
 .conversion-choice > .conversion-field-label {
   display: block;
   margin-bottom: 0.3em;
-}
-
-/* one divider between the ways, as thin as their outer edge: in dark every
-   button draws its own border (App.css), so two would meet between neighbours */
-:root.dark .conversion-choice .ui.buttons.conversion-modes .button + .button {
-  border-left: none;
 }
 
 /* the rows of the last answer, while the server is asked about a new choice */
