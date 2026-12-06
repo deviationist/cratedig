@@ -21,8 +21,13 @@ Git Bash.
 
 ```sh
 dotnet test windows/Tests
-bin/build-windows --skip-tests --ffmpeg <folder>
+bin/build-windows --skip-tests --ffmpeg <folder> \
+  --rbx-analyze <rbx-analyze-<version>-x86_64-pc-windows-msvc.exe>
 ```
+
+`--rbx-analyze` adds the tempo helper, so downloads get their BPM: rbx-sdk's
+Windows build, its `.sha256` beside it (`docs/tempo-helper.md`). Without it the
+app works, with no BPM.
 
 `--ffmpeg` takes a folder as `bin/build-ffmpeg-windows` makes it (on Linux),
 or the `ffmpeg-windows` artifact of `.github/workflows/ffmpeg-windows.yml`.
