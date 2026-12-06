@@ -228,7 +228,20 @@ internal sealed class AccountPanel : StackPanel
         this.leading = leading;
 
         Draw();
-        Loaded += (_, _) => account.Changed += Draw;
+
+        // drawn again when it comes back on screen: a tab not open hears nothing of a sign-in that ended meanwhile
+        var shown = false;
+        Loaded += (_, _) =>
+        {
+            account.Changed -= Draw;
+            account.Changed += Draw;
+            if (shown)
+            {
+                Draw();
+            }
+
+            shown = true;
+        };
         Unloaded += (_, _) => account.Changed -= Draw;
     }
 
