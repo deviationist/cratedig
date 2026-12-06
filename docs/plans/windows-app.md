@@ -139,7 +139,7 @@ WebView2 158 on Windows 11, with a test page, driven over remote desktop.
 | Keeping the computer awake (`KeepAwake.swift`) | Windows equivalent: a power request (`PowerCreateRequest`, `PowerSetRequest` with `PowerRequestSystemRequired`), reason "Transferring files", cleared when nothing moves | Chosen over `SetThreadExecutionState`, which is tied to one thread and carries no reason. Shown in `powercfg /requests` (from an administrator's prompt). The display still sleeps; closing a laptop's lid still sleeps it. |
 | Now Playing and the media keys (`NowPlaying.swift`) | Decided by W0: WebView2 routes the media keys to the page's Media Session, so the page keeps it and the shell has no code for it. The shell does not offer `nowPlaying` | One entry in the overlay, not two. Had W0 found otherwise, the shell would have used `SystemMediaTransportControls` for its window, fed by `reportNowPlaying`. |
 | The native player (`NativeAudio.swift`) | Left out, unless W0 argues for it (open question 4) | On the Mac it exists for two WebKit faults: a second, dead Now Playing row, and a gap at every rate change. Chromium has no rate-change gap, and the page's browser path (its own `<audio>`, Signalsmith for tempo, the Web Audio meter) is what Chrome and Edge users already run. The shell does not offer `audio`, so the page uses that path. |
-| Router port mapping (`PortMapper.swift`) | Windows equivalent: Mono.Nat (UPnP IGD and NAT-PMP; no PCP) | Same statuses and wording: open, not supported, switched off, double NAT, no answer, through a VPN. Mapped with a lifetime of an hour and renewed by the shell every half hour (Mono.Nat does not renew, and the shell sets its own time limit on every call); removed on Quit. Double NAT from the external address it reports (private or `100.64.0.0/10`); VPN from the interface the default route uses (`NetworkInterfaceType.Ppp`, `Tunnel`, or a known VPN adapter description). |
+| Router port mapping (`PortMapper.swift`) | Windows equivalent: Windows' own UPnP service (`HNetCfg.NATUPnP`) and NAT-PMP spoken by the app from a socket connected to the router only (no PCP); Mono.Nat was planned and dropped in W6, see *W6, as built* | Same statuses and wording: open, not supported, switched off, double NAT, no answer, through a VPN. UPnP mappings through Windows' service are permanent and added again every half hour; NAT-PMP maps for an hour and renews every half hour; the shell sets its own time limit on every call; removed on Quit. Double NAT from the external address it reports (private or `100.64.0.0/10`); VPN from the interface the default route uses (`NetworkInterfaceType.Ppp`, `Tunnel`, or a known VPN adapter description). |
 | Listening port chosen once from 50301-50399 | Carried over | Same reasons. |
 | Sparkle updates (`Updater.swift`) | Windows equivalent: Velopack | See *Installer and updates*. |
 | The `.dmg` and Open Anyway | Windows equivalent: Velopack's `Setup.exe`, and SmartScreen's "Run anyway" | See *Signing*. |
@@ -409,7 +409,7 @@ pinned when added.
 | Piece | Exact name | Version | Licence | Why |
 |---|---|---|---|---|
 | WebView2 SDK | NuGet `Microsoft.Web.WebView2` (Microsoft, reserved ID prefix) | 1.0.4370.26 | Microsoft's BSD-style licence (the package's `LICENSE.txt`); its `WebView2Loader.dll` is redistributed, so its notice goes with the app | The web view. The runtime itself is Windows'. |
-| Port mapping | NuGet `Mono.Nat` (repo `github.com/mono/Mono.Nat`) | 3.0.4, from October 2022 | MIT | UPnP IGD and NAT-PMP. Last released in 2022 and small; it targets `net6.0` and `netstandard2.0`, both usable on .NET 10. If it fails a router W6 meets, Windows' own UPnP interface (`HNetCfg.NATUPnP`, UPnP only) is the fallback. |
+| Port mapping | None: Windows' own UPnP service (`HNetCfg.NATUPnP`) and NAT-PMP in the app's own code | | | Mono.Nat 3.0.4 (MIT) was planned and dropped in W6: its discovery listens on UDP, so Windows asked a second firewall question, about the app itself (measured on the test VM). |
 | Installer and updates | NuGet `Velopack` (library, reserved ID prefix) and the .NET tool `vpk`, both from `github.com/velopack/velopack` | 1.2.161 | MIT | Installer, updates from GitHub Releases, delta packages. |
 | ffmpeg | ffmpeg's own source release, the version `bin/build-ffmpeg-macos` pins (9.1) | As the Mac's | LGPL-2.1-or-later (no `--enable-gpl`) | Built by a new `bin/build-ffmpeg-windows`, see W2. |
 | LAME | LAME's source, as the Mac's (4.0) | As the Mac's | LGPL | MP3 for conversion. |
@@ -715,7 +715,7 @@ What the slice decided beyond the tables and the notes above:
 
 Branch `feat/windows-network`. **M.** After W4; beside W5 and W7.
 
-**Files.** `windows/App` (port mapping with Mono.Nat, the firewall reading and
+**Files.** `windows/App` (port mapping through Windows' UPnP service and NAT-PMP, the firewall reading and
 its fix), `windows/Core` (the statuses and their wording, shared with the
 Mac's text where the words are the same).
 
@@ -1025,7 +1025,7 @@ primary source says it; **to measure** means no primary source settles it, and
 the steps are under *To measure on the VM* at the end. No slice adds a
 package: everything below is in .NET 10, the Windows SDK projection that the
 `net10.0-windows10.0.19041.0` target brings, Win32, or the two packages the
-plan already names (Mono.Nat, Velopack).
+plan already names (Velopack; Mono.Nat was dropped in W6).
 
 ### W5: setup and Settings
 
@@ -1206,6 +1206,8 @@ RegionInfo.CurrentRegion.TwoLetterISORegionName, out var iana)`, then the
 overload without a region; nothing sent when both fail.
 
 ### W6: connectivity and the firewall
+
+*Superseded in W6: the shell no longer uses Mono.Nat (see* W6, as built*); what follows is kept as the record of why.*
 
 **Mono.Nat 3.0.4 (documented, from its source at tag `release-v3.0.4`).**
 Source links are of the form
