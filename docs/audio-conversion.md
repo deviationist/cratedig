@@ -1028,6 +1028,26 @@ and the paths are inside a container anyway.
 
 ## Later
 
+- **Tags carried over in full** (parked 2026-12-06; measured then with the
+  app's ffmpeg and these arguments). Today `-map_metadata 0` copies the file's
+  tags and ffmpeg names them for the target, which leaves four gaps:
+  - Ogg Vorbis and Opus keep their tags on the audio stream, so a copy of one
+    has almost none (Opus to AIFF: 2 of 24); `-map_metadata 0:s:a:0` as well
+    carries them.
+  - DJ fields land as `TXXX` frames in ID3 (`TXXX:BPM`, `TXXX:INITIALKEY`,
+    `TXXX:ISRC`, `TXXX:REMIXER`, `TXXX:GROUPING`, and `TRACKTOTAL` apart from
+    `TRCK`) instead of `TBPM`, `TKEY`, `TSRC`, `TPE4`, `TIT1` and `TRCK` as
+    `3/12`; the other way, an AIFF's `TBPM` and `TKEY` become Vorbis comments
+    named `TBPM` and `TKEY` rather than `BPM` and `INITIALKEY`.
+  - M4A keeps title to lyrics and the cover, but not BPM (`tmpo`), the track
+    and disc totals, key, ISRC, label or remixer.
+  - A cover from an AIFF or MP3 lands in FLAC as type "Other", not "Front
+    cover".
+
+  The planned fix reads every tag (file and stream), maps each to its
+  standard name in the target format, passes them as `-metadata`, and sets
+  the cover's type; a .NET tag library after ffmpeg would also cover M4A's
+  free-form fields and ID3 in WAV, at the cost of a dependency.
 - A capability check at start-up (`-encoders`, `-muxers`) so the dialog leaves
   out what this build's ffmpeg cannot write.
 - Conversion state kept across restarts (today it is in memory; the copies
