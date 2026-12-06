@@ -14,6 +14,24 @@ import { Button, Icon, Modal } from 'semantic-ui-react';
 const POLL_MS = 1_000;
 const POLL_AGAIN_MS = 3_000;
 
+// the Convert page, while it is open: files dropped or chosen go on its list,
+// to be added to one by one, rather than straight into the dialog
+let collector = null;
+
+/**
+ * Takes the files the app hands over, while the caller is there, instead of
+ * opening the Convert dialog with them. Returns what lets go again.
+ * @param {Function} handler - Called with the registered files.
+ * @returns {Function} What stops collecting.
+ */
+export const collectFiles = (handler) => {
+  collector = handler;
+
+  return () => {
+    if (collector === handler) collector = null;
+  };
+};
+
 /**
  * One file's line in the progress list: its name, where its conversion
  * stands, and Show in Finder for the copy once it is made.
@@ -83,7 +101,9 @@ const ConvertFiles = ({ options }) => {
           toast.warning(conversion.describeRefusedPaths(refused));
         }
 
-        if (files.length > 0) {
+        if (files.length > 0 && collector) {
+          collector(files);
+        } else if (files.length > 0) {
           setSent(null);
           setRows(conversion.rowsOfFiles(files));
         }

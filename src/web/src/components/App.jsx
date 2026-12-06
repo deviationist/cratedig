@@ -2,6 +2,7 @@ import 'react-toastify/dist/ReactToastify.css';
 import './App.css';
 import { urlBase } from '../config';
 import { applyUpdate, watchForUpdate } from '../lib/clientUpdate';
+import { convertsFiles } from '../lib/conversion';
 import { inMacApp, openSettings } from '../lib/desktopApp';
 import {
   createApplicationHubConnection,
@@ -21,6 +22,7 @@ import Browse from './Browse/Browse';
 import Chat from './Chat/Chat';
 import UnreadBadge from './Chat/UnreadBadge';
 import ConvertFiles from './Conversion/ConvertFiles';
+import ConvertPage from './Conversion/ConvertPage';
 import Dashboard from './Dashboard/Dashboard';
 import { LogOutMenuItem, WideMenuItem } from './LayoutMenuItems';
 import LoginForm from './LoginForm';
@@ -684,6 +686,15 @@ class App extends Component {
                       Uploads
                     </Menu.Item>
                   </NavLink>
+                  {/* the Mac app's files that are not downloads */}
+                  {inMacApp() && convertsFiles(applicationOptions) && (
+                    <NavLink to={`${urlBase}/convert`}>
+                      <Menu.Item>
+                        <Icon name="exchange" />
+                        Convert
+                      </Menu.Item>
+                    </NavLink>
+                  )}
                   {applicationOptions?.transfers?.shareLinks?.enabled && (
                     <NavLink to={`${urlBase}/shared`}>
                       <Menu.Item>
@@ -948,6 +959,16 @@ class App extends Component {
                           this.withTokenCheck(
                             <div className="view">
                               <ShareLinks {...props} />
+                            </div>,
+                          )
+                        }
+                      />
+                      <Route
+                        path={`${urlBase}/convert`}
+                        render={() =>
+                          this.withTokenCheck(
+                            <div className="view">
+                              <ConvertPage options={applicationOptions} />
                             </div>,
                           )
                         }
