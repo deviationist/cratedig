@@ -59,6 +59,7 @@ internal sealed partial class AppShell
     private ServerController? server;
     private DesktopSettings settings = null!;
     private DebugBridge? bridge;
+    private Connectivity? connectivity;
     private DispatcherTimer? watch;
     private IReadOnlyList<PageSection> sections = [];
     private bool quitting;
@@ -139,6 +140,10 @@ internal sealed partial class AppShell
         server.StateChanged += ServerChanged;
         server.Start();
         StartWatching();
+
+        connectivity = new Connectivity(Dispatcher, paths, tray, MoveListenPort);
+        tray.NetworkClicked = connectivity.ShowWindow;
+        connectivity.Apply(settings);
     }
 
     private static string KnownDownloads()
@@ -330,6 +335,59 @@ internal sealed partial class AppShell
         settings = DesktopSettings.Load(paths.SettingsFile) ?? settings;
         window.ShowStatus(message);
         await server.RestartAsync(settings);
+        connectivity?.Apply(settings);
+    }
+
+    /// <summary>
+    ///     The router will not give the port Soulseek listens on: listen on <paramref name="wanted"/>, the one it gave,
+    ///     or on any other of the range when null (another computer holds the port). The port now listened on, or null
+    ///     where it stays. As the Mac's <c>portChanged</c>.
+    /// </summary>
+    private int? MoveListenPort(int? wanted)
+    {
+        if (server is null || quitting)
+        {
+            return null;
+        }
+
+        var moved = (DesktopSettings.Load(paths.SettingsFile) ?? settings).Copy();
+        var before = moved.ListenPort;
+        if (wanted is int given)
+        {
+            if (!Ports.IsFree(given, true))
+            {
+                return null;
+            }
+
+            moved.ListenPort = given;
+        }
+        else
+        {
+            for (var tries = 0; tries < 5 && moved.ListenPort == before; tries++)
+            {
+                moved.ListenPort = null;
+                moved.ChooseListenPort(Ports.IsFree);
+            }
+        }
+
+        if (moved.ListenPort is not int port || port == before)
+        {
+            return null;
+        }
+
+        try
+        {
+            moved.Save(paths.SettingsFile);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            ShellLog.Write($"could not keep Soulseek's new port: {e.Message}");
+            return null;
+        }
+
+        // not from inside the router's answer: the server starts again once that is done with
+        _ = Dispatcher.InvokeAsync(() => Restart("Moving Soulseek’s port for your router…"), DispatcherPriority.Background);
+        return port;
     }
 
     private void ConfirmLogOut()
@@ -482,10 +540,14 @@ internal sealed partial class AppShell
 
         try
         {
+            // the router is asked to close the port while the server stops; it has two seconds
+            var closed = connectivity?.StopAsync() ?? Task.CompletedTask;
             if (server is not null)
             {
                 await server.StopAsync(TimeSpan.FromSeconds(10));
             }
+
+            await closed;
         }
         catch (Exception e)
         {
@@ -495,6 +557,7 @@ internal sealed partial class AppShell
         finally
         {
             server?.Dispose();
+            connectivity?.Dispose();
             bridge?.Dispose();
             tray.Dispose();
             window.Close();
@@ -518,6 +581,7 @@ internal sealed partial class AppShell
     ///         <item><c>POST /notify</c>, <c>downloads</c>, <c>message</c>, <c>signedout</c> or <c>running</c>: a notification of that kind sent as if it had happened, and what Windows says about the app's notifications.</item>
     ///         <item><c>POST /settings</c>: not in this version (Settings comes later).</item>
     ///         <item>Windows only: <c>GET /server</c>, the server's state, process and job; <c>GET /desktop</c>, the app's identity, notifications, keeping awake and unread count; <c>POST /quit</c>, Quit as the icon's menu does.</item>
+    ///         <item>Windows only: <c>GET /connectivity</c>, the router port's status and Windows Firewall's state, as the menu and Settings say them.</item>
     ///     </list>
     /// </remarks>
     private async Task<DebugResponse> DebugRequestAsync(DebugRequest request)
@@ -561,6 +625,8 @@ internal sealed partial class AppShell
                 return DebugResponse.Ok(DescribeWindow());
             case ("GET", "/server"):
                 return DebugResponse.Ok(DescribeServer());
+            case ("GET", "/connectivity"):
+                return DebugResponse.Ok(connectivity?.Describe() ?? new JsonObject());
             case ("POST", "/quit"):
                 _ = Dispatcher.InvokeAsync(Quit, DispatcherPriority.Background);
                 return DebugResponse.Ok(new JsonObject { ["quitting"] = true, ["server"] = DescribeServer() });

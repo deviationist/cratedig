@@ -38,8 +38,15 @@ namespace Cratedig.Shell;
 internal static class Program
 {
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
+        // the firewall's fix: this app started as an administrator, to add the server's rule and nothing else
+        // (Firewall.cs). First, before the single instance and any window; no other argument is taken with it
+        if (args.Length == 1 && args[0] == Cratedig.Desktop.FirewallFix.Argument)
+        {
+            return Firewall.AllowServer();
+        }
+
         using var instance = SingleInstance.Claim();
         if (instance is null)
         {

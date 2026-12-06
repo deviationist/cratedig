@@ -8,7 +8,7 @@ adds, is `docs/plans/windows-app.md`. The Mac app it follows is in `macos/`.
 
 | Folder | What |
 |---|---|
-| `Core/` | The logic, with no Windows API in it: `desktop.json`, the server's environment, the port checks, the page's messages and navigation rules, the status banner, the debug bridge, and what decides about notifications, the taskbar number, keeping the PC awake and dragging a download out. Builds and runs on any OS. |
+| `Core/` | The logic, with no Windows API in it: `desktop.json`, the server's environment, the port checks, the page's messages and navigation rules, the status banner, the router port's state machine and the firewall decision with their wording, the debug bridge, and what decides about notifications, the taskbar number, keeping the PC awake and dragging a download out. Builds and runs on any OS. |
 | `App/` | The app itself (`cratedig.exe`): WPF with WebView2, WinForms for the notification area icon, the server's job object, toasts and the other Win32 and WinRT calls. Builds anywhere, runs on Windows 10 and 11 (x64). |
 | `Tests/` | xUnit tests for `Core`, run on any OS. |
 | `Smoke/` | The smoke run CI does on a Windows runner (`.github/workflows/windows.yml`). |
@@ -64,11 +64,17 @@ number of unread private messages, and the PC is kept from sleeping on its
 own while a file transfers (`powercfg /requests`, from an administrator's
 prompt, lists it).
 
+The icon's menu also says whether other people can connect: a line for the
+router port (cratedig asks the router to open Soulseek's port with UPnP or
+NAT-PMP, and closes it on Quit) and one for Windows Firewall. *Network…*
+shows both in full, with a button that allows the server through the
+firewall after one administrator prompt.
+
 ### For testing
 
 | Variable | What |
 |---|---|
-| `CRATEDIG_DEBUG_PORT` | Starts the debug bridge on `127.0.0.1` at that port, with its token in `debug-token` in the app's folder: the Mac's endpoints, plus `GET /server`, `GET /desktop` (the app's identity, notifications, keeping awake, the unread count) and `POST /quit`. `POST /notify` with `downloads`, `message`, `signedout` or `running` sends that notification as if it had happened. WebView2's DevTools Protocol opens on the next port (or `CRATEDIG_DEVTOOLS_PORT`). |
+| `CRATEDIG_DEBUG_PORT` | Starts the debug bridge on `127.0.0.1` at that port, with its token in `debug-token` in the app's folder: the Mac's endpoints, plus `GET /server`, `GET /desktop` (the app's identity, notifications, keeping awake, the unread count), `GET /connectivity` (the router port and Windows Firewall) and `POST /quit`. `POST /notify` with `downloads`, `message`, `signedout` or `running` sends that notification as if it had happened. WebView2's DevTools Protocol opens on the next port (or `CRATEDIG_DEVTOOLS_PORT`). |
 | `APPDATA`, `LOCALAPPDATA` | Folders of a test's own, in place of the user's. |
 | `CRATEDIG_HOME` | The app's folder, in place of `%APPDATA%\cratedig`. |
 | `SLSKD_DOWNLOADS_DIR` | Where downloads go, in place of `Downloads\cratedig`. |
