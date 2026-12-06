@@ -98,18 +98,21 @@ public sealed record ServerStatus(bool LoggedIn, bool Connecting, string? Refusa
 /// <summary>What a banner's button does.</summary>
 public enum BannerAction
 {
-    /// <summary>
-    ///     Until the app's own Settings (docs/plans/windows-app.md, W5): <c>desktop.json</c>, selected in Explorer,
-    ///     where the account is set for now.
-    /// </summary>
-    ShowSettingsFile,
+    /// <summary>Settings, on its Account tab.</summary>
+    OpenAccountSettings,
 
     /// <summary>Asks the server to sign in to Soulseek again with the account it has.</summary>
     SignInAgain,
+
+    /// <summary>Settings' Account tab, with the choice of account open: sign in with another, or make one.</summary>
+    UseAnotherAccount,
 }
 
-/// <summary>A line across the top of the page: something the user should know, and what to do about it.</summary>
-public sealed record Banner(string Message, string Action, BannerAction Does);
+/// <summary>
+///     A line across the top of the page: something the user should know, and what to do about it. A second button
+///     where there are two ways out.
+/// </summary>
+public sealed record Banner(string Message, string Action, BannerAction Does, string? Other = null, BannerAction? OtherDoes = null);
 
 /// <summary>What the window and the notification area say about the server.</summary>
 /// <param name="StatusLine">The notification area menu's first line.</param>
@@ -117,10 +120,7 @@ public sealed record Banner(string Message, string Action, BannerAction Does);
 /// <param name="Banner">The banner above the page, or null for none.</param>
 public sealed record StatusView(string StatusLine, bool Trouble, Banner? Banner)
 {
-    /// <summary>
-    ///     What to say for <paramref name="status"/>, in the Mac app's words (AppDelegate.statusChanged). The Mac's
-    ///     Settings buttons lead to the settings file until this app has Settings of its own.
-    /// </summary>
+    /// <summary>What to say for <paramref name="status"/>, in the Mac app's words (AppDelegate.statusChanged).</summary>
     public static StatusView Describe(bool hasAccount, string? accountName, ServerStatus status)
     {
         var name = status.Username ?? accountName ?? string.Empty;
@@ -131,20 +131,24 @@ public sealed record StatusView(string StatusLine, bool Trouble, Banner? Banner)
                 "Not signed in to Soulseek",
                 true,
                 new Banner(
-                    "You are not signed in to Soulseek, so you cannot search or download. Add your account to the settings file, then quit cratedig and open it again.",
-                    "Show Settings File",
-                    BannerAction.ShowSettingsFile));
+                    "You are not signed in to Soulseek, so you cannot search or download.",
+                    "Sign In\u2026",
+                    BannerAction.OpenAccountSettings));
         }
 
         if (status.Refusal == "kicked")
         {
+            // signing in again here signs the other client out, and it may sign back in: the two take turns. Another
+            // name ends that
             return new StatusView(
                 $"Signed out: {name} signed in elsewhere",
                 true,
                 new Banner(
                     $"Soulseek signed you out because {name} signed in somewhere else, perhaps in Nicotine+ or SoulseekQt. Quit it and sign in again here, or use another account.",
                     "Sign In Again",
-                    BannerAction.SignInAgain));
+                    BannerAction.SignInAgain,
+                    "Use Another Account\u2026",
+                    BannerAction.UseAnotherAccount));
         }
 
         if (status.Refusal == "login")
@@ -153,9 +157,9 @@ public sealed record StatusView(string StatusLine, bool Trouble, Banner? Banner)
                 $"Signed out: Soulseek refused {name}",
                 true,
                 new Banner(
-                    $"Soulseek no longer accepts the password for {name}. Change it in the settings file, then quit cratedig and open it again.",
-                    "Show Settings File",
-                    BannerAction.ShowSettingsFile));
+                    $"Soulseek no longer accepts the password for {name}. Sign in again in Settings.",
+                    "Open Settings",
+                    BannerAction.OpenAccountSettings));
         }
 
         if (status.LoggedIn)
@@ -163,6 +167,6 @@ public sealed record StatusView(string StatusLine, bool Trouble, Banner? Banner)
             return new StatusView($"Signed in as {name}", false, null);
         }
 
-        return new StatusView("Connecting to Soulseek…", false, null);
+        return new StatusView("Connecting to Soulseek\u2026", false, null);
     }
 }

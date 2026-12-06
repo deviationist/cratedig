@@ -655,6 +655,62 @@ the server restarted with it; Appearance in all three.
 **Done when** a friend could get from the first launch to a search without
 reading anything else.
 
+#### W5, as built
+
+What the slice decided beyond the tables and the notes above:
+
+- **Offers**: `openSettings` joins W4's five.
+- **The setup** is shown in the main window once the server first answers,
+  while `desktop.json` has no `setupComplete`: Welcome, Sign in or Create,
+  Share your music, in the Mac's words with "this computer" for "this Mac".
+  Not Now leaves it until the next launch. Log Out goes back to it.
+- **The firewall is said on the sign-in screen**, not the sharing screen:
+  signing in is when the server first starts with an account, so that is
+  the last screen before Windows asks.
+- **A sign-in that fails puts the server back** as it was, with the earlier
+  account or with none. The Mac does so only where there was an account.
+- **Settings** is one window with a tab row and one Revert and Apply bar
+  under every tab. Appearance is applied as it is chosen, as on the Mac. The
+  window is made anew each time it is opened and opens on the tab it was
+  left on. Applying restarts the server with the saved settings.
+- **The banner** has the Mac's words and buttons: Sign In… and Open Settings
+  open Settings' Account tab, and "signed in elsewhere" has Use Another
+  Account… as its second button.
+- **The Network tab** has the router switch, searching and speed. The port's
+  status is W6's: `SettingsWindow.NetworkPanel`, a function that gives the
+  panel to show under the switch, asked each time the tab is drawn. Its
+  text says UPnP or NAT-PMP, as Windows has no PCP.
+- **The folder rules** (`Core/SharedFolders.cs`) take Windows' folders as a
+  record (`KnownFolders`) and the disk as an interface (`IFolderProbe`), so
+  they are tested on any OS. Beyond the plan's list:
+  - A folder whose name starts with a dot is refused as hidden, as on the
+    Mac: `.ssh` and its like are not hidden on Windows.
+  - Links are followed from the drive down, one folder at a time.
+  - A path that is not a whole one, or has `.` or `..` in it, is refused.
+  - A whole other drive may take downloads, as a volume may on the Mac.
+  - The downloads folder is not asked about when it is OneDrive's: the app
+    writes its files on this PC itself.
+- **OneDrive** is found by the sync client's three variables, by a cloud
+  attribute on the folder, or by one on any of the first 300 entries in it.
+- **Known folders**: `Environment.GetFolderPath` with `DoNotVerify`, and W4's
+  `SHGetKnownFolderPath` call for Downloads, which passes no flag yet
+  (`KF_FLAG_DONT_VERIFY` is in the notes above).
+- **The time zone** is converted with the computer's region first, then
+  without.
+- **Conversion rules**: a rule with a lossy type is turned to MP3 before its
+  bit depth is checked, so no depth is sent for MP3. The Mac checks the
+  depth first.
+- **`desktop.json`** has every field the Mac's has, under the same names;
+  what this version does not know is still written back.
+- **The debug bridge** gains `GET` and `POST /setup` (`notnow`, `show
+  choose|signin|create|sharing`) and `GET` and `POST /settings` (a tab's
+  name, or `close`). The smoke run draws every setup screen and opens every
+  tab on the Windows runner, then checks the app's log for errors.
+- **Left for later**: About and Check for Updates (W8), which Settings'
+  General and the notification area menu are to carry; the port's status
+  and the firewall (W6); the Convert pickers (W7); the two measurements
+  under *To measure on the VM*, steps 1 and 2.
+
 ### W6: connectivity and the firewall
 
 Branch `feat/windows-network`. **M.** After W4; beside W5 and W7.

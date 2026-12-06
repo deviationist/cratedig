@@ -20,6 +20,8 @@
     <ApplicationIcon>..\..\src\web\public\favicon.ico</ApplicationIcon>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <IsPackable>false</IsPackable>
+    <!-- WPF's Fluent theme (Application.ThemeMode) is still marked experimental in .NET 10: used in SettingsTheme.cs alone -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
     <!-- no documentation files beside the app: they are for building with the packages, not running them -->
     <PublishDocumentationFile>false</PublishDocumentationFile>
     <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>

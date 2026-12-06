@@ -89,6 +89,9 @@ public abstract record PageRequest
     /// <summary>Show in folder: a download's file selected in Explorer. The message keeps the Mac's name.</summary>
     public sealed record ShowInFolder(string Path) : PageRequest;
 
+    /// <summary>Settings, in the page's menu: the app's own, where the account, sharing and the rest are set.</summary>
+    public sealed record OpenSettings : PageRequest;
+
     /// <summary>Log Out, in place of the server's Shut Down: the account forgotten, the server signed out.</summary>
     public sealed record LogOut : PageRequest;
 
@@ -128,11 +131,11 @@ public static class PageMessages
 {
     /// <summary>
     ///     The requests this shell takes, which it tells the page at document start (<c>window.cratedigShell</c>). The
-    ///     rest of the contract (docs/plans/windows-app.md, "The page's contract") comes with a later slice: Settings.
+    ///     contract is the whole of docs/plans/windows-app.md, "The page's contract", as of W5 to W7.
     /// </summary>
     public static readonly IReadOnlyList<string> Offers =
     [
-        "sections", "showInFinder", "logOut", "restartServer", "dropFiles",
+        "sections", "showInFinder", "logOut", "restartServer", "dropFiles", "openSettings",
         "dragFile", "chooseFiles", "chooseFolder", "conversionsEnded", "notify", "notifications",
     ];
 
@@ -166,6 +169,8 @@ public static class PageMessages
                     return body.TryGetProperty("path", out var path) && path.ValueKind == JsonValueKind.String
                         ? new PageRequest.ShowInFolder(path.GetString()!)
                         : null;
+                case "openSettings":
+                    return new PageRequest.OpenSettings();
                 case "logOut":
                     return new PageRequest.LogOut();
                 case "restartServer":

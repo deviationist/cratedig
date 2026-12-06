@@ -96,7 +96,7 @@ internal sealed partial class AppShell
         window.Closing += WindowClosing;
         window.ShowAndActivate();
 
-        tray = new Tray(open: ShowMainWindow, quit: Quit);
+        tray = new Tray(open: ShowMainWindow, quit: Quit, settings: () => ShowSettings(null));
         StartIntegration();
         instance.Listen(() => Dispatcher.InvokeAsync(ShowMainWindow));
 
@@ -127,6 +127,9 @@ internal sealed partial class AppShell
             return;
         }
 
+        SettingsTheme.Apply(settings.AppearanceChosen);
+        setupPending = !settings.SetupComplete;
+
         try
         {
             server = new ServerController(paths, settings, Dispatcher);
@@ -143,6 +146,10 @@ internal sealed partial class AppShell
 
         connectivity = new Connectivity(Dispatcher, paths, tray, MoveListenPort);
         tray.NetworkClicked = connectivity.ShowWindow;
+
+        // Settings' Network tab shows the router port and the firewall, with the fix, from the same service
+        var network = connectivity;
+        SettingsWindow.NetworkPanel = () => network.Panel();
         connectivity.Apply(settings);
     }
 
@@ -167,7 +174,8 @@ internal sealed partial class AppShell
         switch (state)
         {
             case ServerState.Starting:
-                if (window.IsVisible)
+                // the setup stays on screen while the server restarts under it
+                if (setup is null && window.IsVisible)
                 {
                     window.ShowStatus("Starting cratedig…");
                 }
@@ -175,13 +183,20 @@ internal sealed partial class AppShell
                 tray.Status = "Starting…";
                 break;
             case ServerState.Running:
-                if (window.IsVisible)
+                if (setupPending)
+                {
+                    // the first run: the setup, once, when the server first answers
+                    setupPending = false;
+                    ShowSetup();
+                }
+                else if (setup is null && window.IsVisible)
                 {
                     OpenPage();
                 }
 
                 break;
             case ServerState.Failed:
+                setup = null;
                 window.ShowStatus(server!.Failure ?? "cratedig's server stopped.", busy: false);
                 window.ShowAndActivate();
                 tray.Status = "Stopped";
@@ -253,7 +268,8 @@ internal sealed partial class AppShell
 
     private async Task CheckStatusAsync()
     {
-        if (server is not { State: ServerState.Running } running)
+        // not while the setup is on screen: it watches the sign-in itself
+        if (server is not { State: ServerState.Running } running || setup is not null)
         {
             keepAwake.Hold(false);
             return;
@@ -266,7 +282,7 @@ internal sealed partial class AppShell
         }
 
         await WatchTransfersAsync(running, status);
-        if (status is null || quitting)
+        if (status is null || quitting || setup is not null)
         {
             return;
         }
@@ -281,8 +297,11 @@ internal sealed partial class AppShell
     {
         switch (action)
         {
-            case BannerAction.ShowSettingsFile:
-                Explorer.Select(paths.SettingsFile);
+            case BannerAction.OpenAccountSettings:
+                ShowSettings(SettingsTab.Account);
+                break;
+            case BannerAction.UseAnotherAccount:
+                UseAnotherAccount();
                 break;
             case BannerAction.SignInAgain when server is not null:
                 await server.Api.ReconnectAsync();
@@ -306,6 +325,9 @@ internal sealed partial class AppShell
                 }
 
                 break;
+            case PageRequest.OpenSettings:
+                ShowSettings(null);
+                break;
             case PageRequest.LogOut:
                 ConfirmLogOut();
                 break;
@@ -321,10 +343,7 @@ internal sealed partial class AppShell
         }
     }
 
-    /// <summary>
-    ///     Starts the server again, with the settings as saved: until the app has Settings of its own, the file is where
-    ///     they change.
-    /// </summary>
+    /// <summary>Starts the server again, with the settings as saved.</summary>
     private async void Restart(string message)
     {
         if (server is null)
@@ -395,7 +414,7 @@ internal sealed partial class AppShell
         var answer = Dialogs.Ask(
             Owner,
             "Log out of Soulseek?",
-            "cratedig forgets the account on this computer and starts again without one. Your downloads and shared folders stay as they are.",
+            "cratedig forgets the account on this computer and goes back to its first screen, where you can sign in again or create an account. Your downloads and shared folders stay as they are.",
             "Log Out",
             "Cancel");
 
@@ -419,7 +438,7 @@ internal sealed partial class AppShell
             return;
         }
 
-        Restart("Logging out…");
+        LoggedOut(signedOut);
     }
 
     /// <summary>
@@ -456,9 +475,7 @@ internal sealed partial class AppShell
                 window.Find();
                 break;
             case ShortcutAction.Settings:
-                // the app's own Settings comes in a later slice (docs/plans/windows-app.md, W5); until then the
-                // server's, which the page's menu offers too
-                window.OpenSection("/system");
+                ShowSettings(null);
                 break;
             case ShortcutAction.Reload:
                 window.Reload();
@@ -480,7 +497,12 @@ internal sealed partial class AppShell
 
         var reopening = !window.IsVisible;
         window.ShowAndActivate();
-        if (reopening && server is { State: ServerState.Running })
+        if (setup is not null)
+        {
+            // closing the window let go of the setup's screen with the rest
+            window.ShowView(setup);
+        }
+        else if (reopening && server is { State: ServerState.Running })
         {
             OpenPage();
         }
@@ -578,8 +600,8 @@ internal sealed partial class AppShell
     ///         <item><c>POST /media</c>: passed to the page's <c>cratedigMedia</c> where it listens (it does only where the shell takes Now Playing, which this one does not).</item>
     ///         <item><c>GET /nowplaying</c>: the shell has no Now Playing; the page keeps its own Media Session.</item>
     ///         <item><c>GET /window</c>, <c>POST /window</c> (<c>close</c> or <c>open</c>): the window, its page, WebView2's browser process.</item>
+    ///         <item><c>GET</c> and <c>POST /setup</c>, <c>GET</c> and <c>POST /settings</c>: the setup and Settings (SettingsWiring.cs).</item>
     ///         <item><c>POST /notify</c>, <c>downloads</c>, <c>message</c>, <c>signedout</c> or <c>running</c>: a notification of that kind sent as if it had happened, and what Windows says about the app's notifications.</item>
-    ///         <item><c>POST /settings</c>: not in this version (Settings comes later).</item>
     ///         <item>Windows only: <c>GET /server</c>, the server's state, process and job; <c>GET /desktop</c>, the app's identity, notifications, keeping awake and unread count; <c>POST /quit</c>, Quit as the icon's menu does.</item>
     ///         <item>Windows only: <c>GET /connectivity</c>, the router port's status and Windows Firewall's state, as the menu and Settings say them.</item>
     ///     </list>
@@ -634,8 +656,12 @@ internal sealed partial class AppShell
                 return DebugResponse.Ok(DebugNotify(body));
             case ("GET", "/desktop"):
                 return DebugResponse.Ok(DescribeDesktop());
+            case ("GET", "/setup"):
+            case ("POST", "/setup"):
+                return DebugSetup(request.Method, body);
+            case ("GET", "/settings"):
             case ("POST", "/settings"):
-                return DebugResponse.Error(501, "not in this version of the Windows app");
+                return DebugSettings(request.Method, body);
             default:
                 return DebugResponse.Error(404, $"unknown: {request.Method} {request.Path}");
         }
@@ -648,6 +674,7 @@ internal sealed partial class AppShell
         ["page"] = window.HasPage,
         ["webProcess"] = window.BrowserProcessId is uint id ? id : null,
         ["banner"] = window.BannerMessage,
+        ["setup"] = setup?.StepName,
         ["devToolsPort"] = window.DevToolsPort,
         ["status"] = tray.Status,
     };

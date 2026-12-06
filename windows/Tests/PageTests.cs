@@ -83,12 +83,12 @@ public sealed class PageTests
         Assert.IsType<PageRequest.LogOut>(PageMessages.Parse("""{"action": "logOut"}"""));
         Assert.IsType<PageRequest.RestartServer>(PageMessages.Parse("""{"action": "restartServer"}"""));
         Assert.IsType<PageRequest.DropFiles>(PageMessages.Parse("""{"action": "dropFiles"}"""));
+        Assert.IsType<PageRequest.OpenSettings>(PageMessages.Parse("""{"action": "openSettings"}"""));
     }
 
     [Theory]
     [InlineData("""{"action": "nowPlaying", "state": null}""")]
     [InlineData("""{"action": "audio"}""")]
-    [InlineData("""{"action": "openSettings"}""")]
     [InlineData("""{"action": "showInFinder"}""")]
     [InlineData("""{"action": "showInFinder", "path": 4}""")]
     [InlineData("""{"action": 4}""")]
@@ -104,7 +104,7 @@ public sealed class PageTests
     {
         Assert.Equal(
             [
-                "sections", "showInFinder", "logOut", "restartServer", "dropFiles",
+                "sections", "showInFinder", "logOut", "restartServer", "dropFiles", "openSettings",
                 "dragFile", "chooseFiles", "chooseFolder", "conversionsEnded", "notify", "notifications",
             ],
             PageMessages.Offers);
@@ -161,7 +161,7 @@ public sealed class PageTests
         Assert.Contains("window !== window.top", script);
         Assert.Contains("sessionStorage.setItem('slskd-token', ", script);
         Assert.Contains("platform: 'windows'", script);
-        Assert.Contains("offers: [\"sections\", \"showInFinder\", \"logOut\", \"restartServer\", \"dropFiles\", \"dragFile\", ", script);
+        Assert.Contains("offers: [\"sections\", \"showInFinder\", \"logOut\", \"restartServer\", \"dropFiles\", \"openSettings\", \"dragFile\", ", script);
 
         // the token cannot end its string, nor the script
         Assert.DoesNotContain("tok'en\"", script);

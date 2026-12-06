@@ -135,6 +135,21 @@ public sealed class ServerApi(HttpClient http, Uri server, string username, stri
     }
 
     /// <summary>
+    ///     The server's options as it has them now (<c>GET /api/v0/options</c>), for Settings to say where
+    ///     <c>slskd.yml</c> overrides a setting it shows; null when it cannot be asked.
+    /// </summary>
+    public Task<string?> OptionsAsync(CancellationToken cancellation = default)
+        => TryAsync(HttpMethod.Get, "api/v0/options", null, cancellation);
+
+    /// <summary>
+    ///     The DJ players a download can be converted for, as the server knows them
+    ///     (<c>GET /api/v0/conversions/profiles</c>, answered whether conversion is on or not): none when it cannot be
+    ///     asked.
+    /// </summary>
+    public async Task<IReadOnlyList<ConversionProfile>> ConversionProfilesAsync(CancellationToken cancellation = default)
+        => ConversionProfile.List(await TryAsync(HttpMethod.Get, "api/v0/conversions/profiles", null, cancellation).ConfigureAwait(false));
+
+    /// <summary>
     ///     A request with the window's login, logging in again once if the server has forgotten it (it restarted): the
     ///     answer's body, or null where the server could not be asked or refused.
     /// </summary>
