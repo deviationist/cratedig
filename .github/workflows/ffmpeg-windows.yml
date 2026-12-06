@@ -62,7 +62,7 @@ jobs:
             echo "$f: $size bytes"
             test "$size" -lt $((20 * 1024 * 1024)) || { echo "::error::$f is 20 MB or more"; exit 1; }
           done
-          for f in LICENSE.md COPYING.LGPLv2.1 COPYING.LAME COPYING.OPUS COPYING.MINGW-W64 SOURCE.txt; do
+          for f in LICENSE.md COPYING.LGPLv2.1 COPYING.LAME COPYING.OPUS COPYING.ZLIB COPYING.MINGW-W64 SOURCE.txt; do
             test -s "ffmpeg/$f" || { echo "::error::$f is missing or empty"; exit 1; }
           done
           ./ffmpeg/ffmpeg.exe -buildconf
@@ -73,6 +73,8 @@ jobs:
           fi
           echo "$conf" | grep -q -- '--enable-libmp3lame'
           echo "$conf" | grep -q -- '--enable-libopus'
+          echo "$conf" | grep -q -- '--enable-zlib'
+          ./ffmpeg/ffmpeg.exe -hide_banner -decoders | grep -qE '^ V.* png '
           ./ffmpeg/ffmpeg.exe -version | tee version.txt
           ./ffmpeg/ffprobe.exe -version
 
@@ -118,6 +120,42 @@ jobs:
             $ff -hide_banner -loglevel error -i "fixtures/$f" -f hash -hash sha256 - | tee hash.txt
             grep -q '^SHA256=' hash.txt
           done
+
+      - name: PNG cover art
+        run: |
+          ff=./ffmpeg/ffmpeg.exe
+          # the build has no image demuxer (covers are read from inside audio files), so a FLAC with a PNG picture
+          # block is made here; the decoder needs zlib for the PNG, as the server's cover scaling does
+          python - <<'EOF'
+          import struct, zlib
+          def chunk(t, d):
+              return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+          raw = b''.join(b'\x00' + bytes([200, 30, 30]) * 8 for _ in range(8))
+          png = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 8, 8, 8, 2, 0, 0, 0))
+                 + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
+          mime = b'image/png'
+          pic = (struct.pack('>II', 3, len(mime)) + mime + struct.pack('>I', 0) + struct.pack('>IIII', 8, 8, 24, 0)
+                 + struct.pack('>I', len(png)) + png)
+          data = open('fixtures/a.flac', 'rb').read()
+          assert data[:4] == b'fLaC'
+          pos, blocks = 4, []
+          while True:
+              head = data[pos]
+              size = int.from_bytes(data[pos + 1:pos + 4], 'big')
+              blocks.append((head & 0x7f, data[pos + 4:pos + 4 + size]))
+              pos += 4 + size
+              if head & 0x80:
+                  break
+          blocks.append((6, pic))
+          out = b'fLaC'
+          for i, (t, d) in enumerate(blocks):
+              out += bytes([t | (0x80 if i == len(blocks) - 1 else 0)]) + len(d).to_bytes(3, 'big') + d
+          open('fixtures/cover.flac', 'wb').write(out + data[pos:])
+          EOF
+          ./ffmpeg/ffprobe.exe -v error -show_entries stream=codec_name,width,height -of default=nw=1 fixtures/cover.flac | tee probe.txt
+          grep -q 'codec_name=png' probe.txt
+          $ff -hide_banner -loglevel error -i fixtures/cover.flac -map 0:v -frames:v 1 -vf scale=4:4 -c:v mjpeg fixtures/cover.jpg
+          test -s fixtures/cover.jpg
 
       - name: Path over 260 characters
         shell: pwsh
