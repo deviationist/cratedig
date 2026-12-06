@@ -190,6 +190,31 @@ public class ConversionFilesTests : ConversionTestBase
         Assert.Equal("'stick' is not an absolute path to a folder that exists", relative.Value);
     }
 
+    [Fact]
+    public async Task Clearing_forgets_the_files_whose_conversion_ended_and_keeps_the_rest_and_the_copies()
+    {
+        if (!HaveFfmpeg())
+        {
+            return;
+        }
+
+        var converted = Flac(Path.Combine(Library, "01 Tone.flac"));
+        Touch("02 Waiting.flac");
+        var registry = new ConversionFiles();
+        var service = Service(new() { Enabled = true, Files = true }, files: registry);
+        var files = registry.Register([Library], 1000).Files;
+        var status = await service.ConvertAsync(files[0].Id, service.TargetFor(new() { Format = "wav" }, out _));
+
+        var controller = new ConversionsController(service, registry);
+        var cleared = Assert.IsType<OkObjectResult>(controller.ClearFiles());
+
+        Assert.Equal(1, cleared.Value);
+        Assert.Equal(["02 Waiting.flac"], registry.All().Select(f => f.Name));
+        Assert.Null(service.StatusOf(files[0].Id));
+        Assert.True(File.Exists(status.Output));
+        Assert.True(File.Exists(converted));
+    }
+
     // empty files under the library folder: enough for registering, which goes by name
     private void Touch(params string[] relatives)
     {

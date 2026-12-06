@@ -3,10 +3,12 @@ import {
   allEnded,
   audioParts,
   audioWords,
+  batchSummary,
   changesOf,
   convert,
   convertedIds,
   copyQualityOf,
+  describeBatch,
   describeRefusedPaths,
   describeRequest,
   describeRequests,
@@ -429,5 +431,40 @@ describe('files that are not downloads', () => {
         { path: '/b', reason: 'it is not an absolute path' },
       ]),
     ).toBe('2 not converted; the first: there is no such file or folder');
+  });
+});
+
+const batchFile = (state, progress) => ({ conversion: { progress, state } });
+
+describe('a batch of conversions', () => {
+  it('counts what has ended, and how far the whole has got', () => {
+    expect.hasAssertions();
+    expect(
+      batchSummary([
+        batchFile('done'),
+        batchFile('failed'),
+        batchFile('converting', 0.5),
+        batchFile('queued'),
+      ]),
+    ).toStrictEqual({
+      converted: 1,
+      ended: 2,
+      failed: 1,
+      part: 0.625,
+      total: 4,
+    });
+  });
+
+  it('says where it stands in words', () => {
+    expect.hasAssertions();
+    expect(
+      describeBatch({ converted: 2, ended: 2, failed: 0, total: 10 }),
+    ).toBe('Converting 3 of 10');
+    expect(
+      describeBatch({ converted: 9, ended: 10, failed: 1, total: 10 }),
+    ).toBe('Converted 9 of 10, 1 failed');
+    expect(describeBatch({ converted: 1, ended: 1, failed: 0, total: 1 })).toBe(
+      'Converted',
+    );
   });
 });

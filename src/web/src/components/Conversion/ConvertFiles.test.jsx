@@ -1,5 +1,6 @@
 import api from '../../lib/api';
-import ConvertFiles from './ConvertFiles';
+import * as watch from '../../lib/conversionWatch';
+import ConvertFiles, { ProgressRow } from './ConvertFiles';
 import React from 'react';
 import ReactDOM from 'react-dom';
 import { act } from 'react-dom/test-utils';
@@ -94,6 +95,7 @@ describe('ConvertFiles', () => {
     ReactDOM.unmountComponentAtNode(container);
     container.remove();
     delete window.webkit;
+    watch.reset();
   });
 
   const render = async () => {
@@ -180,6 +182,45 @@ describe('ConvertFiles', () => {
       action: 'showInFinder',
       path: '/Volumes/USB/One.aiff',
     });
+    // the batch ended: the app is told, for its notification
+    expect(postMessage).toHaveBeenCalledWith({
+      action: 'conversionsEnded',
+      converted: 1,
+      failed: 0,
+    });
+  });
+
+  it('draws a bar for a file while it converts, and the reason where it failed', () => {
+    expect.hasAssertions();
+
+    act(() => {
+      ReactDOM.render(
+        <ul>
+          <ProgressRow
+            file={{
+              conversion: { progress: 0.42, state: 'converting' },
+              id: 'a',
+              name: 'A.flac',
+            }}
+          />
+          <ProgressRow
+            file={{
+              conversion: { message: 'Invalid data found', state: 'failed' },
+              id: 'b',
+              name: 'B.flac',
+            }}
+          />
+        </ul>,
+        container,
+      );
+    });
+
+    expect(
+      container.querySelector('.conversion-file-bar').dataset.percent,
+    ).toBe('42');
+    expect(
+      container.querySelector('.conversion-progress-failed').textContent,
+    ).toBe('Conversion failed: Invalid data found');
   });
 
   it('listens for nothing outside the Mac app', async () => {

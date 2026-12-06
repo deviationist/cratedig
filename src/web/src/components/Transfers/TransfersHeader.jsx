@@ -137,9 +137,8 @@ const TransfersHeader = ({
         />
       </div>
       {/*
-       * In the Mac app: files on the Mac that are not downloads, to convert,
-       * chosen in the app's own picker (File > Convert Files does the same,
-       * and so does a drop on the window). Shown with no downloads too.
+       * In the Mac app: to the Convert page, for files on the Mac that are
+       * not downloads. Shown with no downloads too.
        */}
       <Div
         className="transfers-header-convert"
@@ -150,7 +149,7 @@ const TransfersHeader = ({
           basic
           icon="exchange"
           onClick={() => onConvertFiles()}
-          title="Convert files from this Mac (or drop them on the window)"
+          title="Convert files from this Mac"
           type="button"
         />
       </Div>

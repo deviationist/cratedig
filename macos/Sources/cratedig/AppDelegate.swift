@@ -435,6 +435,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .restartServer:
             window.showStatus("Restarting cratedig\u{2026}")
             server?.restart(with: settings)
+        case let .conversionsEnded(converted, failed):
+            notifier.send(.conversionsEnded(converted: converted, failed: failed))
         }
     }
 

@@ -391,6 +391,27 @@ public class ConversionsController : ControllerBase
     }
 
     /// <summary>
+    ///     Clears the list of converted files that are not downloads: those whose conversion has ended are forgotten.
+    ///     Their copies stay where they are; those still waiting or converting stay on the list.
+    /// </summary>
+    /// <returns>How many were forgotten.</returns>
+    /// <response code="200">The request completed successfully.</response>
+    /// <response code="404">Conversion, or the conversion of files that are not downloads, is off.</response>
+    [HttpDelete("files")]
+    [Authorize(Policy = AuthPolicy.Any, Roles = AuthRole.ReadWriteOrAdministrator)]
+    [ProducesResponseType(typeof(int), 200)]
+    [ProducesResponseType(404)]
+    public IActionResult ClearFiles()
+    {
+        if (Conversions is null || Files is null || !Conversions.FilesEnabled)
+        {
+            return NotFound();
+        }
+
+        return Ok(Conversions.ForgetEndedFiles());
+    }
+
+    /// <summary>
     ///     The device profiles a file can be converted for.
     /// </summary>
     /// <returns>The profiles.</returns>

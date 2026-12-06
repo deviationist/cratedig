@@ -647,6 +647,13 @@ check(Notifier.Note.downloadsFinished(1).title == "Download finished" && Notifie
       "a download, or how many")
 check(Notifier.Note.messages(from: ["ana"], count: 1).title == "Message from ana"
       && Notifier.Note.messages(from: ["bo", "cy"], count: 3).title == "3 messages from 2 people", "who wrote, and how many")
+check(Notifier.Note.conversionsEnded(converted: 1, failed: 0).title == "File converted"
+      && Notifier.Note.conversionsEnded(converted: 4, failed: 0).title == "4 files converted"
+      && Notifier.Note.conversionsEnded(converted: 3, failed: 1).title == "3 converted, 1 failed",
+      "conversions ended: how many, and how many failed")
+check(Notifier.Note.conversionsEnded(converted: 3, failed: 2).body == "Open Convert to see why they failed."
+      && Notifier.Note.conversionsEnded(converted: 3, failed: 0).opens == "/convert",
+      "a failed conversion's notification sends to Convert, where the reason is")
 check(Notifier.Note.messages(from: ["ana"], count: 1).opens == "/chat" && Notifier.Note.downloadsFinished(1).opens == "/downloads",
       "a click opens the page it is about")
 check(Notifier.finishedDownloads(["downloads": ["completed": ["succeeded": 12]]]) == 12 && Notifier.finishedDownloads(nil) == nil,

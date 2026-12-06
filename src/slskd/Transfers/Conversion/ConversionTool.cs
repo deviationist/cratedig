@@ -61,9 +61,10 @@ public interface IConversionTool
     /// <param name="source">The source file.</param>
     /// <param name="destination">Where to write the copy.</param>
     /// <param name="arguments">The output arguments, from <see cref="ConversionRule.Arguments"/>.</param>
+    /// <param name="progress">Called with how far into the source the copy has got, in seconds, as ffmpeg says; or null.</param>
     /// <param name="cancellationToken">A token to cancel the conversion.</param>
     /// <returns>The operation context.</returns>
-    Task ConvertAsync(string source, string destination, IReadOnlyList<string> arguments, CancellationToken cancellationToken = default);
+    Task ConvertAsync(string source, string destination, IReadOnlyList<string> arguments, Action<double> progress = null, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -112,14 +113,127 @@ public class ConversionTool : IConversionTool
     }
 
     /// <inheritdoc/>
-    public Task ConvertAsync(string source, string destination, IReadOnlyList<string> arguments, CancellationToken cancellationToken = default)
+    public Task ConvertAsync(string source, string destination, IReadOnlyList<string> arguments, Action<double> progress = null, CancellationToken cancellationToken = default)
         => MediaTool.RunAsync(Ffmpeg, new[]
         {
             // one thread to decode as well as to encode: a laptop converting a folder in the background should not
             // spin up its fans for it
             "-v", "error", "-nostdin", "-y", "-threads", "1",
-        }.Concat(MediaTool.InputGuard).Concat(new[]
+        }.Concat(progress is null ? [] : ["-progress", "pipe:1", "-nostats"]).Concat(MediaTool.InputGuard).Concat(new[]
         {
             "-i", source,
-        }).Concat(arguments).Append(destination), Timeout, capture: false, cancellationToken, lowPriority: true);
+        }).Concat(arguments).Append(destination), Timeout, capture: false, cancellationToken, sink: progress is null ? null : new ProgressLines(progress), lowPriority: true);
+}
+
+/// <summary>
+///     ffmpeg's <c>-progress</c> output, read as it is written: each block's time reached in the source, in seconds.
+/// </summary>
+public sealed class ProgressLines : System.IO.Stream
+{
+    private readonly StringBuilder line = new();
+
+    /// <summary>
+    ///     Initializes a new instance of the <see cref="ProgressLines"/> class.
+    /// </summary>
+    /// <param name="report">Called with each time reached, in seconds.</param>
+    public ProgressLines(Action<double> report)
+    {
+        Report = report;
+    }
+
+    /// <inheritdoc/>
+    public override bool CanRead => false;
+
+    /// <inheritdoc/>
+    public override bool CanSeek => false;
+
+    /// <inheritdoc/>
+    public override bool CanWrite => true;
+
+    /// <inheritdoc/>
+    public override long Length => throw new NotSupportedException();
+
+    /// <inheritdoc/>
+    public override long Position
+    {
+        get => throw new NotSupportedException();
+        set => throw new NotSupportedException();
+    }
+
+    private Action<double> Report { get; }
+
+    /// <summary>
+    ///     The time reached that a line of ffmpeg's progress gives, in seconds, or null for any other line.
+    /// </summary>
+    /// <remarks>
+    ///     <c>out_time_us</c>, and the older <c>out_time_ms</c>, which despite its name is in microseconds too; before
+    ///     the first packet ffmpeg writes <c>N/A</c>.
+    /// </remarks>
+    /// <param name="text">The line.</param>
+    /// <returns>The seconds, or null.</returns>
+    public static double? SecondsIn(string text)
+    {
+        var at = text.IndexOf('=');
+
+        if (at < 0 || text[..at] is not ("out_time_us" or "out_time_ms"))
+        {
+            return null;
+        }
+
+        return long.TryParse(text[(at + 1)..].Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var micro) && micro >= 0
+            ? micro / 1_000_000d
+            : null;
+    }
+
+    /// <inheritdoc/>
+    public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+    /// <inheritdoc/>
+    public override void Write(ReadOnlySpan<byte> buffer)
+    {
+        foreach (var b in buffer)
+        {
+            if (b == '\n')
+            {
+                if (SecondsIn(line.ToString()) is { } seconds)
+                {
+                    Report(seconds);
+                }
+
+                line.Clear();
+            }
+            else if (b != '\r')
+            {
+                line.Append((char)b);
+            }
+        }
+    }
+
+    /// <inheritdoc/>
+    public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+    {
+        Write(buffer, offset, count);
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc/>
+    public override System.Threading.Tasks.ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        Write(buffer.Span);
+        return default;
+    }
+
+    /// <inheritdoc/>
+    public override void Flush()
+    {
+    }
+
+    /// <inheritdoc/>
+    public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+    /// <inheritdoc/>
+    public override long Seek(long offset, System.IO.SeekOrigin origin) => throw new NotSupportedException();
+
+    /// <inheritdoc/>
+    public override void SetLength(long value) => throw new NotSupportedException();
 }

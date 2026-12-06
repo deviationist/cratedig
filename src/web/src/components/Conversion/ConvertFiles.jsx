@@ -1,18 +1,17 @@
 import * as conversion from '../../lib/conversion';
+import * as watch from '../../lib/conversionWatch';
 import {
   canShowInFinder,
   inMacApp,
   listenForFilesToConvert,
+  reportConversionsEnded,
   showInFinder,
 } from '../../lib/desktopApp';
 import { getFileName } from '../../lib/util';
 import { ConvertDialog } from './Conversion';
 import React, { useEffect, useState } from 'react';
 import { toast } from 'react-toastify';
-import { Button, Icon, Modal } from 'semantic-ui-react';
-
-const POLL_MS = 1_000;
-const POLL_AGAIN_MS = 3_000;
+import { Button, Icon, Modal, Progress } from 'semantic-ui-react';
 
 // the Convert page, while it is open: files dropped or chosen go on its list,
 // to be added to one by one, rather than straight into the dialog
@@ -33,8 +32,37 @@ export const collectFiles = (handler) => {
 };
 
 /**
- * One file's line in the progress list: its name, where its conversion
- * stands, and Show in Finder for the copy once it is made.
+ * The batch being converted, as the shared watcher last read it.
+ * @returns {object|null} The batch: ids, files, ended.
+ */
+export const useBatch = () => {
+  const [batch, setBatch] = useState(watch.currentBatch());
+
+  useEffect(() => watch.subscribe(setBatch), []);
+
+  return batch;
+};
+
+/**
+ * Sends a batch's conversions to the server's queue and watches them.
+ * @param {object[]} responses - The server's answers to the dialog's requests.
+ * @returns {string[]} The files queued.
+ */
+export const sentFrom = (responses) => {
+  const queued = responses.flatMap((response) => response?.queued ?? []);
+  const refused = responses.flatMap((response) => response?.refused ?? []);
+
+  if (refused.length > 0) {
+    toast.warning(conversion.describeRequests(responses).message);
+  }
+
+  watch.watchBatch(queued);
+  return queued;
+};
+
+/**
+ * One file's line: its name, where its conversion stands with a bar while it
+ * converts, the reason where it failed, and Show in Finder for the copy.
  * @param {object} params
  * @param {object} params.file - The server's file, with its `conversion`.
  * @returns {object} The line.
@@ -43,6 +71,7 @@ export const ProgressRow = ({ file }) => {
   const status = file.conversion;
   const shown = conversion.describeStatus({ status });
   const done = status?.state === 'done' && status.output;
+  const converting = status?.state === 'converting';
 
   return (
     <li className="conversion-progress-row">
@@ -58,7 +87,24 @@ export const ProgressRow = ({ file }) => {
         >
           {done ? getFileName(status.output) : file.name}
         </div>
-        <div className="conversion-progress-state">{shown.tip}</div>
+        {converting && typeof status.progress === 'number' ? (
+          <Progress
+            className="conversion-file-bar"
+            percent={Math.round(status.progress * 100)}
+            size="tiny"
+          />
+        ) : (
+          <div
+            className={
+              status?.state === 'failed'
+                ? 'conversion-progress-state conversion-progress-failed'
+                : 'conversion-progress-state'
+            }
+            title={shown.tip}
+          >
+            {shown.tip}
+          </div>
+        )}
       </div>
       {done && canShowInFinder() && (
         <Button
@@ -75,11 +121,51 @@ export const ProgressRow = ({ file }) => {
 };
 
 /**
+ * The overall bar's colour: blue while converting, then green, or orange
+ * where a file failed.
+ * @param {object} params
+ * @param {boolean} params.ended - Whether every file has ended.
+ * @param {number} params.failed - How many failed.
+ * @returns {string} The colour.
+ */
+const batchColour = ({ ended, failed }) => {
+  if (!ended) return 'blue';
+  return failed > 0 ? 'orange' : 'green';
+};
+
+/**
+ * A batch's overall line: "Converting 3 of 10", and a bar for the whole.
+ * @param {object} params
+ * @param {object[]} params.files - The batch's files.
+ * @param {boolean} params.ended - Whether every one has ended.
+ * @returns {object} The line.
+ */
+export const BatchProgress = ({ ended, files }) => {
+  const summary = conversion.batchSummary(files);
+
+  return (
+    <div className="conversion-batch">
+      <div className="conversion-batch-words">
+        {conversion.describeBatch(summary)}
+      </div>
+      <Progress
+        className="conversion-batch-bar"
+        color={batchColour({ ended, failed: summary.failed })}
+        percent={Math.round(summary.part * 100)}
+        size="small"
+      />
+    </div>
+  );
+};
+
+/**
  * Files that are not downloads, converted in the Mac app
  * (docs/audio-conversion.md, "Files that are not downloads"): the drop target
  * while files are dragged over the window, the Convert dialog with what was
- * dropped or chosen, and then each file's progress, until it is closed. The
- * conversions go on if it is closed first. Nothing outside the Mac app.
+ * dropped or chosen (on the Convert page, its list takes them instead), and
+ * the batch's progress until it is closed. However it is closed, the batch is
+ * watched until it ends, and then the app notifies and the page says so.
+ * Nothing outside the Mac app.
  * @param {object} params
  * @param {object} [params.options] - The server's options, for the dialog.
  * @returns {object} The drop target and the dialogs, while there are any.
@@ -87,13 +173,13 @@ export const ProgressRow = ({ file }) => {
 const ConvertFiles = ({ options }) => {
   const [over, setOver] = useState(false);
   const [rows, setRows] = useState(null);
-  const [sent, setSent] = useState(null);
-  const [progress, setProgress] = useState([]);
+  const [showing, setShowing] = useState(false);
+  const batch = useBatch();
 
   useEffect(() => {
     if (!inMacApp()) return undefined;
 
-    return listenForFilesToConvert({
+    const stopListening = listenForFilesToConvert({
       onFiles: ({ files, refused }) => {
         setOver(false);
 
@@ -104,57 +190,30 @@ const ConvertFiles = ({ options }) => {
         if (files.length > 0 && collector) {
           collector(files);
         } else if (files.length > 0) {
-          setSent(null);
           setRows(conversion.rowsOfFiles(files));
         }
       },
       onOver: setOver,
     });
-  }, []);
 
-  // each file's progress, asked again until every one has ended
-  useEffect(() => {
-    if (!sent) return undefined;
+    const stopEnding = watch.onEnded((summary) => {
+      reportConversionsEnded(summary);
+      const words = conversion.describeBatch(summary);
 
-    let live = true;
-    let timer;
-
-    const poll = async () => {
-      try {
-        const all = await conversion.registeredFiles();
-        if (!live) return;
-
-        const mine = all.filter((file) => sent.includes(file.id));
-        setProgress(mine);
-
-        if (!conversion.allEnded(mine)) timer = setTimeout(poll, POLL_MS);
-      } catch {
-        if (live) timer = setTimeout(poll, POLL_AGAIN_MS);
-      }
-    };
-
-    poll();
+      if (summary.failed > 0) toast.warning(words);
+      else toast.success(words);
+    });
 
     return () => {
-      live = false;
-      clearTimeout(timer);
+      stopListening();
+      stopEnding();
     };
-  }, [sent]);
+  }, []);
 
   const onSent = (responses) => {
-    const queued = responses.flatMap((response) => response?.queued ?? []);
-    const refused = responses.flatMap((response) => response?.refused ?? []);
-
-    if (refused.length > 0) {
-      toast.warning(conversion.describeRequests(responses).message);
-    }
-
     setRows(null);
-    setProgress([]);
-    setSent(queued.length > 0 ? queued : null);
+    setShowing(sentFrom(responses).length > 0);
   };
-
-  const ended = conversion.allEnded(progress) && progress.length > 0;
 
   return (
     <>
@@ -182,22 +241,26 @@ const ConvertFiles = ({ options }) => {
           standalone
         />
       )}
-      {sent && (
+      {showing && batch && (
         <Modal
           className="conversion-dialog conversion-progress"
-          onClose={() => setSent(null)}
+          onClose={() => setShowing(false)}
           open
           size="small"
         >
           <Modal.Header>
-            {ended ? 'Converted' : 'Converting'}
+            {batch.ended ? 'Converted' : 'Converting'}
             <span className="conversion-header-count">
-              {sent.length === 1 ? '1 file' : `${sent.length} files`}
+              {batch.ids.length === 1 ? '1 file' : `${batch.ids.length} files`}
             </span>
           </Modal.Header>
           <Modal.Content>
+            <BatchProgress
+              ended={batch.ended}
+              files={batch.files}
+            />
             <ul className="conversion-progress-list">
-              {progress.map((file) => (
+              {batch.files.map((file) => (
                 <ProgressRow
                   file={file}
                   key={file.id}
@@ -207,9 +270,9 @@ const ConvertFiles = ({ options }) => {
           </Modal.Content>
           <Modal.Actions>
             <Button
-              content={ended ? 'Done' : 'Close'}
-              onClick={() => setSent(null)}
-              primary={ended}
+              content={batch.ended ? 'Done' : 'Close'}
+              onClick={() => setShowing(false)}
+              primary={batch.ended}
             />
           </Modal.Actions>
         </Modal>

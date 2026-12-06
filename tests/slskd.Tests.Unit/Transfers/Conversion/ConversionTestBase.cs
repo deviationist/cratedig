@@ -224,14 +224,14 @@ public abstract class ConversionTestBase : IDisposable
 
         public Task<string> ProbeAsync(string path, CancellationToken cancellationToken = default) => Real.ProbeAsync(path, cancellationToken);
 
-        public Task ConvertAsync(string source, string destination, IReadOnlyList<string> arguments, CancellationToken cancellationToken = default)
+        public Task ConvertAsync(string source, string destination, IReadOnlyList<string> arguments, Action<double> progress = null, CancellationToken cancellationToken = default)
         {
             lock (Converted)
             {
                 Converted.Add(source);
             }
 
-            Task Real_() => Real.ConvertAsync(source, destination, arguments, cancellationToken);
+            Task Real_() => Real.ConvertAsync(source, destination, arguments, progress, cancellationToken);
             return OnConvert is null ? Real_() : OnConvert(Real_, source, destination, arguments, cancellationToken);
         }
     }

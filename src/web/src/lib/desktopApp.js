@@ -515,3 +515,14 @@ export const listenForFilesToConvert = ({ onFiles, onOver }) => {
     delete window.cratedigFilesOver;
   };
 };
+
+/**
+ * Tells the app that a batch of conversions has ended, for its notification:
+ * shown unless the window is being looked at.
+ * @param {object} params
+ * @param {number} params.converted - The copies made.
+ * @param {number} params.failed - The files that failed.
+ */
+export const reportConversionsEnded = ({ converted, failed }) => {
+  channel()?.postMessage({ action: 'conversionsEnded', converted, failed });
+};

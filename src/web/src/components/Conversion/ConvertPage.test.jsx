@@ -1,11 +1,14 @@
 import api from '../../lib/api';
+import * as watch from '../../lib/conversionWatch';
 import ConvertFiles from './ConvertFiles';
 import ConvertPage, { addToList } from './ConvertPage';
 import React from 'react';
 import ReactDOM from 'react-dom';
 import { act } from 'react-dom/test-utils';
+import { MemoryRouter, Route } from 'react-router-dom';
 
 jest.mock('../../lib/api', () => ({
+  delete: jest.fn(),
   get: jest.fn(),
   post: jest.fn(),
 }));
@@ -69,15 +72,24 @@ describe('ConvertPage', () => {
     ReactDOM.unmountComponentAtNode(container);
     container.remove();
     delete window.webkit;
+    watch.reset();
   });
 
-  const render = async (options = OPTIONS) => {
+  const render = async (options = OPTIONS, at = '/convert') => {
     await act(async () => {
       ReactDOM.render(
-        <>
+        <MemoryRouter initialEntries={[at]}>
           <ConvertFiles options={options} />
-          <ConvertPage options={options} />
-        </>,
+          <Route
+            path="/convert/:tab?"
+            render={(props) => (
+              <ConvertPage
+                {...props}
+                options={options}
+              />
+            )}
+          />
+        </MemoryRouter>,
         container,
       );
     });
@@ -121,6 +133,38 @@ describe('ConvertPage', () => {
     expect(
       document.body.querySelector('.conversion-dialog').textContent,
     ).toContain('Two.wav');
+  });
+
+  it('lists what was converted on its own tab, and clears it there', async () => {
+    expect.hasAssertions();
+
+    api.get.mockResolvedValue({
+      data: [
+        {
+          conversion: { output: '/Music/One.aiff', state: 'done' },
+          ...ONE,
+        },
+        { conversion: null, ...TWO },
+      ],
+    });
+    api.delete.mockResolvedValue({ data: 1 });
+
+    await render(OPTIONS, '/convert/history');
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(document.body.textContent).toContain(
+      'Converted since the app started',
+    );
+    expect(document.body.textContent).toContain('One.aiff');
+    expect(document.body.textContent).not.toContain('Two.wav');
+
+    api.get.mockResolvedValue({ data: [] });
+    await act(async () => button('Clear').click());
+
+    expect(api.delete).toHaveBeenCalledWith('/conversions/files');
+    expect(document.body.textContent).toContain('Nothing converted yet');
   });
 
   it('says where it works when it cannot here', async () => {
