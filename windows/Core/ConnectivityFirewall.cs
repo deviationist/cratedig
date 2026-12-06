@@ -81,6 +81,12 @@ public enum FirewallState
     /// <summary>A block rule for the server: what Cancel leaves, and it wins over any allow rule.</summary>
     Blocked,
 
+    /// <summary>
+    ///     Windows is asking now: while its question is open it has already added the block rules, which Allow then
+    ///     turns into allow rules. Told for a minute after they appear, so "blocked" is not said of an open question.
+    /// </summary>
+    Asking,
+
     /// <summary>The firewall blocks every incoming connection on a network in use; no rule changes that.</summary>
     BlocksEverything,
 }
@@ -220,6 +226,16 @@ public static class FirewallCheck
         return rules.Count > 0 ? FirewallState.OtherNetworks : FirewallState.NotAsked;
     }
 
+    /// <summary>How long block rules that have just appeared are taken as Windows' open question.</summary>
+    public static readonly TimeSpan AskingFor = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    ///     Whether block rules that were not there at the last reading are Windows' question, just put: measured, it
+    ///     adds them before the question is answered.
+    /// </summary>
+    public static bool JustAsked(FirewallState? before, FirewallState now)
+        => now == FirewallState.Blocked && before is FirewallState.NotAsked or FirewallState.OtherNetworks;
+
     /// <summary>The words for <paramref name="state"/>.</summary>
     public static FirewallView Describe(FirewallState state, bool publicNetwork)
     {
@@ -258,6 +274,12 @@ public static class FirewallCheck
                 "Windows Firewall: blocking cratedig",
                 $"Windows Firewall stops other people from connecting to you: its question about “cratedig server” was answered with Cancel, or by someone who is not an administrator. Windows does not ask again, but you can allow it here, which needs an administrator. {Still}{marked}",
                 allow),
+            FirewallState.Asking => new FirewallView(
+                state,
+                publicNetwork,
+                "Windows Firewall: waiting for your answer to Windows",
+                $"Windows is asking whether “cratedig server” may accept connections. Choose Allow, so that other people can connect to you.{marked}",
+                null),
             FirewallState.BlocksEverything => new FirewallView(
                 state,
                 publicNetwork,
@@ -314,11 +336,13 @@ public static class FirewallFix
     public const int UacRefused = 1223;
 
     /// <summary>
-    ///     <c>netsh</c>'s arguments to remove every inbound rule for the server: block rules, and allow rules for
-    ///     other kinds of network. No <c>profile=</c>, which would match only rules with exactly that list.
+    ///     <c>netsh</c>'s arguments to remove every inbound rule for a program. For the server: block rules, and
+    ///     allow rules for other kinds of network. For the app itself, which listens for nothing and needs no rule:
+    ///     the block rules an earlier version's question may have left, with nothing added in their place. No
+    ///     <c>profile=</c>, which would match only rules with exactly that list.
     /// </summary>
-    public static IReadOnlyList<string> Delete(string server)
-        => ["advfirewall", "firewall", "delete", "rule", "name=all", "dir=in", $"program={Checked(server)}"];
+    public static IReadOnlyList<string> Delete(string program)
+        => ["advfirewall", "firewall", "delete", "rule", "name=all", "dir=in", $"program={Checked(program)}"];
 
     /// <summary>The protocols the fix allows, one rule each, as Windows' own Allow makes them.</summary>
     public static readonly IReadOnlyList<string> Protocols = ["TCP", "UDP"];

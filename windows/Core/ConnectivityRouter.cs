@@ -127,7 +127,7 @@ public abstract record RouterStatus
     }
 }
 
-/// <summary>What the router is asked, one request at a time. The app's side calls Mono.Nat; a test's records.</summary>
+/// <summary>What the router is asked, one request at a time. The app's side asks Windows' UPnP interface or speaks NAT-PMP; a test's records.</summary>
 /// <remarks>
 ///     Nothing here waits: each request's answer comes back later through <see cref="RouterPort"/>'s
 ///     <c>Mapped</c>, <c>Confirmed</c>, <c>Address</c> or <c>Failed</c>, with the request's number, or never.
@@ -162,7 +162,7 @@ public interface IRouter
 /// <remarks>
 ///     <para>
 ///         On the Mac the system discovers the router, renews the mapping, follows the network and removes the
-///         mapping when the app ends. Mono.Nat does none of that, so this does: it waits for routers to answer, picks
+///         mapping when the app ends. Windows has no such thing for apps, so this does: it waits for routers to answer, picks
 ///         one where a router answers twice, maps, renews at half the lease, starts over when the network changes,
 ///         and removes the mapping on Quit. Every request has a time limit of its own, since a router that does not
 ///         answer raises nothing.

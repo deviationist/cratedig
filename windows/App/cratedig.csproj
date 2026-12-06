@@ -30,8 +30,6 @@
   <ItemGroup>
     <!-- Checked on nuget.org 2026-12-06: Microsoft, reserved ID prefix; the version W0's spike measured -->
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
-    <!-- Checked on nuget.org 2026-12-06 and approved by the owner: github.com/mono/Mono.Nat, MIT, no dependencies. Exactly this version -->
-    <PackageReference Include="Mono.Nat" Version="[3.0.4]" />
   </ItemGroup>
 
   <ItemGroup>

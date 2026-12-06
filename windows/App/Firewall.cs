@@ -176,8 +176,8 @@ internal static class Firewall
     }
 
     /// <summary>
-    ///     What the elevated copy does, and all it does: removes every inbound rule for the server beside it, then
-    ///     adds the allow rules, with <c>netsh</c> run directly. It takes no input: the server's path comes from its
+    ///     What the elevated copy does, and all it does: removes every inbound rule for the server beside it and for
+    ///     the app itself, then adds the server's allow rules, with <c>netsh</c> run directly. It takes no input: the server's path comes from its
     ///     own folder, which also holds when another account's administrator answered the prompt. Its exit code.
     /// </summary>
     public static int AllowServer()
@@ -192,6 +192,13 @@ internal static class Firewall
         {
             // "no rules match" is fine: its exit code is not looked at
             Netsh(FirewallFix.Delete(server));
+
+            // the app itself listens for nothing and needs no rule; block rules an earlier version's question left
+            // for it are removed, and nothing is added in their place
+            if (Environment.ProcessPath is { } app)
+            {
+                Netsh(FirewallFix.Delete(Path.GetFullPath(app)));
+            }
 
             foreach (var protocol in FirewallFix.Protocols)
             {

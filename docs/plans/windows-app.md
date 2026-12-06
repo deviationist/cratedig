@@ -736,11 +736,32 @@ Branch `feat/windows-connectivity`.
   machine (`RouterPort`), its statuses and the Mac's wording;
   `Core/ConnectivityFirewall.cs` the firewall decision, its wording and the
   fix's `netsh` arguments. Both are tested in `Tests/ConnectivityTests.cs`
-  against a router that only records what it is asked. `App/PortMapper.cs`
-  passes requests to Mono.Nat 3.0.4 (pinned exactly) and answers back;
+  against a router that only records what it is asked.
+  `Core/ConnectivityNatPmp.cs` has NAT-PMP's messages as bytes, tested too.
+  `App/PortMapper.cs` passes requests to the router and answers back;
   `App/Firewall.cs` reads the rules and runs the fix;
   `App/ConnectivityPanel.cs` has the panel and `Connectivity`, which holds
   the two together for the app.
+- **Mono.Nat is not used, and its package reference is removed.** Measured
+  on the VM with the first build: Mono.Nat's discovery binds UDP sockets
+  that listen, so Windows Firewall asked about `cratedig.exe` as well, a
+  second prompt beside the server's, and Cancel left block rules for the app
+  that could drop the routers' answers. The app must never listen. So:
+  - **UPnP** goes through Windows' own UPnP NAT interface
+    (`HNetCfg.NATUPnP`, `IStaticPortMappingCollection`), late bound. Windows'
+    SSDP service does the search, and the app opens no socket for it. That
+    interface knows no leases: a mapping stays until removed (so UPnP 725
+    cannot arise there), and is asked for again every half hour all the
+    same. A port another computer holds is seen in the list before adding,
+    and told as 718.
+  - **NAT-PMP** is spoken by the app itself (RFC 6886; two requests), from
+    a UDP socket connected to each gateway's port 5351 only. Answers come
+    back on the flow the request opened. Nothing is bound to 5350 or 5351,
+    no multicast group is joined, and announcements are not listened for.
+    A request is sent again after 250 ms, doubling, for about eight
+    seconds.
+  - The state machine, its statuses and wording are unchanged; 725 stays in
+    it and its tests for a router that answers so by any path.
 - **The state machine holds no clock and no thread.** It is told the time
   with every event and once a second, so every limit is tested: 20 seconds
   for a router to answer, 2 seconds for a second protocol's answer (NAT-PMP
@@ -776,6 +797,15 @@ Branch `feat/windows-connectivity`.
     path; that was from an administrator's session, so reading as a standard
     user is still to measure.
   - With the rules deleted and the server restarted, the prompt comes back.
+- **Windows adds the block rules when it asks**, before the question is
+  answered. So block rules that were not there at the last reading are told
+  as "waiting for your answer to Windows" for a minute, and as "blocked"
+  after that, with the fix. Rules already there at the first reading are
+  "blocked" at once.
+- **The fix also removes every inbound rule for `cratedig.exe`** and adds
+  none: the app listens for nothing and needs no rule, and block rules the
+  first build's prompt left for it go. `netsh`'s delete cannot pick block
+  rules alone, so an allow rule for the app, of no use either, goes too.
 - **So the fix** removes every inbound rule for the server and adds two
   allow rules, TCP and UDP, for **private and public networks**
   (`FirewallFix.Profiles`, the one place to change it). That is more than
@@ -804,10 +834,14 @@ Branch `feat/windows-connectivity`.
 - **Not built**: the "open the port" switch and the listening port's field
   (W5's Settings; `openPort` in `desktop.json` is followed already), and the
   setup's line that Windows will ask (W5).
-- **Still to measure on the VM**: reading the rules as a standard user; the
-  prompt and its rules on a network marked public; the fix with UAC accepted
-  and refused; whether Mono.Nat's sockets make Windows ask about
-  `cratedig.exe` (step 5).
+- **Measured since**: the fix works on the VM (allow rules for TCP and UDP,
+  `Profiles=6`, the elevated copy answering 0), with UAC switched off there,
+  so the UAC prompt itself is not yet seen.
+- **Still to measure on the VM**: that a fresh install now shows one prompt
+  only, the server's; reading the rules as a standard user; the prompt and
+  its rules on a network marked public; the fix with UAC on, accepted and
+  refused. On a friend's PC: "open" by each path, Windows' UPnP interface
+  and NAT-PMP, neither of which a VM or a runner can reach.
 
 ### W7: desktop integration
 
