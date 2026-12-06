@@ -1,12 +1,33 @@
+import { urlBase } from '../../config';
 import * as conversion from '../../lib/conversion';
 import { chooseFilesToConvert, inMacApp } from '../../lib/desktopApp';
+import { errorMessage } from '../../lib/errors';
 import { ConvertDialog } from './Conversion';
-import { collectFiles, ProgressRow } from './ConvertFiles';
+import {
+  BatchProgress,
+  collectFiles,
+  ProgressRow,
+  sentFrom,
+  useBatch,
+} from './ConvertFiles';
 import React, { useEffect, useState } from 'react';
+import { useHistory } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { Button, Header, Icon, Message, Segment } from 'semantic-ui-react';
+import {
+  Button,
+  Header,
+  Icon,
+  Menu,
+  Message,
+  Segment,
+} from 'semantic-ui-react';
 
 const POLL_MS = 2_000;
+
+const TABS = [
+  { icon: 'exchange', key: 'files', title: 'Convert' },
+  { icon: 'history', key: 'history', title: 'History' },
+];
 
 /**
  * The files on the list, with those just added at the end: a file added
@@ -22,82 +43,33 @@ export const addToList = (list, added) => {
 };
 
 /**
- * Convert, in the menu: files on the Mac that are not downloads
- * (docs/audio-conversion.md, "Files that are not downloads"). Files dropped
- * anywhere on the window, or chosen, while it is open go on its list, added
- * to one at a time or many at once, each removable, until Convert opens the
- * dialog with all of them. Below, what was converted since the app started,
- * each with Show in Finder.
+ * Convert's first tab: the place to drop or choose files, the list they
+ * gather on, and the batch converting now.
  * @param {object} params
  * @param {object} [params.options] - The server's options.
- * @returns {object} The page.
+ * @returns {object} The tab.
  */
-const ConvertPage = ({ options }) => {
+const FilesTab = ({ options }) => {
   const [list, setList] = useState([]);
   const [converting, setConverting] = useState(null);
-  const [done, setDone] = useState([]);
-  const offered = inMacApp() && conversion.convertsFiles(options);
+  const batch = useBatch();
 
   useEffect(
     () =>
-      offered
-        ? collectFiles((files) =>
-            setList((previous) => addToList(previous, files)),
-          )
-        : undefined,
-    [offered],
+      collectFiles((files) =>
+        setList((previous) => addToList(previous, files)),
+      ),
+    [],
   );
 
-  // the server's list, asked again while the page is open: a conversion sent
-  // from the dialog shows up here, and its progress with it
-  useEffect(() => {
-    if (!offered) return undefined;
-
-    let live = true;
-    let timer;
-
-    const poll = async () => {
-      try {
-        const all = await conversion.registeredFiles();
-        if (live) setDone(all.filter((file) => file.conversion));
-      } catch {
-        // asked again at the next turn
-      }
-
-      if (live) timer = setTimeout(poll, POLL_MS);
-    };
-
-    poll();
-
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [offered]);
-
-  if (!offered) {
-    return (
-      <Message info>
-        {inMacApp()
-          ? 'Converting files needs conversion turned on, in Settings, under Conversion.'
-          : 'Converting files from this computer works in the cratedig Mac app.'}
-      </Message>
-    );
-  }
-
   const onSent = (responses) => {
-    const refused = responses.flatMap((response) => response?.refused ?? []);
-
-    if (refused.length > 0) {
-      toast.warning(conversion.describeRequests(responses).message);
-    }
-
+    sentFrom(responses);
     setConverting(null);
     setList([]);
   };
 
   return (
-    <div className="convert-page">
+    <>
       <Segment
         className="convert-drop-zone"
         placeholder
@@ -180,11 +152,17 @@ const ConvertPage = ({ options }) => {
           </ul>
         </Segment>
       )}
-      {done.length > 0 && (
-        <Segment raised>
-          <Header as="h4">Converted since the app started</Header>
+      {batch && (
+        <Segment
+          className="convert-batch"
+          raised
+        >
+          <BatchProgress
+            ended={batch.ended}
+            files={batch.files}
+          />
           <ul className="conversion-progress-list">
-            {done.map((file) => (
+            {batch.files.map((file) => (
               <ProgressRow
                 file={file}
                 key={file.id}
@@ -202,6 +180,162 @@ const ConvertPage = ({ options }) => {
           standalone
         />
       )}
+    </>
+  );
+};
+
+/**
+ * Convert's History tab: every file converted since the app started, each
+ * with where it went and Show in Finder, until cleared. Clearing forgets
+ * those that have ended; their copies stay where they are.
+ * @returns {object} The tab.
+ */
+const HistoryTab = () => {
+  const [files, setFiles] = useState(null);
+  const [clearing, setClearing] = useState(false);
+
+  const read = async () => {
+    const all = await conversion.registeredFiles();
+    setFiles(all.filter((file) => file.conversion));
+  };
+
+  useEffect(() => {
+    let live = true;
+    let timer;
+
+    const poll = async () => {
+      try {
+        const all = await conversion.registeredFiles();
+        if (live) setFiles(all.filter((file) => file.conversion));
+      } catch {
+        // asked again at the next turn
+      }
+
+      if (live) timer = setTimeout(poll, POLL_MS);
+    };
+
+    poll();
+
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, []);
+
+  const clear = async () => {
+    setClearing(true);
+
+    try {
+      await conversion.clearRegisteredFiles();
+      await read();
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setClearing(false);
+    }
+  };
+
+  if (files === null) return null;
+
+  if (files.length === 0) {
+    return (
+      <Segment
+        className="convert-history-empty"
+        placeholder
+        raised
+      >
+        <Header icon>
+          <Icon name="history" />
+          Nothing converted yet
+          <Header.Subheader>
+            Files converted from this Mac show here until the app quits, or
+            until you clear them.
+          </Header.Subheader>
+        </Header>
+      </Segment>
+    );
+  }
+
+  return (
+    <Segment raised>
+      <div className="convert-list-head">
+        <Header as="h4">Converted since the app started</Header>
+        <Button
+          basic
+          content="Clear"
+          disabled={clearing}
+          loading={clearing}
+          onClick={clear}
+          size="small"
+          title="Take the finished ones off this list; the copies stay where they are"
+        />
+      </div>
+      <ul className="conversion-progress-list">
+        {files.map((file) => (
+          <ProgressRow
+            file={file}
+            key={file.id}
+          />
+        ))}
+      </ul>
+    </Segment>
+  );
+};
+
+/**
+ * Convert, in the menu: files on the Mac that are not downloads
+ * (docs/audio-conversion.md, "Files that are not downloads"), in two tabs:
+ * Convert, to gather files and convert them, with the batch running now; and
+ * History, what was converted since the app started, clearable.
+ * @param {object} params
+ * @param {object} [params.options] - The server's options.
+ * @param {object} [params.match] - The route, whose `tab` names the tab.
+ * @returns {object} The page.
+ */
+const ConvertPage = ({ match, options }) => {
+  const history = useHistory();
+  const tab = TABS.some(({ key }) => key === match?.params?.tab)
+    ? match.params.tab
+    : 'files';
+  const offered = inMacApp() && conversion.convertsFiles(options);
+
+  if (!offered) {
+    return (
+      <div className="convert-page">
+        <Message info>
+          {inMacApp()
+            ? 'Converting files needs conversion turned on, in Settings, under Conversion.'
+            : 'Converting files from this computer works in the cratedig Mac app.'}
+        </Message>
+      </div>
+    );
+  }
+
+  return (
+    <div className="convert-page">
+      <Menu
+        className="convert-tabs"
+        pointing
+        secondary
+      >
+        {TABS.map(({ icon, key, title }) => (
+          <Menu.Item
+            active={tab === key}
+            key={key}
+            onClick={() =>
+              history.push(
+                key === 'files'
+                  ? `${urlBase}/convert`
+                  : `${urlBase}/convert/${key}`,
+              )
+            }
+          >
+            <Icon name={icon} />
+            {title}
+          </Menu.Item>
+        ))}
+      </Menu>
+      {tab === 'history' ? <HistoryTab /> : <FilesTab options={options} />}
     </div>
   );
 };

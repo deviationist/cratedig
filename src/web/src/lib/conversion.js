@@ -403,6 +403,66 @@ export const registeredFiles = async () =>
   (await api.get('/conversions/files')).data;
 
 /**
+ * Clears the list of converted files that are not downloads: those whose
+ * conversion has ended are forgotten; their copies stay where they are.
+ * @returns {Promise<number>} How many were forgotten.
+ */
+export const clearRegisteredFiles = async () =>
+  (await api.delete('/conversions/files')).data;
+
+/**
+ * Where a batch of conversions stands, for its overall line: how many there
+ * are, how many have ended, made a copy or failed, and how far the whole has
+ * got, each file counting whole once ended and by its own progress while
+ * converting.
+ * @param {object[]} [registered] - The batch's files, each with its `conversion`.
+ * @returns {{total: number, ended: number, converted: number, failed: number, part: number}} Where it stands.
+ */
+export const batchSummary = (registered) => {
+  const list = registered ?? [];
+  const states = list.map((file) => file.conversion?.state);
+  const ended = list.filter(
+    (file) => file.conversion && !isBusy(file.conversion),
+  ).length;
+  const sum = list.reduce((total, file) => {
+    if (file.conversion && !isBusy(file.conversion)) return total + 1;
+    if (file.conversion?.state === 'converting') {
+      return total + (file.conversion.progress ?? 0);
+    }
+
+    return total;
+  }, 0);
+
+  return {
+    converted: states.filter((state) => state === 'done').length,
+    ended,
+    failed: states.filter((state) => state === 'failed').length,
+    part: list.length === 0 ? 0 : sum / list.length,
+    total: list.length,
+  };
+};
+
+/**
+ * A batch's overall line, in words.
+ * @param {object} summary - From `batchSummary`.
+ * @param {number} summary.converted - The copies made.
+ * @param {number} summary.ended - The files ended, one way or another.
+ * @param {number} summary.failed - The files that failed.
+ * @param {number} summary.total - The files in the batch.
+ * @returns {string} The words.
+ */
+export const describeBatch = ({ converted, ended, failed, total }) => {
+  if (ended < total)
+    return `Converting ${Math.min(ended + 1, total)} of ${total}`;
+
+  const made =
+    total === 1 && converted === 1
+      ? 'Converted'
+      : `Converted ${converted} of ${total}`;
+  return failed > 0 ? `${made}, ${failed} failed` : made;
+};
+
+/**
  * Registered files that are not downloads, as rows the Convert dialog takes:
  * the path stands where a download has the peer's name, which is what the
  * dialog reads a file's name and extension from.

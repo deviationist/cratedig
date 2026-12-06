@@ -49,9 +49,15 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         case downloadsFinished(Int)
         case messages(from: [String], count: Int)
         case signedOut(String)
+        /// Files that are not downloads, converted: how many were made, and how many failed (the page says when).
+        case conversionsEnded(converted: Int, failed: Int)
 
         var title: String {
             switch self {
+            case let .conversionsEnded(converted, 0):
+                converted == 1 ? "File converted" : "\(converted) files converted"
+            case let .conversionsEnded(converted, failed):
+                "\(converted) converted, \(failed) failed"
             case let .downloadsFinished(count): count == 1 ? "Download finished" : "\(count) downloads finished"
             case let .messages(from, count) where from.count == 1:
                 count == 1 ? "Message from \(from[0])" : "\(count) messages from \(from[0])"
@@ -66,6 +72,9 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             case let .messages(from, _) where from.count > 1: from.sorted().joined(separator: ", ")
             case .messages: nil
             case let .signedOut(reason): reason
+            case .conversionsEnded(_, 0): "The originals are kept."
+            case let .conversionsEnded(_, failed):
+                failed == 1 ? "Open Convert to see why one failed." : "Open Convert to see why they failed."
             }
         }
 
@@ -75,6 +84,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             case .downloadsFinished: "/downloads"
             case .messages: "/chat"
             case .signedOut: Notifier.accountSettings
+            case .conversionsEnded: "/convert"
             }
         }
 
@@ -84,6 +94,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             case .downloadsFinished: "downloads"
             case .messages: "messages"
             case .signedOut: "account"
+            case .conversionsEnded: "conversions"
             }
         }
     }

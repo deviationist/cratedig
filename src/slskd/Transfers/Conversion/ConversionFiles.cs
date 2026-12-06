@@ -198,6 +198,18 @@ public class ConversionFiles
         return Entries.Values.OrderBy(e => e.Order).Select(e => e.File).ToList();
     }
 
+    /// <summary>
+    ///     Forgets the files for which <paramref name="ended"/> says yes: their ids name nothing from now on.
+    /// </summary>
+    /// <param name="ended">Whether a file is done with.</param>
+    /// <returns>The files forgotten.</returns>
+    public List<ConversionFile> Forget(Func<ConversionFile, bool> ended)
+    {
+        var gone = Entries.Values.Select(e => e.File).Where(ended).ToList();
+        gone.ForEach(Forget);
+        return gone;
+    }
+
     // the audio files under a folder and its subfolders, sorted, leaving out hidden files and folders and links, which
     // could lead anywhere, out of the folder or round in a loop
     private static List<string> AudioUnder(string folder)

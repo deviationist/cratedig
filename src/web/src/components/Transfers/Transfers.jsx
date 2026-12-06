@@ -1,4 +1,5 @@
 import './Transfers.css';
+import { urlBase } from '../../config';
 import * as compareLibrary from '../../lib/compare';
 import * as conversionLibrary from '../../lib/conversion';
 import * as desktopApp from '../../lib/desktopApp';
@@ -25,6 +26,7 @@ import React, {
   useMemo,
   useState,
 } from 'react';
+import { useHistory } from 'react-router-dom';
 import { toast } from 'react-toastify';
 
 const sortStorageKey = (direction) => `slskd-transfers-${direction}-sort`;
@@ -87,21 +89,24 @@ const readStoredSort = (direction) => {
 const CARD_BATCH = 40;
 
 /**
- * The Downloads header's Convert Files, in the Mac app with conversion on:
- * files on the Mac that are not downloads, chosen in the app's picker.
+ * The Downloads header's convert button, in the Mac app with conversion on:
+ * to the Convert page, where files on the Mac that are not downloads are
+ * dropped or chosen.
  * @param {object} params
  * @param {string} params.direction - 'download' or 'upload'.
+ * @param {object} params.history - The router's history.
  * @param {object} [params.options] - The server's options.
  * @returns {Function|undefined} What the button does, or undefined where there is none.
  */
-const convertFilesFor = ({ direction, options }) =>
+const convertFilesFor = ({ direction, history, options }) =>
   direction === 'download' &&
   desktopApp.inMacApp() &&
   conversionLibrary.convertsFiles(options)
-    ? desktopApp.chooseFilesToConvert
+    ? () => history.push(`${urlBase}/convert`)
     : undefined;
 
 const Transfers = ({ direction, server }) => {
+  const history = useHistory();
   // options arrive over the application hub, so this is {} until it connects
   // and changes again whenever the configuration is edited
   const { options } = useContext(AppContext) ?? {};
@@ -481,7 +486,7 @@ const Transfers = ({ direction, server }) => {
         filter={filter}
         flat={flat}
         onCancelAll={cancelAll}
-        onConvertFiles={convertFilesFor({ direction, options })}
+        onConvertFiles={convertFilesFor({ direction, history, options })}
         onFilterChange={setFilter}
         onFlatChange={(next) => {
           setStoredFlat(next);

@@ -615,3 +615,32 @@
   flex: 1 1 auto;
   margin: 0;
 }
+
+/* a batch's overall line, and each file's bar while it converts */
+.conversion-batch {
+  margin-bottom: 0.75em;
+}
+
+.conversion-batch-words {
+  font-weight: 600;
+  margin-bottom: 0.4em;
+}
+
+.conversion-batch .ui.progress,
+.conversion-progress-row .ui.progress {
+  margin: 0.35em 0 0;
+}
+
+/* a failure's reason, often ffmpeg's own words: three lines at most, in full
+   on hover */
+.conversion-progress-failed {
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  display: -webkit-box;
+  overflow: hidden;
+}
+
+/* Convert's tabs, above its first card */
+.convert-page .ui.secondary.pointing.menu.convert-tabs {
+  margin-bottom: 1em;
+}

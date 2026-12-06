@@ -115,6 +115,12 @@ public record ConversionStatus
     ///     Gets the copy, lossless or lossy, once there is one, or the copy planned while it is being made.
     /// </summary>
     public AudioSummary Copy { get; init; }
+
+    /// <summary>
+    ///     Gets how far the copy has got, from 0 to 1, while it is being made and the source's length is known; null
+    ///     otherwise.
+    /// </summary>
+    public double? Progress { get; init; }
 }
 
 /// <summary>
@@ -280,6 +286,29 @@ public class ConversionService
     public ConversionStatus StatusOf(Guid id) => Statuses.TryGetValue(id, out var status) ? status : null;
 
     /// <summary>
+    ///     Forgets the files that are not downloads whose conversion has ended, and their statuses: the list of what
+    ///     was converted, cleared. Those waiting or converting, and those never asked about, stay.
+    /// </summary>
+    /// <returns>How many were forgotten.</returns>
+    public int ForgetEndedFiles()
+    {
+        if (Others is null)
+        {
+            return 0;
+        }
+
+        var gone = Others.Forget(file => StatusOf(file.Id)?.State is { } state
+            && state is not (ConversionStates.Queued or ConversionStates.Converting));
+
+        foreach (var file in gone)
+        {
+            Statuses.TryRemove(file.Id, out _);
+        }
+
+        return gone.Count;
+    }
+
+    /// <summary>
     ///     The target a request asks for, checked, or the configured one when it asks for none.
     /// </summary>
     /// <param name="request">The target asked for, or null.</param>
@@ -393,7 +422,28 @@ public class ConversionService
 
             try
             {
-                await Tool.ConvertAsync(file.FullName, staged, ConversionRule.Arguments(plan, source), cancellationToken);
+                // how far it has got, from ffmpeg's progress against the source's length, in whole percent: the
+                // status changes as often as a page could show it, not at every block ffmpeg writes
+                var shown = -1;
+
+                void Reached(double seconds)
+                {
+                    if (source.Duration is not > 0)
+                    {
+                        return;
+                    }
+
+                    var part = Math.Clamp(seconds / source.Duration.Value, 0, 1);
+                    var percent = (int)(part * 100);
+
+                    if (percent != shown)
+                    {
+                        shown = percent;
+                        Set(id, status with { Progress = part });
+                    }
+                }
+
+                await Tool.ConvertAsync(file.FullName, staged, ConversionRule.Arguments(plan, source), Reached, cancellationToken);
 
                 // before the rename, and before the original is touched: ffmpeg's exit code alone has passed a file
                 // that stopped half way before now

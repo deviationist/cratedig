@@ -964,11 +964,14 @@ class App extends Component {
                         }
                       />
                       <Route
-                        path={`${urlBase}/convert`}
-                        render={() =>
+                        path={`${urlBase}/convert/:tab?`}
+                        render={(props) =>
                           this.withTokenCheck(
                             <div className="view">
-                              <ConvertPage options={applicationOptions} />
+                              <ConvertPage
+                                {...props}
+                                options={applicationOptions}
+                              />
                             </div>,
                           )
                         }

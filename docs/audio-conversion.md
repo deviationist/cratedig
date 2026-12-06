@@ -497,7 +497,8 @@ always run there.
 | `POST /api/v0/conversions` `{ "ids": [...], "target": {...}, "directory": "..." }` | read/write | Queue downloads, and registered files that are not downloads, by id (`directory`: see *Files that are not downloads*), for `target` or, without one, the configured target. 202 with `queued` (queued now, or already queued or converting) and `refused` (`id`, `reason`: no such download, not finished, file gone, not an audio file in the downloads directory). 400 for a body that is not ids, more than 1000, or a target that cannot be met (below). 404 while conversion is off. |
 | `POST /api/v0/conversions/preview` `{ "ids": [...], "target": {...} }` | read/write | What converting each would do for `target` (or the configured one), without converting: `outcome` (`convert`, `leave`, `refuse`, or null where it cannot be converted at all), `reason`, `source` and `copy` summaries. A probe per file, so at most 100 per request. 400 as above. |
 | `POST /api/v0/conversions/files` `{ "paths": [...] }` | administrator | Register files that are not downloads, and the audio files under folders, to convert by id. 200 with `files` (`id`, `path`, `name`; a folder's in name order, at most 1000 in all) and `refused` (`path`, `reason`: not an absolute path, no such file or folder, not an audio file conversion reads, no audio files in it, more than 1000 files). 400 for a body with no paths. 404 unless `enabled` and `files` are on. |
-| `GET /api/v0/conversions/files` | read/write | The registered files, each with `conversion`, where its conversion stands (null before one is asked for). 404 as above. |
+| `GET /api/v0/conversions/files` | read/write | The registered files, each with `conversion`, where its conversion stands (null before one is asked for), with `progress` (0 to 1) while it converts. 404 as above. |
+| `DELETE /api/v0/conversions/files` | read/write | Forget the registered files whose conversion has ended, and their statuses: Convert's History, cleared. Those waiting or converting stay; the copies are never touched. 200 with how many. 404 as above. |
 | `GET /api/v0/conversions/profiles` | any | The device profiles, sorted by label (case ignored), each in full (shape below). Answered whether conversion is on or not. |
 
 The profiles list is one shape for every profile, every field always present
@@ -911,11 +912,14 @@ converted files is planned.
   left of the Downloads header opens the macOS file picker. Both, and the drop,
   only while conversion is on.
 - **Or goes to Convert,** in the menu and the Go menu (`ConvertPage.jsx`): a
-  place to drop files or choose them. While it is open, each drop or choice
-  adds to its list instead of opening the dialog, so files can be gathered one
-  at a time, from several folders; each can be taken off again, and "Convert N
-  files" opens the dialog with the whole list. Below, what was converted since
-  the app started, each with Show in Finder.
+  place to drop files or choose them, in two tabs. **Convert**: while it is
+  open, each drop or choice adds to its list instead of opening the dialog, so
+  files can be gathered one at a time, from several folders; each can be taken
+  off again, and "Convert N files" opens the dialog with the whole list; below,
+  the batch converting now. **History** (`/convert/history`): what was
+  converted since the app started, each with Show in Finder, until Clear
+  (`DELETE /conversions/files`) forgets those that have ended; their copies
+  stay. The Downloads header's convert button opens this page.
 - Then everything is as it is for downloads: your rule, an exact format, or a
   device; never upwards; tags and cover carried over.
 - Dropping files on the Dock icon, or "Open With" cratedig in Finder
@@ -962,10 +966,20 @@ and the paths are inside a container anyway.
 
 ### The record
 
-- **While converting and right after:** Convert turns the dialog into each
-  file's progress (`GET /conversions/files`, asked every second until all have
-  ended), then its result and "Show in Finder". Closing it early leaves the
-  conversions running.
+- **While converting and right after:** the batch's progress, in the dialog
+  that follows a drop and on the Convert tab: "Converting 3 of 10" over a bar
+  for the whole, and a bar per file while it converts, from ffmpeg's own
+  progress (`-progress pipe:1`, its time reached against the source's length,
+  `progress` on the file's status, 0 to 1). Then each result, with "Show in
+  Finder", or the reason a file failed (ffmpeg's words, three lines and the
+  rest on hover). One watcher for the page (`lib/conversionWatch.js`) asks
+  `GET /conversions/files` every half second until every file has ended, and a
+  batch sent meanwhile joins it. Closing the dialog leaves the batch running
+  and watched.
+- **When the batch ends:** the page says so ("Converted 9 of 10, 1 failed"),
+  and the Mac app sends a notification unless its window is being looked at
+  ("4 files converted", or "3 converted, 1 failed" with "Open Convert to see
+  why one failed"); clicking it opens Convert.
 - **Afterwards:** each conversion is recorded as a step, as copies of downloads
   are, with no download. A "Converted files" list shows them, with both files'
   readings and Show in Finder, and the same "moved or deleted" mark when a copy

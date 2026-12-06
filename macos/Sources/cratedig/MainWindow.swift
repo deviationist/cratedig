@@ -111,6 +111,10 @@ private final class PageMessages: NSObject, WKScriptMessageHandler {
             window.chooseFilesToConvert()
         case "chooseFolder":
             window.chooseFolderForCopies()
+        case "conversionsEnded":
+            let converted = body["converted"] as? Int ?? 0
+            let failed = body["failed"] as? Int ?? 0
+            window.onRequest?(.conversionsEnded(converted: converted, failed: failed))
         case "openSettings":
             window.onRequest?(.openSettings)
         case "logOut":
@@ -149,6 +153,9 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         case logOut
         /// A restart for an option that needs one, done by the app rather than by the server itself.
         case restartServer
+        /// Files that are not downloads have all been converted, or have failed: a notification, unless the window
+        /// is being looked at, where the page says so itself.
+        case conversionsEnded(converted: Int, failed: Int)
     }
 
     var onRequest: ((PageRequest) -> Void)?

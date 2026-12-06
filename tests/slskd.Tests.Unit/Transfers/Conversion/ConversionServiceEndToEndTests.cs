@@ -272,7 +272,7 @@ public class ConversionServiceEndToEndTests : ConversionTestBase
         var download = Finished(source);
 
         // the real ffmpeg, refused an option it does not have
-        var tool = new HookedTool { OnConvert = (real, input, output, arguments, token) => RealTool().ConvertAsync(input, output, [.. arguments, "-no-such-option"], token) };
+        var tool = new HookedTool { OnConvert = (real, input, output, arguments, token) => RealTool().ConvertAsync(input, output, [.. arguments, "-no-such-option"], cancellationToken: token) };
         var service = Service(new() { Enabled = true, Original = "replace" }, tool);
 
         var status = await service.ConvertAsync(download.Id);
@@ -333,7 +333,7 @@ public class ConversionServiceEndToEndTests : ConversionTestBase
         var download = Finished(source);
 
         // ffmpeg is asked for one second, so it exits 0 with a copy far shorter than its source
-        var tool = new HookedTool { OnConvert = (real, input, output, arguments, token) => RealTool().ConvertAsync(input, output, [.. arguments, "-t", "1"], token) };
+        var tool = new HookedTool { OnConvert = (real, input, output, arguments, token) => RealTool().ConvertAsync(input, output, [.. arguments, "-t", "1"], cancellationToken: token) };
         var service = Service(new() { Enabled = true, Original = "replace" }, tool);
 
         var status = await service.ConvertAsync(download.Id);
