@@ -352,6 +352,22 @@ describe('createWatchedSearch', () => {
   });
 });
 
+describe('put', () => {
+  it('saves the watch in the zone this computer is in now', async () => {
+    expect.assertions(1);
+
+    const { default: api } = jest.requireMock('./api');
+    api.put.mockResolvedValue({ data: {} });
+
+    await watches.put({ id: 'a', watch: { rrule: 'FREQ=DAILY' } });
+
+    expect(api.put).toHaveBeenCalledWith('/searches/a/watch', {
+      rrule: 'FREQ=DAILY',
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
+  });
+});
+
 describe('filesFrom, across casings', () => {
   it('reads a record the server wrote before it sent camelCase', () => {
     expect.assertions(1);
