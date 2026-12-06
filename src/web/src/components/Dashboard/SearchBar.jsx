@@ -3,11 +3,11 @@ import { urlBase } from '../../config';
 import { errorMessage } from '../../lib/errors';
 import { createEnterToSearch } from '../../lib/searchEnter';
 import * as library from '../../lib/searches';
+import { toast } from '../../lib/toast';
 import * as watchLibrary from '../../lib/watches';
 import WatchModal from '../Search/WatchModal';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useHistory } from 'react-router-dom';
-import { toast } from 'react-toastify';
 import { Button, Icon, Input, Popup, Segment } from 'semantic-ui-react';
 import { v4 as uuidv4 } from 'uuid';
 

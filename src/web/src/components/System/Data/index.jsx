@@ -1,8 +1,8 @@
 import { errorMessage } from '../../../lib/errors';
 import { deleteSavedAnalyses, getSavedAnalyses } from '../../../lib/player/api';
+import { toast } from '../../../lib/toast';
 import { clearCompleted } from '../../../lib/transfers';
 import React, { useEffect, useState } from 'react';
-import { toast } from 'react-toastify';
 import { Button, Divider, Header, Icon } from 'semantic-ui-react';
 
 const clear = async ({ direction, setState }) => {

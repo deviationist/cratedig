@@ -114,7 +114,14 @@ private final class PageMessages: NSObject, WKScriptMessageHandler {
         case "conversionsEnded":
             let converted = body["converted"] as? Int ?? 0
             let failed = body["failed"] as? Int ?? 0
-            window.onRequest?(.conversionsEnded(converted: converted, failed: failed))
+            let id = (body["id"] as? String).flatMap { $0.isEmpty || $0.count > 64 ? nil : $0 }
+            window.onRequest?(.conversionsEnded(converted: converted, failed: failed, id: id))
+        case "notify":
+            if let (id, note) = Notifier.Note.fromPage(body) {
+                window.onRequest?(.notify(id: id, note: note))
+            }
+        case "notifications":
+            window.onRequest?(.notificationsAsked)
         case "openSettings":
             window.onRequest?(.openSettings)
         case "logOut":
@@ -154,8 +161,13 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         /// A restart for an option that needs one, done by the app rather than by the server itself.
         case restartServer
         /// Files that are not downloads have all been converted, or have failed: a notification, unless the window
-        /// is being looked at, where the page says so itself.
-        case conversionsEnded(converted: Int, failed: Int)
+        /// is being looked at, where the page says so itself. With an id, the page shows its own toast only when told
+        /// the notification was not sent (`tellPageNotified`).
+        case conversionsEnded(converted: Int, failed: Int, id: String?)
+        /// One of the page's messages (a toast), as a notification in its place: the page is told whether it was sent.
+        case notify(id: String, note: Notifier.Note)
+        /// The page asks whether the Mac allows the app's notifications (`tellPageNotificationsAllowed`).
+        case notificationsAsked
     }
 
     var onRequest: ((PageRequest) -> Void)?
@@ -220,6 +232,22 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         webView?.callAsyncJavaScript(
             "window.cratedigConvertFiles && window.cratedigConvertFiles(registered)",
             arguments: ["registered": registered],
+            in: nil,
+            in: .page)
+    }
+
+    /// Whether the Mac allows the app's notifications, for the page: it sends its toasts as notifications only while
+    /// they are, and the window is not in focus (src/web/src/lib/toast.js).
+    func tellPageNotificationsAllowed(_ allowed: Bool) {
+        webView?.evaluateJavaScript("window.cratedigNotifications && window.cratedigNotifications(\(allowed));")
+    }
+
+    /// Whether the notification the page asked for in place of a toast went out: when it did not, the page shows
+    /// the toast.
+    func tellPageNotified(_ id: String, sent: Bool) {
+        webView?.callAsyncJavaScript(
+            "window.cratedigNotified && window.cratedigNotified(id, sent)",
+            arguments: ["id": id, "sent": sent],
             in: nil,
             in: .page)
     }

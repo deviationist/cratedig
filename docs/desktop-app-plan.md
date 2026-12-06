@@ -339,6 +339,10 @@ goes is found and mostly fixed (see *Phase 0* → *Where the idle CPU goes*).
     app, Shut Down stopped a server the app then restarted, and the server's own
     Restart starts a server the app does not know of beside it: a Restart for an
     option that needs one is offered only then, and done by the app.
+  - **Toasts as notifications** while the window is not in focus: `notify`
+    and `notifications` from the page, `cratedigNotified` and
+    `cratedigNotifications` back (Phase 3, "The page's toasts as
+    notifications").
 
 ### Checked
 
@@ -399,6 +403,47 @@ Launched with a scratch home (`CRATEDIG_HOME`), the test account, and
   first round brings nothing. Settings' General tab opens the Mac's own
   notification settings for the app. The debug bridge's `POST /notify` sends
   one, for testing.
+- ~~**The page's toasts as notifications**~~ Done: while the window is not in
+  focus and the Mac allows the app's notifications, a toast goes to
+  Notification Center in its place; in focus, with notifications turned off or
+  never asked, and in a browser, it stays a toast. Every toast goes through
+  `src/web/src/lib/toast.js` (ESLint refuses `toast` from `react-toastify`
+  anywhere else).
+  - **Who decides.** The page knows whether it is in focus
+    (`document.hasFocus()`); the app knows whether the Mac allows its
+    notifications, and tells the page each time it asks the Mac: when the page
+    loads (`{ action: "notifications" }`), when the app comes to the front or
+    goes to the back, and when the answer changes
+    (`window.cratedigNotifications(allowed)`). So the page chooses at once,
+    with no wait before a toast. Allowed means allowed (or allowed quietly) and
+    shown somewhere, as a banner or in Notification Center
+    (`Notifier.allows`); a toast never asks the Mac for permission.
+  - **Nothing lost, nothing twice.** In place of the toast the page posts
+    `{ action: "notify", id, kind, text }`. The app asks the Mac afresh and
+    answers `window.cratedigNotified(id, sent)`. When it was not sent (the
+    window came into focus meanwhile, the app's Settings window is in front,
+    notifications were turned off, too many at once), or no answer comes in 5
+    seconds, the page shows the toast after all; one raised while the window
+    is not in focus waits, paused, until the user comes back.
+  - **Which.** Toasts of words only, of the kinds error, warning, success and
+    info: the notification's title is the kind ("Error", "Warning", "Done",
+    "Note") and its body the toast's words, cut at 300 characters. Clicking one
+    brings the window to the front as it was. Stay toasts: anything more than
+    words (the update prompt with its button, "Search started" with its link),
+    and two marked `notify: false`, the downloads list's error, asked again
+    every second while the server is gone, and the search hub's "Failed to
+    connect", which the page shows itself. In practice most toasts answer a
+    click, so they show while the window is in focus anyway; what reaches
+    Notification Center is what ends in the background (a conversion, an
+    enqueue, a failed retry).
+  - **Bursts** (`Notifier.PageLimit`, checked): the same words again within a
+    minute are not sent twice; past three in a minute, one "More messages in
+    cratedig" says there is more, and the rest stay toasts in the window.
+  - **Conversions.** The batch's toast ("Converted 4 files") carries the app's
+    own notification (`conversionsEndedNote`) and sends that in its place, so a
+    batch that ends in the background is one notification ("4 files
+    converted", opening Convert), and not a toast as well. In focus, or with
+    notifications not allowed, the toast shows and the app is told as before.
 - ~~**Keeping the Mac awake**~~ Done (`KeepAwake.swift`): idle sleep and App
   Nap held off while a download or upload is in progress, from
   `GET /api/v0/telemetry/metrics/transfers` (what the metrics hub pushes),

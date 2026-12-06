@@ -1,5 +1,6 @@
 import '../Files/Files.css';
 import { getFileBlob, list } from '../../../lib/logs';
+import { toast } from '../../../lib/toast';
 import { downloadFile, formatBytes, formatDate } from '../../../lib/util';
 import {
   ErrorSegment,
@@ -8,7 +9,6 @@ import {
   Switch,
 } from '../../Shared';
 import React, { useEffect, useState } from 'react';
-import { toast } from 'react-toastify';
 import { Header, Icon, Table } from 'semantic-ui-react';
 
 const view = async (filename) => {

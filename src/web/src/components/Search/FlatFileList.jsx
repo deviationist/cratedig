@@ -19,6 +19,7 @@ import {
   sortStateOf,
   sortToQuery,
 } from '../../lib/tables';
+import { toast } from '../../lib/toast';
 import * as transfers from '../../lib/transfers';
 import { userPath } from '../../lib/users';
 import {
@@ -41,7 +42,6 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useHistory, useLocation } from 'react-router-dom';
-import { toast } from 'react-toastify';
 import {
   Button,
   Checkbox,

@@ -4,6 +4,7 @@ import * as choices from '../../lib/conversionChoices';
 import { currentNameOf, wasReplaced } from '../../lib/conversionHistory';
 import { chooseFolder } from '../../lib/desktopApp';
 import { errorMessage } from '../../lib/errors';
+import { toast } from '../../lib/toast';
 import React, {
   useCallback,
   useEffect,
@@ -11,7 +12,6 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { toast } from 'react-toastify';
 import {
   Button,
   Checkbox,

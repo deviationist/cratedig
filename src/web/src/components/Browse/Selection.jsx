@@ -1,8 +1,8 @@
+import { toast } from '../../lib/toast';
 import * as transfers from '../../lib/transfers';
 import { formatBytes } from '../../lib/util';
 import FileBrowser from './FileBrowser';
 import React, { Component } from 'react';
-import { toast } from 'react-toastify';
 import { Button, Card, Icon, Label } from 'semantic-ui-react';
 
 // because the entire browse response is stored in indexeddb, it is possible for us

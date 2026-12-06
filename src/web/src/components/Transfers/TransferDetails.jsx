@@ -1,5 +1,6 @@
 import { copyBlocks, historyBlocks } from '../../lib/conversionHistory';
 import * as desktopApp from '../../lib/desktopApp';
+import { toast } from '../../lib/toast';
 import {
   bpmDescription,
   describeRetrievalError,
@@ -8,7 +9,6 @@ import {
 import { formatBytes } from '../../lib/util';
 import { Timestamp } from '../Shared';
 import React, { useState } from 'react';
-import { toast } from 'react-toastify';
 import { Button, Table } from 'semantic-ui-react';
 
 // Regex patterns for field name formatting

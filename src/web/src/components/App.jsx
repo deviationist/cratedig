@@ -14,6 +14,7 @@ import { installPullToRefresh, isStandalone } from '../lib/pullToRefresh';
 import * as relayAPI from '../lib/relay';
 import { connect, disconnect } from '../lib/server';
 import * as session from '../lib/session';
+import { toast } from '../lib/toast';
 import { isPassthroughEnabled } from '../lib/token';
 import { setLocale } from '../lib/util';
 import AppContext from './AppContext';
@@ -44,7 +45,7 @@ import Transfers from './Transfers/Transfers';
 import Users from './Users/Users';
 import React, { Component } from 'react';
 import { Link, NavLink, Redirect, Route, Switch } from 'react-router-dom';
-import { toast, ToastContainer } from 'react-toastify';
+import { ToastContainer } from 'react-toastify';
 import {
   Button,
   Icon,

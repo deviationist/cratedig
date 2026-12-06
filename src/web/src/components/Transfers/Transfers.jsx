@@ -8,6 +8,7 @@ import { tableView } from '../../lib/layout';
 import * as oneTaggerLibrary from '../../lib/oneTagger';
 import { cardRows } from '../../lib/player/queue';
 import { usePullRefresh } from '../../lib/pullToRefresh';
+import { toast } from '../../lib/toast';
 import * as transfersLibrary from '../../lib/transfers';
 import AppContext from '../AppContext';
 import CompareDialog from '../Compare/CompareDialog';
@@ -27,7 +28,6 @@ import React, {
   useState,
 } from 'react';
 import { useHistory } from 'react-router-dom';
-import { toast } from 'react-toastify';
 
 const sortStorageKey = (direction) => `slskd-transfers-${direction}-sort`;
 
@@ -156,7 +156,9 @@ const Transfers = ({ direction, server }) => {
         } catch (error) {
           if (controller.signal.aborted) return;
           console.error(error);
-          toast.error(errorMessage(error));
+          // asked again every second while the server is gone: a toast
+          // only, never a notification each time (lib/toast)
+          toast.error(errorMessage(error), { notify: false });
         }
 
         if (first) {

@@ -1,11 +1,11 @@
 import { errorMessage } from '../../../lib/errors';
+import { toast } from '../../../lib/toast';
 import { formatBytes } from '../../../lib/util';
 import * as library from '../../../lib/watches';
 import { Timestamp } from '../../Shared';
 import WatchModal from '../WatchModal';
 import React, { useEffect, useState } from 'react';
 import { useHistory, useLocation } from 'react-router-dom';
-import { toast } from 'react-toastify';
 import {
   Button,
   Icon,

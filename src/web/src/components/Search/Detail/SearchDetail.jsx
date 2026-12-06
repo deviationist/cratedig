@@ -12,6 +12,7 @@ import {
   isResponseStreamComplete,
   parseFiltersFromString,
 } from '../../../lib/searches';
+import { toast } from '../../../lib/toast';
 import { getAll as getTransfers } from '../../../lib/transfers';
 import * as watchLibrary from '../../../lib/watches';
 import AppContext from '../../AppContext';
@@ -24,7 +25,6 @@ import WatchModal from '../WatchModal';
 import SearchDetailHeader from './SearchDetailHeader';
 import WatchPanel from './WatchPanel';
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { toast } from 'react-toastify';
 import {
   Button,
   Checkbox,

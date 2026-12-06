@@ -4,6 +4,7 @@
 
 import AVFoundation
 import Foundation
+import UserNotifications
 
 var failures = 0
 
@@ -660,6 +661,44 @@ check(Notifier.finishedDownloads(["downloads": ["completed": ["succeeded": 12]]]
       "finished downloads read from the metrics")
 check(Notifier.unreadByUser(["conversations": ["byUser": [["username": "ana", "count": 2], ["username": "bo", "count": 0]]]]) == ["ana": 2],
       "unread messages read by sender, and none is not unread")
+
+// the page's toasts, as notifications while the window is not in focus
+func fromPage(_ body: [String: Any]) -> Notifier.Note? { Notifier.Note.fromPage(body)?.note }
+check(Notifier.Note.fromPage(["action": "notify", "id": "t1", "kind": "error", "text": " The disk is full "])?.id == "t1"
+      && fromPage(["id": "t1", "kind": "error", "text": " The disk is full "]) == .page(.error, "The disk is full"),
+      "a toast from the page becomes a note, its words trimmed, with the id the answer goes back with")
+check(fromPage(["id": "t1", "kind": "default", "text": "Hi"]) == nil && fromPage(["id": "t1", "kind": "error", "text": "  "]) == nil
+      && fromPage(["kind": "error", "text": "Hi"]) == nil && fromPage(["id": "t1", "kind": "error", "text": 4]) == nil
+      && fromPage(["id": String(repeating: "x", count: 65), "kind": "error", "text": "Hi"]) == nil,
+      "an unknown kind, no words or no id is not taken")
+let longToast = fromPage(["id": "t1", "kind": "warning", "text": String(repeating: "a", count: 400)])?.body ?? ""
+check(longToast.count == Notifier.Note.longestPageText && longToast.hasSuffix("\u{2026}"),
+      "a long message is cut, and says so")
+check(Notifier.Note.page(.error, "The disk is full").title == "Error" && Notifier.Note.page(.warning, "x").title == "Warning"
+      && Notifier.Note.page(.success, "x").title == "Done" && Notifier.Note.page(.info, "x").title == "Note"
+      && Notifier.Note.page(.error, "The disk is full").body == "The disk is full",
+      "a page message's kind is its title, and its words the body")
+check(Notifier.Note.moreFromPage.title == "More messages in cratedig" && Notifier.Note.moreFromPage.body == "Open the window to read them.",
+      "a burst says there is more, in the window")
+check(Notifier.Note.page(.error, "x").opens == "" && Notifier.Note.moreFromPage.opens == "" && Notifier.Note.page(.info, "x").thread == "page",
+      "a click on a page message opens the window as it was, and they are grouped together")
+check(Notifier.allows(.authorized, alerts: .enabled, center: .enabled) && Notifier.allows(.provisional, alerts: .disabled, center: .enabled),
+      "allowed, and shown somewhere: the page's toasts may go to Notification Center")
+check(!Notifier.allows(.denied, alerts: .enabled, center: .enabled) && !Notifier.allows(.notDetermined, alerts: .notSupported, center: .notSupported)
+      && !Notifier.allows(.authorized, alerts: .disabled, center: .disabled),
+      "turned off, never asked, or shown nowhere: they stay toasts")
+
+var limit = Notifier.PageLimit()
+let burst = Date(timeIntervalSinceReferenceDate: 0)
+check(limit.admit("a", at: burst) == .send && limit.admit("b", at: burst + 1) == .send, "the first messages are sent")
+check(limit.admit("a", at: burst + 2) == .alreadySaid, "the same words again a moment later are not sent twice")
+check(limit.admit("c", at: burst + 3) == .send && limit.admit("d", at: burst + 4) == .tooMany(sayMore: true)
+      && limit.admit("e", at: burst + 5) == .tooMany(sayMore: false),
+      "past the most in a minute: one note that there is more, then the window keeps the rest")
+check(limit.admit("f", at: burst + 61) == .send, "a minute on, a message is sent again")
+check(limit.admit("a", at: burst + 200) == .send && limit.admit("g", at: burst + 201) == .send
+      && limit.admit("h", at: burst + 202) == .send && limit.admit("i", at: burst + 203) == .tooMany(sayMore: true),
+      "and after a quiet while, a new burst says there is more again")
 
 // MARK: - Dragging a download out
 
