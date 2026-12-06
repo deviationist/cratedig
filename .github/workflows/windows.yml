@@ -210,7 +210,7 @@ jobs:
           $window | ConvertTo-Json -Compress
           if (-not $window.open) { throw 'the first window did not open' }
           if (-not $window.page) { throw 'the first window opened without its page' }
-          $copies = @(Get-Process -Name cratedig -ErrorAction SilentlyContinue)
+          $copies = @(Get-Process -Name cratedig -ErrorAction SilentlyContinue | Where-Object { -not $_.HasExited })
           if ($copies.Count -ne 1) { throw "$($copies.Count) copies of cratedig run" }
           Write-Host 'ok: a second launch showed the first window, with its page, and exited'
 
@@ -223,7 +223,8 @@ jobs:
           $shell = Get-Process -Id $env:CRATEDIG_SHELL_PID -ErrorAction SilentlyContinue
           if ($shell) { $shell | Wait-Process -Timeout 20 -ErrorAction SilentlyContinue }
           if (Get-Process -Id $env:CRATEDIG_SHELL_PID -ErrorAction SilentlyContinue) { throw 'the app is still running after Quit' }
-          $left = @(Get-Process -Name slskd, ffmpeg -ErrorAction SilentlyContinue)
+          # an ended process stays listed, with no path, while something still holds a handle to it: only the running count
+          $left = @(Get-Process -Name slskd, ffmpeg -ErrorAction SilentlyContinue | Where-Object { -not $_.HasExited })
           if ($left.Count -gt 0) { $left | Format-Table Id, Name, Path; throw 'a server or ffmpeg is still running' }
           Write-Host 'ok: the app, the server and ffmpeg have all gone'
           $log = Get-Content (Join-Path $env:CRATEDIG_SMOKE_HOME 'logs\cratedig-shell.log')
@@ -248,7 +249,7 @@ jobs:
           $killed = Get-Date
           while ((Get-Process -Id $server -ErrorAction SilentlyContinue) -and ((Get-Date) - $killed).TotalSeconds -lt 10) { Start-Sleep -Milliseconds 250 }
           if (Get-Process -Id $server -ErrorAction SilentlyContinue) { throw 'the server outlived the app' }
-          $left = @(Get-Process -Name slskd, ffmpeg -ErrorAction SilentlyContinue)
+          $left = @(Get-Process -Name slskd, ffmpeg -ErrorAction SilentlyContinue | Where-Object { -not $_.HasExited })
           if ($left.Count -gt 0) { $left | Format-Table Id, Name, Path; throw 'a server or ffmpeg outlived the app' }
           Write-Host "ok: killing the app ended its server ($([int]((Get-Date) - $killed).TotalMilliseconds) ms)"
 
