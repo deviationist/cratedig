@@ -145,6 +145,24 @@ public class WatchesController : ControllerBase
     private IOptionsSnapshot<Options> OptionsSnapshot { get; }
 
     /// <summary>
+    ///     The zone a watch is saved in: the one asked for; else the one the watch already had, so a save that names
+    ///     none leaves it where it was; else the configured default.
+    /// </summary>
+    /// <param name="requested">The zone the request names, if any.</param>
+    /// <param name="existing">The zone of the watch being replaced, if there is one.</param>
+    /// <param name="configured">The configured default.</param>
+    /// <returns>The zone.</returns>
+    public static string ZoneFor(string requested, string existing, string configured)
+    {
+        if (!string.IsNullOrWhiteSpace(requested))
+        {
+            return requested;
+        }
+
+        return string.IsNullOrWhiteSpace(existing) ? configured : existing;
+    }
+
+    /// <summary>
     ///     Lists every watch.
     /// </summary>
     /// <remarks>
@@ -397,17 +415,4 @@ public class WatchesController : ControllerBase
     [ProducesResponseType(typeof(List<WatchNotification>), 200)]
     public async Task<IActionResult> Notifications([FromRoute] Guid id)
         => Ok(await Watches.ListNotificationsAsync(id));
-
-    /// <summary>
-    ///     The zone a watch is saved in: the one asked for; else the one the watch already had, so a save that names
-    ///     none leaves it where it was; else the configured default.
-    /// </summary>
-    /// <param name="requested">The zone the request names, if any.</param>
-    /// <param name="existing">The zone of the watch being replaced, if there is one.</param>
-    /// <param name="configured">The configured default.</param>
-    /// <returns>The zone.</returns>
-    public static string ZoneFor(string requested, string existing, string configured)
-        => !string.IsNullOrWhiteSpace(requested) ? requested
-            : !string.IsNullOrWhiteSpace(existing) ? existing
-            : configured;
 }

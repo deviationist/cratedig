@@ -20,6 +20,7 @@ import AppFooter from './AppFooter';
 import Browse from './Browse/Browse';
 import Chat from './Chat/Chat';
 import UnreadBadge from './Chat/UnreadBadge';
+import ConvertFiles from './Conversion/ConvertFiles';
 import Dashboard from './Dashboard/Dashboard';
 import { LogOutMenuItem, WideMenuItem } from './LayoutMenuItems';
 import LoginForm from './LoginForm';
@@ -831,6 +832,8 @@ class App extends Component {
             <NavFit />
             {/* the Mac app's Go menu: the sections, and opening one */}
             <MacAppBridge options={applicationOptions} />
+            {/* the Mac app's files that are not downloads, to convert */}
+            <ConvertFiles options={applicationOptions} />
             <Sidebar.Pusher className="app-content">
               <div className="app-content-body">
                 <AppContext.Provider

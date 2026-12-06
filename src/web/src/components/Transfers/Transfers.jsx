@@ -1,6 +1,7 @@
 import './Transfers.css';
 import * as compareLibrary from '../../lib/compare';
 import * as conversionLibrary from '../../lib/conversion';
+import * as desktopApp from '../../lib/desktopApp';
 import { errorMessage } from '../../lib/errors';
 import { tableView } from '../../lib/layout';
 import * as oneTaggerLibrary from '../../lib/oneTagger';
@@ -84,6 +85,21 @@ const readStoredSort = (direction) => {
  * while the rest arrives below the fold.
  */
 const CARD_BATCH = 40;
+
+/**
+ * The Downloads header's Convert Files, in the Mac app with conversion on:
+ * files on the Mac that are not downloads, chosen in the app's picker.
+ * @param {object} params
+ * @param {string} params.direction - 'download' or 'upload'.
+ * @param {object} [params.options] - The server's options.
+ * @returns {Function|undefined} What the button does, or undefined where there is none.
+ */
+const convertFilesFor = ({ direction, options }) =>
+  direction === 'download' &&
+  desktopApp.inMacApp() &&
+  conversionLibrary.isEnabled(options)
+    ? desktopApp.chooseFilesToConvert
+    : undefined;
 
 const Transfers = ({ direction, server }) => {
   // options arrive over the application hub, so this is {} until it connects
@@ -465,6 +481,7 @@ const Transfers = ({ direction, server }) => {
         filter={filter}
         flat={flat}
         onCancelAll={cancelAll}
+        onConvertFiles={convertFilesFor({ direction, options })}
         onFilterChange={setFilter}
         onFlatChange={(next) => {
           setStoredFlat(next);

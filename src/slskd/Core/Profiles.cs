@@ -151,6 +151,10 @@ public static class Profiles
         // itself as a download finishes. The app's Settings can turn it off (SLSKD_CONVERSION=false, above this)
         ["transfers:conversion:enabled"] = "true",
 
+        // and files on the Mac that are not downloads, dropped on the window or chosen in the app's file picker, which
+        // hands their paths to the server; always as copies (docs/audio-conversion.md, "Files that are not downloads")
+        ["transfers:conversion:files"] = "true",
+
         // events listened to for Prometheus, which nothing scrapes on a desktop
         ["metrics:runtimestats"] = "false",
     };

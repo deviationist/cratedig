@@ -137,7 +137,7 @@ public record ConversionPreview(Guid Id, string Outcome, string Reason, AudioSum
 {
     /// <summary>
     ///     The copy's file name, where it would be converted: the original's with the copy's extension, or with
-    ///     " (converted)" added where that is taken, as <see cref="ConversionService.Place"/> chooses it.
+    ///     " (converted)" added where that is taken, as <see cref="ConversionService.Place(string, string, string, System.Func{string, bool})"/> chooses it.
     /// </summary>
     public string CopyName { get; init; }
 }
@@ -176,6 +176,7 @@ public class ConversionService
     /// <param name="playerService">The player, whose cached copies of a deleted original are dropped with it.</param>
     /// <param name="availability">The cache of which downloads still have their file.</param>
     /// <param name="history">Where each conversion that replaces a download's file is recorded.</param>
+    /// <param name="files">The files that are not downloads registered to be converted.</param>
     public ConversionService(
         IOptionsMonitor<Options> optionsMonitor,
         IDownloadService downloadService,
@@ -184,7 +185,8 @@ public class ConversionService
         EventBus eventBus = null,
         PlayerService playerService = null,
         DownloadFileAvailability availability = null,
-        ConversionHistory history = null)
+        ConversionHistory history = null,
+        ConversionFiles files = null)
     {
         OptionsMonitor = optionsMonitor;
         Downloads = downloadService;
@@ -193,6 +195,7 @@ public class ConversionService
         Player = playerService;
         Availability = availability;
         History = history;
+        Others = files;
 
         eventBus?.Subscribe<DownloadFileCompleteEvent>(nameof(ConversionService), OnDownloadComplete);
     }
@@ -202,6 +205,12 @@ public class ConversionService
     /// </summary>
     public bool Enabled => !Program.IsRelayAgent && OptionsMonitor.CurrentValue.Transfers.Conversion.Enabled;
 
+    /// <summary>
+    ///     Gets a value indicating whether files that are not downloads can be converted (by the id
+    ///     <see cref="ConversionFiles"/> gave them).
+    /// </summary>
+    public bool FilesEnabled => Enabled && Others is not null && OptionsMonitor.CurrentValue.Transfers.Conversion.Files;
+
     private IOptionsMonitor<Options> OptionsMonitor { get; }
     private IDownloadService Downloads { get; }
     private FileService Files { get; }
@@ -209,6 +218,7 @@ public class ConversionService
     private PlayerService Player { get; }
     private DownloadFileAvailability Availability { get; }
     private ConversionHistory History { get; }
+    private ConversionFiles Others { get; }
     private ConcurrentDictionary<Guid, ConversionStatus> Statuses { get; } = new();
     private Channel<Queued> Queue { get; } = Channel.CreateUnbounded<Queued>(new UnboundedChannelOptions { SingleReader = true });
     private object QueueLock { get; } = new();
@@ -235,6 +245,20 @@ public class ConversionService
             folder = relative == "." ? options.Directory : FileSafety.CombineSafely(options.Directory, relative);
         }
 
+        return Place(recorded, folder, extension, exists);
+    }
+
+    /// <summary>
+    ///     Where a copy goes in a folder: under the original's name with the copy's extension, or, where that is taken,
+    ///     with " (converted)" added.
+    /// </summary>
+    /// <param name="recorded">The original's path.</param>
+    /// <param name="folder">The folder the copy goes in.</param>
+    /// <param name="extension">The copy's extension, with its dot.</param>
+    /// <param name="exists">Whether a path is taken.</param>
+    /// <returns>The copy's path.</returns>
+    public static string Place(string recorded, string folder, string extension, Func<string, bool> exists)
+    {
         var stem = Path.GetFileNameWithoutExtension(recorded);
         var candidate = Path.Combine(folder, stem + extension);
 
@@ -270,15 +294,19 @@ public class ConversionService
     /// <param name="ids">The downloads.</param>
     /// <param name="automatic">True when the rule run as downloads finish asks, rather than someone.</param>
     /// <param name="target">What they are converted for, or null for the configured target, read when each one's turn comes.</param>
+    /// <param name="directory">
+    ///     For files that are not downloads: the folder their copies go in, or null for beside each one. Not used for
+    ///     downloads, whose copies go where the options say.
+    /// </param>
     /// <returns>The downloads queued, and those refused with why.</returns>
-    public (List<Guid> Queued, List<ConversionRefusal> Refused) Enqueue(IEnumerable<Guid> ids, bool automatic = false, ConversionTarget target = null)
+    public (List<Guid> Queued, List<ConversionRefusal> Refused) Enqueue(IEnumerable<Guid> ids, bool automatic = false, ConversionTarget target = null, string directory = null)
     {
         var queued = new List<Guid>();
         var refused = new List<ConversionRefusal>();
 
         foreach (var id in ids.Distinct())
         {
-            var why = WhyNot(id, out _, out _);
+            var why = WhyNot(id, out _, out _, out _);
 
             if (why is not null)
             {
@@ -298,7 +326,7 @@ public class ConversionService
                         At = DateTime.UtcNow,
                     };
 
-                    Queue.Writer.TryWrite(new Queued(id, target));
+                    Queue.Writer.TryWrite(new Queued(id, target, directory));
                 }
             }
 
@@ -322,12 +350,13 @@ public class ConversionService
     /// </remarks>
     /// <param name="id">The download's id.</param>
     /// <param name="target">What it is converted for, or null for the configured target as it is now.</param>
+    /// <param name="directory">For a file that is not a download: the folder its copy goes in, or null for beside it.</param>
     /// <param name="cancellationToken">A token to cancel the conversion.</param>
     /// <returns>Where it ended.</returns>
-    public async Task<ConversionStatus> ConvertAsync(Guid id, ConversionTarget target = null, CancellationToken cancellationToken = default)
+    public async Task<ConversionStatus> ConvertAsync(Guid id, ConversionTarget target = null, string directory = null, CancellationToken cancellationToken = default)
     {
         var automatic = StatusOf(id)?.Automatic ?? false;
-        var why = WhyNot(id, out var download, out var file);
+        var why = WhyNot(id, out var download, out var file, out var original);
 
         if (why is not null)
         {
@@ -356,7 +385,7 @@ public class ConversionService
                 return Set(id, status with { State = ConversionStates.Refused, Message = $"not converted: {plan.Reason}" });
             }
 
-            var destination = Place(download.LocalFilename, options.Directories.Downloads, conversion, plan.Extension, path => File.Exists(path) || System.IO.Directory.Exists(path));
+            var destination = PlaceFor(download, original, directory, plan.Extension);
             System.IO.Directory.CreateDirectory(Path.GetDirectoryName(destination));
 
             var staged = Path.Combine(Path.GetDirectoryName(destination), $".{Path.GetFileName(destination)}.{Guid.NewGuid():N}.part{plan.Extension}");
@@ -387,10 +416,14 @@ public class ConversionService
 
             // both files as ffprobe read them, and what the copy was made for: the download's history, if it replaces
             var step = new Made(ConversionHistoryTarget.Of(target, source, plan), source, made);
-            var (output, original) = await SettleOriginalAsync(id, download, file, destination, conversion.Original, step);
-            var message = $"{plan.Copy.Description}, {plan.Reason}; {original}";
 
-            Log.Information("Converted download {Id} to {Output}: {Message}", id, output, message);
+            // a file that is not a download is the user's own, and always kept: the copy is all that was asked for
+            var (output, settled) = download is null
+                ? (destination, "the original is kept")
+                : await SettleOriginalAsync(id, download, file, destination, conversion.Original, step);
+            var message = $"{plan.Copy.Description}, {plan.Reason}; {settled}";
+
+            Log.Information("Converted {What} {Id} to {Output}: {Message}", download is null ? "file" : "download", id, output, message);
             return Set(id, status with { State = ConversionStates.Done, Message = message, Output = output });
         }
         catch (Exception ex) when (ex is MediaToolException or IOException or UnauthorizedAccessException or UnauthorizedException or ArgumentException)
@@ -418,16 +451,17 @@ public class ConversionService
     /// </remarks>
     /// <param name="ids">The downloads.</param>
     /// <param name="target">What they would be converted for, or null for the configured target.</param>
+    /// <param name="directory">For files that are not downloads: the folder their copies would go in, or null for beside each one.</param>
     /// <param name="cancellationToken">A token to cancel the probes.</param>
     /// <returns>One preview per download, in the order asked.</returns>
-    public async Task<List<ConversionPreview>> PreviewAsync(IEnumerable<Guid> ids, ConversionTarget target = null, CancellationToken cancellationToken = default)
+    public async Task<List<ConversionPreview>> PreviewAsync(IEnumerable<Guid> ids, ConversionTarget target = null, string directory = null, CancellationToken cancellationToken = default)
     {
         target ??= ConversionTarget.Of(OptionsMonitor.CurrentValue.Transfers.Conversion);
         var previews = new List<ConversionPreview>();
 
         foreach (var id in ids.Distinct())
         {
-            var why = WhyNot(id, out var download, out var file);
+            var why = WhyNot(id, out var download, out var file, out var original);
 
             if (why is not null)
             {
@@ -443,18 +477,12 @@ public class ConversionService
 
                 // the name the copy would be given, as converting would choose it now: where it replaces an original of
                 // its own format, the original's own name, which is free once the original is deleted (SettleOriginalAsync)
-                var placed = plan.Copy is null
-                    ? null
-                    : Place(
-                        download.LocalFilename,
-                        options.Directories.Downloads,
-                        options.Transfers.Conversion,
-                        plan.Extension,
-                        path => File.Exists(path) || System.IO.Directory.Exists(path));
+                var placed = plan.Copy is null ? null : PlaceFor(download, original, directory, plan.Extension);
                 var keepsName = placed is not null
+                    && download is not null
                     && options.Transfers.Conversion.Original == "replace"
-                    && string.Equals(Path.GetExtension(download.LocalFilename), plan.Extension, StringComparison.OrdinalIgnoreCase);
-                var name = placed is null ? null : Path.GetFileName(keepsName ? download.LocalFilename : placed);
+                    && string.Equals(Path.GetExtension(original), plan.Extension, StringComparison.OrdinalIgnoreCase);
+                var name = placed is null ? null : Path.GetFileName(keepsName ? original : placed);
 
                 // audio the decision could not read (no rate or channels) has no summary worth showing: "0 kHz" is not a reading
                 var readable = source is not null && source.SampleRate > 0 && source.Channels > 0;
@@ -500,15 +528,49 @@ public class ConversionService
         File.SetUnixFileMode(path, mode.ToUnixFileMode());
     }
 
-    private string WhyNot(Guid id, out Transfer download, out FileInfo file)
+    // where a copy goes: a download's where the options say; a file that is not a download's beside it, or flat in the
+    // folder the request named
+    private string PlaceFor(Transfer download, string original, string directory, string extension)
+    {
+        static bool Taken(string path) => File.Exists(path) || System.IO.Directory.Exists(path);
+
+        if (download is null)
+        {
+            return Place(original, directory ?? Path.GetDirectoryName(original), extension, Taken);
+        }
+
+        var options = OptionsMonitor.CurrentValue;
+        return Place(original, options.Directories.Downloads, options.Transfers.Conversion, extension, Taken);
+    }
+
+    // why a download, or a registered file that is not one, cannot be converted now, or null; with the download (null
+    // for a file that is not one), its file, and the path the copy is named after
+    private string WhyNot(Guid id, out Transfer download, out FileInfo file, out string original)
     {
         file = null;
+        original = null;
         download = Downloads.Find(t => t.Id == id);
+
+        if ((download is null || download.Removed) && FilesEnabled && Others.Find(id) is { } other)
+        {
+            download = null;
+            original = other.Path;
+
+            if (!File.Exists(other.Path))
+            {
+                return "its file is gone";
+            }
+
+            file = new FileInfo(other.Path);
+            return null;
+        }
 
         if (download is null || download.Removed)
         {
             return "there is no such download";
         }
+
+        original = download.LocalFilename;
 
         file = PlayableFile.Resolve(download, OptionsMonitor.CurrentValue.Directories.Downloads, Files, out var reason);
 
@@ -638,11 +700,11 @@ public class ConversionService
 
     private async Task WorkAsync()
     {
-        await foreach (var (id, target) in Queue.Reader.ReadAllAsync())
+        await foreach (var (id, target, directory) in Queue.Reader.ReadAllAsync())
         {
             try
             {
-                await ConvertAsync(id, target);
+                await ConvertAsync(id, target, directory);
             }
             catch (Exception ex)
             {
@@ -668,8 +730,9 @@ public class ConversionService
         Enqueue([completed.Transfer.Id], automatic: true);
     }
 
-    // one download waiting its turn, and what it was asked to be converted for (null: the configured target)
-    private sealed record Queued(Guid Id, ConversionTarget Target);
+    // one download, or file that is not one, waiting its turn; what it was asked to be converted for (null: the
+    // configured target); and, for a file that is not a download, the folder its copy goes in (null: beside it)
+    private sealed record Queued(Guid Id, ConversionTarget Target, string Directory);
 
     // a copy made and checked: what it was made for, and both files as ffprobe read them
     private sealed record Made(ConversionHistoryTarget Target, SourceAudio Source, SourceAudio Copy);

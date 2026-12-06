@@ -6,7 +6,14 @@ import {
 import { Div } from '../Shared';
 import ShrinkableDropdownButton from '../Shared/ShrinkableDropdownButton';
 import React, { useMemo, useState } from 'react';
-import { Checkbox, Dropdown, Icon, Input, Segment } from 'semantic-ui-react';
+import {
+  Button,
+  Checkbox,
+  Dropdown,
+  Icon,
+  Input,
+  Segment,
+} from 'semantic-ui-react';
 
 /*
  * Where the action buttons give up their labels for their icons.
@@ -84,6 +91,7 @@ const TransfersHeader = ({
   filter = '',
   flat,
   onCancelAll,
+  onConvertFiles,
   onFilterChange,
   onFlatChange,
   onRemoveAll,
@@ -128,6 +136,24 @@ const TransfersHeader = ({
           size="big"
         />
       </div>
+      {/*
+       * In the Mac app: files on the Mac that are not downloads, to convert,
+       * chosen in the app's own picker (File > Convert Files does the same,
+       * and so does a drop on the window). Shown with no downloads too.
+       */}
+      <Div
+        className="transfers-header-convert"
+        hidden={!onConvertFiles}
+      >
+        <Button
+          aria-label="Convert files from this Mac"
+          basic
+          icon="exchange"
+          onClick={() => onConvertFiles()}
+          title="Convert files from this Mac (or drop them on the window)"
+          type="button"
+        />
+      </Div>
       <Div
         className="transfers-header-sort"
         hidden={empty || flat}

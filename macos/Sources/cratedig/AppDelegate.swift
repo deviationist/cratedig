@@ -84,6 +84,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         notifier.isLooking = { [weak self] in self?.window.isOnScreen == true && NSApp.isActive }
         notifier.open = { [weak self] target in self?.openFromNotification(target) }
         window.downloadsFolder = { [weak self] in self?.server?.downloads }
+        window.takesFiles = { [weak self] in
+            guard let self, let server = self.server, case .running = server.state else { return false }
+            return self.settings?.conversion.enabled ?? false
+        }
+        window.onFiles = { [weak self] files in self?.convert(files) }
         makeStatusItem()
         handleTerminationSignal()
 
@@ -591,6 +596,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         app.addItem(withTitle: "Quit cratedig", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         main.addItem(submenu: app, title: "cratedig")
 
+        let file = NSMenu(title: "File")
+        file.addItem(withTitle: "Convert Files\u{2026}", action: #selector(convertFiles(_:)), keyEquivalent: "o")
+        main.addItem(submenu: file, title: "File")
+
         // without these, copy and paste do nothing in a web view: the page gets the keys only through the menu
         let edit = NSMenu(title: "Edit")
         edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
@@ -628,6 +637,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func reload(_ sender: Any?) { window.reload() }
+
+    /// File > Convert Files: the window, and a sheet to choose them in.
+    @objc private func convertFiles(_ sender: Any?) {
+        showMainWindow(sender)
+        window.chooseFilesToConvert()
+    }
+
+    /// Files dropped on the window or chosen to convert: registered with the server, then handed to the page, which
+    /// opens the Convert dialog with them (docs/audio-conversion.md, "Files that are not downloads").
+    private func convert(_ files: [URL]) {
+        guard let server else { return }
+
+        Task { @MainActor [weak self] in
+            guard let registered = await server.registerFilesToConvert(files) else {
+                let alert = NSAlert()
+                alert.messageText = "These files can't be converted now"
+                alert.informativeText = "Converting files needs conversion turned on, in Settings, under Conversion."
+                alert.runModal()
+                return
+            }
+            self?.window.convertFiles(registered)
+        }
+    }
 
     /// Edit > Find: the window, on the list of searches, with the caret in the search field.
     @objc private func find(_ sender: Any?) {
@@ -776,7 +808,8 @@ private extension NSMenu {
 }
 
 extension AppDelegate: NSMenuItemValidation {
-    /// View, Back: greyed out where the page has nowhere to go back to; Go, while the setup is showing.
+    /// View, Back: greyed out where the page has nowhere to go back to; Go, while the setup is showing; File, Convert
+    /// Files, while files cannot be converted.
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
         case #selector(goBack(_:)):
@@ -784,6 +817,9 @@ extension AppDelegate: NSMenuItemValidation {
         case #selector(goTo(_:)):
             // not over the first-run setup, which has its own way on
             return setup == nil
+        case #selector(convertFiles(_:)):
+            // with the page there, and conversion on
+            return setup == nil && window.takesFiles()
         default:
             return true
         }
