@@ -324,6 +324,21 @@ body {
     border-left: var(--smui-button-border);
 }
 
+/* One divider between the buttons of a group, as thin as its outer edge.
+   Each button draws its own border in dark, so two met between neighbours
+   (Retry/Cancel/Remove and their menus, the Convert dialog's ways). Basic
+   groups draw their own dividers, and a group laid out with gaps (the watch
+   panel's) keeps every border with !important. */
+:root.dark .ui.buttons:not(.basic):not(.vertical) .button + .button {
+    border-left: none;
+}
+
+/* A selection menu's items are divided by Semantic's #fafafa: a light rule
+   across the dark menu. The theme's own border colour instead. */
+:root.dark .ui.selection.dropdown .menu > .item {
+    border-top-color: var(--slskd-tertiary-border-color);
+}
+
 .ui.table td, th {
     padding-top: 5px !important;
     padding-bottom: 5px !important;
@@ -450,6 +465,16 @@ html.cratedig-header .ui.sidebar.navigation:not([data-fit='icons']) .item {
     }
 
     .app-content-body > :last-child {
+        margin-bottom: 0 !important;
+    }
+
+    /* A page that ends in cards (Downloads and Uploads grouped, search
+       results, Browse, the search list) ends in its root's last child, and
+       each of those cards keeps 16px below itself (the rule after this
+       block); on the last one that doubled the 15px above. */
+    .app-content-body > :last-child > .result-card:last-child,
+    .app-content-body > :last-child > .transfer-card:last-child,
+    .app-content-body > :last-child > .search-list-card:last-child {
         margin-bottom: 0 !important;
     }
 }
