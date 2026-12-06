@@ -135,6 +135,30 @@ describe('ConvertPage', () => {
     ).toContain('Two.wav');
   });
 
+  it('keeps Clear and Convert in a bar at the bottom, only while files are listed', async () => {
+    expect.hasAssertions();
+
+    await render();
+
+    expect(document.body.querySelector('.convert-actions')).toBeNull();
+
+    await act(async () =>
+      window.cratedigConvertFiles({ files: [ONE, TWO], refused: [] }),
+    );
+
+    const bar = document.body.querySelector('.convert-actions');
+
+    expect(bar.querySelector('button.primary').textContent).toContain(
+      'Convert 2 files…',
+    );
+    expect(document.body.querySelector('.convert-list-head button')).toBeNull();
+
+    await act(async () => button('Clear').click());
+
+    expect(document.body.querySelector('.convert-actions')).toBeNull();
+    expect(document.body.textContent).not.toContain('One.flac');
+  });
+
   it('lists what was converted on its own tab, and clears it there', async () => {
     expect.hasAssertions();
 
