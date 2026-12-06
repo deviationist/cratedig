@@ -134,7 +134,16 @@ internal sealed class PortMapper : IRouter, IDisposable
         Off(() => NatUtility.StartDiscovery());
     }
 
-    void IRouter.StopDiscovery() => Off(NatUtility.StopDiscovery);
+    void IRouter.StopDiscovery()
+    {
+        // a mapping being removed goes first: the request may use what the search holds open
+        var removing = removal;
+        Off(() =>
+        {
+            removing.Wait(RemoveLimit);
+            NatUtility.StopDiscovery();
+        });
+    }
 
     void IRouter.Map(int request, RouterDevice device, int port, int lifetime) => Ask(request, device, async router =>
     {
