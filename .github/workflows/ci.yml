@@ -83,14 +83,6 @@ jobs:
         with:
           dotnet-version: '10'
 
-      # the runner's default temp folder is spelled with an 8.3 short name (RUNNER~1), which Path.GetFullPath expands, so a
-      # path built from it never equals its own full path; the tests compare such paths
-      - name: Long temp folder
-        shell: pwsh
-        run: |
-          "TEMP=$env:RUNNER_TEMP" | Out-File -FilePath $env:GITHUB_ENV -Append
-          "TMP=$env:RUNNER_TEMP" | Out-File -FilePath $env:GITHUB_ENV -Append
-
       # tests that need ffmpeg or ffprobe return early where there is none, as in the build image
       - name: Tests
         run: dotnet test tests/slskd.Tests.Unit

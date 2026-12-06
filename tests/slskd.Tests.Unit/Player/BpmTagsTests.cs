@@ -309,6 +309,12 @@ internal static class AudioFiles
     /// </summary>
     public static string RealTemp()
     {
+        // Windows has no realpath of its own, and one from a Unix toolset on the path answers in its own notation
+        if (OperatingSystem.IsWindows())
+        {
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
+        }
+
         try
         {
             return Run("realpath", Path.GetTempPath()).Trim();
