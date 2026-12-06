@@ -100,7 +100,25 @@ public record ConversionFilesResponse(List<ConversionFile> Files, List<Conversio
 /// <param name="Path">Its absolute path.</param>
 /// <param name="Name">Its name.</param>
 /// <param name="Conversion">Where its conversion stands, or null when none was asked for.</param>
-public record ConversionFileResponse(Guid Id, string Path, string Name, ConversionStatus Conversion);
+/// <param name="OriginalExists">Whether the file is still at its path, as it was when the list was answered.</param>
+/// <param name="CopyExists">Whether the copy made is still at its path; null while there is no copy.</param>
+public record ConversionFileResponse(Guid Id, string Path, string Name, ConversionStatus Conversion, bool OriginalExists, bool? CopyExists)
+{
+    /// <summary>
+    ///     The file's entry, with whether its original and its copy are still there.
+    /// </summary>
+    /// <param name="file">The registered file.</param>
+    /// <param name="status">Where its conversion stands, or null.</param>
+    /// <returns>The entry.</returns>
+    public static ConversionFileResponse Of(ConversionFile file, ConversionStatus status)
+        => new(
+            file.Id,
+            file.Path,
+            file.Name,
+            status,
+            System.IO.File.Exists(file.Path),
+            string.IsNullOrEmpty(status?.Output) ? null : System.IO.File.Exists(status.Output));
+}
 
 /// <summary>
 ///     A format a device plays, and its limits, as the page lists it. Every field is always sent, null where it does
@@ -387,7 +405,7 @@ public class ConversionsController : ControllerBase
             return NotFound();
         }
 
-        return Ok(Files.All().Select(f => new ConversionFileResponse(f.Id, f.Path, f.Name, Conversions.StatusOf(f.Id))).ToList());
+        return Ok(Files.All().Select(f => ConversionFileResponse.Of(f, Conversions.StatusOf(f.Id))).ToList());
     }
 
     /// <summary>

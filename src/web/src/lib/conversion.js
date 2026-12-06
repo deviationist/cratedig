@@ -2,7 +2,13 @@ import api from './api';
 import { currentExtensionOf } from './conversionHistory';
 import { PLAYABLE } from './player/rows';
 import * as transfers from './transfers';
-import { getFileName } from './util';
+import {
+  formatDate,
+  formatHourMinute,
+  formatWhen,
+  getFileName,
+  parseInstant,
+} from './util';
 
 /**
  * Conversion: a finished download converted with ffmpeg on the server, to a
@@ -490,3 +496,55 @@ export const allEnded = (registered) =>
  */
 export const profiles = async () =>
   (await api.get('/conversions/profiles')).data;
+
+/**
+ * How long a conversion took, in words: one decimal under 10 s ("3.2 s"),
+ * whole seconds to a minute ("42 s"), then minutes ("1 min 12 s").
+ * @param {number} seconds - The time, in seconds.
+ * @returns {string} The words, or an empty string where there is no time.
+ */
+export const describeDuration = (seconds) => {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0) {
+    return '';
+  }
+
+  if (seconds < 9.95) return `${seconds.toFixed(1)} s`;
+
+  const whole = Math.round(seconds);
+  if (whole < 60) return `${whole} s`;
+
+  const minutes = Math.floor(whole / 60);
+  const rest = whole % 60;
+  return rest === 0 ? `${minutes} min` : `${minutes} min ${rest} s`;
+};
+
+/**
+ * When a conversion ended and how long it took, for a History row: the time
+ * of day ("15:42", with the date where it was not today) and "took 3.2 s"
+ * where it ran and finished; and the exact start and end for a tooltip.
+ * @param {object} [status] - The server's conversion status.
+ * @param {number} [now] - The present, in ms.
+ * @returns {{text: string, title: string}|null} The words, or null where the server gave no end.
+ */
+export const describeTiming = (status, now = Date.now()) => {
+  const ended = parseInstant(status?.endedAt);
+  if (ended === null) return null;
+
+  const started = parseInstant(status?.startedAt);
+  const sameDay =
+    new Date(ended).toDateString() === new Date(now).toDateString();
+  const when = sameDay ? formatHourMinute(ended) : formatWhen(ended, now);
+  const took =
+    started !== null && status.state === 'done'
+      ? describeDuration((ended - started) / 1_000)
+      : '';
+  const exact = [
+    started === null ? null : `Started ${formatDate(started)}`,
+    `${status.state === 'failed' ? 'Failed' : 'Finished'} ${formatDate(ended)}`,
+  ].filter(Boolean);
+
+  return {
+    text: took ? `${when} · took ${took}` : when,
+    title: exact.join('\n'),
+  };
+};

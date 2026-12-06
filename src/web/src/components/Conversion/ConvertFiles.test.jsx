@@ -1,6 +1,10 @@
 import api from '../../lib/api';
 import * as watch from '../../lib/conversionWatch';
-import ConvertFiles, { ProgressRow } from './ConvertFiles';
+import ConvertFiles, {
+  BatchProgress,
+  HOLD_MS,
+  ProgressRow,
+} from './ConvertFiles';
 import React from 'react';
 import ReactDOM from 'react-dom';
 import { act } from 'react-dom/test-utils';
@@ -221,6 +225,214 @@ describe('ConvertFiles', () => {
     expect(
       container.querySelector('.conversion-progress-failed').textContent,
     ).toBe('Conversion failed: Invalid data found');
+  });
+
+  describe('showing files in Finder', () => {
+    const done = {
+      conversion: { output: '/Out/A.aiff', state: 'done' },
+      id: 'a',
+      name: 'A.flac',
+      path: '/Music/A.flac',
+    };
+
+    // eslint-disable-next-line unicorn/consistent-function-scoping
+    const draw = (file, timing) => {
+      window.webkit = { messageHandlers: { cratedig: { postMessage } } };
+      act(() => {
+        ReactDOM.render(
+          <ul>
+            <ProgressRow
+              file={file}
+              timing={timing}
+            />
+          </ul>,
+          container,
+        );
+      });
+    };
+
+    // eslint-disable-next-line unicorn/consistent-function-scoping
+    const buttons = () => [...container.querySelectorAll('button')];
+
+    it('offers the copy, and on History the original too, each enabled while it is there', () => {
+      expect.hasAssertions();
+
+      draw({ ...done, copyExists: true, originalExists: true }, true);
+
+      expect(buttons().map((each) => each.textContent)).toStrictEqual([
+        'Copy',
+        'Original',
+      ]);
+      expect(buttons()[1].title).toBe(
+        'Show the original in Finder: /Music/A.flac',
+      );
+
+      act(() => buttons()[1].click());
+
+      expect(postMessage).toHaveBeenCalledWith({
+        action: 'showInFinder',
+        path: '/Music/A.flac',
+      });
+    });
+
+    it('disables what is gone, with a tooltip, and never opens it', () => {
+      expect.hasAssertions();
+
+      draw({ ...done, copyExists: false, originalExists: false }, true);
+
+      for (const each of buttons()) {
+        expect(each.disabled).toBe(true);
+        expect(each.title).toBe('This file was moved or deleted');
+      }
+
+      act(() => buttons()[0].click());
+
+      expect(postMessage).not.toHaveBeenCalled();
+    });
+
+    it('offers no original outside History', () => {
+      expect.hasAssertions();
+
+      draw({ ...done, copyExists: true, originalExists: true }, false);
+
+      expect(buttons().map((each) => each.textContent)).toStrictEqual([
+        'Show in Finder',
+      ]);
+    });
+  });
+
+  describe('holding a full bar', () => {
+    // eslint-disable-next-line unicorn/consistent-function-scoping
+    const file = (conversion) => ({
+      conversion,
+      id: 'a',
+      name: 'A.flac',
+      path: '/Music/A.flac',
+    });
+
+    const draw = (conversion) => {
+      act(() => {
+        ReactDOM.render(
+          <ul>
+            <ProgressRow file={file(conversion)} />
+          </ul>,
+          container,
+        );
+      });
+    };
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('keeps a finished file full for a second before it shows done', () => {
+      expect.hasAssertions();
+
+      draw({ progress: 0.5, state: 'converting' });
+      draw({ output: '/Out/A.aiff', state: 'done' });
+
+      expect(
+        container.querySelector('.conversion-file-bar').dataset.percent,
+      ).toBe('100');
+      expect(container.textContent).not.toContain('Converted');
+
+      act(() => {
+        jest.advanceTimersByTime(HOLD_MS - 1);
+      });
+
+      expect(container.querySelector('.conversion-file-bar')).not.toBeNull();
+
+      act(() => {
+        jest.advanceTimersByTime(1);
+      });
+
+      expect(container.querySelector('.conversion-file-bar')).toBeNull();
+      expect(container.textContent).toContain('Converted');
+    });
+
+    it('shows a full bar for a file that went from queued to done between polls', () => {
+      expect.hasAssertions();
+
+      draw({ state: 'queued' });
+      draw({ output: '/Out/A.aiff', state: 'done' });
+
+      expect(
+        container.querySelector('.conversion-file-bar').dataset.percent,
+      ).toBe('100');
+    });
+
+    it('shows a failure at once, and a row that is done when first drawn', () => {
+      expect.hasAssertions();
+
+      draw({ progress: 0.5, state: 'converting' });
+      draw({ message: 'Broken', state: 'failed' });
+
+      expect(container.querySelector('.conversion-file-bar')).toBeNull();
+      expect(container.textContent).toContain('Conversion failed: Broken');
+
+      ReactDOM.unmountComponentAtNode(container);
+      draw({ output: '/Out/A.aiff', state: 'done' });
+
+      expect(container.querySelector('.conversion-file-bar')).toBeNull();
+    });
+
+    it('clears its timer when it goes away during the hold', () => {
+      expect.hasAssertions();
+
+      draw({ state: 'converting' });
+      draw({ output: '/Out/A.aiff', state: 'done' });
+      ReactDOM.unmountComponentAtNode(container);
+
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('holds the batch bar full, then gives its final words, but not on a failure', () => {
+      expect.hasAssertions();
+
+      const drawBatch = (ended, conversion) => {
+        act(() => {
+          ReactDOM.render(
+            <BatchProgress
+              ended={ended}
+              files={[file(conversion)]}
+            />,
+            container,
+          );
+        });
+      };
+
+      drawBatch(false, { progress: 0.5, state: 'converting' });
+      drawBatch(true, { output: '/Out/A.aiff', state: 'done' });
+
+      expect(
+        container.querySelector('.conversion-batch-bar').dataset.percent,
+      ).toBe('100');
+      expect(
+        container.querySelector('.conversion-batch-bar').className,
+      ).toContain('blue');
+      expect(container.textContent).toContain('Converting 1 of 1');
+
+      act(() => {
+        jest.advanceTimersByTime(HOLD_MS);
+      });
+
+      expect(
+        container.querySelector('.conversion-batch-bar').className,
+      ).toContain('green');
+      expect(container.textContent).toContain('Converted');
+
+      ReactDOM.unmountComponentAtNode(container);
+      drawBatch(false, { progress: 0.5, state: 'converting' });
+      drawBatch(true, { message: 'Broken', state: 'failed' });
+
+      expect(
+        container.querySelector('.conversion-batch-bar').className,
+      ).toContain('orange');
+    });
   });
 
   it('listens for nothing outside the Mac app', async () => {

@@ -63,6 +63,35 @@ public class ConversionsApiTests : ConversionTestBase
     private static JsonElement Shape(object value) => JsonSerializer.SerializeToElement(value, Json);
 
     [Fact]
+    public void A_listed_file_says_whether_its_original_and_its_copy_are_still_there()
+    {
+        System.IO.Directory.CreateDirectory(Root);
+        var original = System.IO.Path.Combine(Root, "one.flac");
+        var copy = System.IO.Path.Combine(Root, "one.aiff");
+        System.IO.File.WriteAllText(original, "a");
+        System.IO.File.WriteAllText(copy, "b");
+        var file = new ConversionFile(Guid.NewGuid(), original, "one.flac");
+        var done = new ConversionStatus { State = ConversionStates.Done, Output = copy };
+
+        var there = ConversionFileResponse.Of(file, done);
+
+        Assert.True(there.OriginalExists);
+        Assert.True(there.CopyExists);
+
+        System.IO.File.Delete(copy);
+        System.IO.File.Delete(original);
+        var gone = ConversionFileResponse.Of(file, done);
+
+        Assert.False(gone.OriginalExists);
+        Assert.False(gone.CopyExists);
+        Assert.Null(ConversionFileResponse.Of(file, new ConversionStatus { State = ConversionStates.Queued }).CopyExists);
+
+        var json = Shape(gone);
+        Assert.False(json.GetProperty("originalExists").GetBoolean());
+        Assert.False(json.GetProperty("copyExists").GetBoolean());
+    }
+
+    [Fact]
     public async Task Every_route_that_converts_answers_404_while_conversion_is_off()
     {
         var off = Controller(new());

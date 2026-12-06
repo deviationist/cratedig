@@ -9,10 +9,12 @@ import {
   convertedIds,
   copyQualityOf,
   describeBatch,
+  describeDuration,
   describeRefusedPaths,
   describeRequest,
   describeRequests,
   describeStatus,
+  describeTiming,
   groupByExtension,
   isBusy,
   isConvertible,
@@ -466,5 +468,65 @@ describe('a batch of conversions', () => {
     expect(describeBatch({ converted: 1, ended: 1, failed: 0, total: 1 })).toBe(
       'Converted',
     );
+  });
+});
+
+describe('describeDuration', () => {
+  it('gives one decimal under 10 s, whole seconds to a minute, then minutes', () => {
+    expect.hasAssertions();
+
+    expect(describeDuration(3.24)).toBe('3.2 s');
+    expect(describeDuration(9.96)).toBe('10 s');
+    expect(describeDuration(42.4)).toBe('42 s');
+    expect(describeDuration(72)).toBe('1 min 12 s');
+    expect(describeDuration(120)).toBe('2 min');
+    expect(describeDuration(59.8)).toBe('1 min');
+  });
+
+  it('gives nothing where there is no time', () => {
+    expect.hasAssertions();
+
+    expect(describeDuration(null)).toBe('');
+    expect(describeDuration(-1)).toBe('');
+  });
+});
+
+describe('describeTiming', () => {
+  const ended = new Date(2_026, 11, 6, 15, 42, 5);
+  const started = new Date(ended.getTime() - 3_200);
+  const now = new Date(2_026, 11, 6, 18, 0, 0).getTime();
+
+  it('says when it ended and how long it took, with the exact times in the title', () => {
+    expect.hasAssertions();
+
+    const timing = describeTiming(
+      {
+        endedAt: ended.toISOString(),
+        startedAt: started.toISOString(),
+        state: 'done',
+      },
+      now,
+    );
+
+    expect(timing.text).toMatch(/15.42 · took 3\.2 s$/u);
+    expect(timing.title).toMatch(/^Started .*\nFinished /u);
+    expect(timing.title).toMatch(/15.42.01/u);
+  });
+
+  it('says only when a failure happened, and nothing without an end', () => {
+    expect.hasAssertions();
+
+    const failed = describeTiming(
+      {
+        endedAt: ended.toISOString(),
+        startedAt: started.toISOString(),
+        state: 'failed',
+      },
+      now,
+    );
+
+    expect(failed.text).not.toContain('took');
+    expect(failed.title).toContain('Failed ');
+    expect(describeTiming({ state: 'converting' }, now)).toBeNull();
   });
 });

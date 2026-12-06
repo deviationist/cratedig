@@ -165,7 +165,12 @@ describe('ConvertPage', () => {
     api.get.mockResolvedValue({
       data: [
         {
-          conversion: { output: '/Music/One.aiff', state: 'done' },
+          conversion: {
+            endedAt: '2026-12-06T15:42:03.200Z',
+            output: '/Music/One.aiff',
+            startedAt: '2026-12-06T15:42:00.000Z',
+            state: 'done',
+          },
           ...ONE,
         },
         { conversion: null, ...TWO },
@@ -183,9 +188,13 @@ describe('ConvertPage', () => {
     );
     expect(document.body.textContent).toContain('One.aiff');
     expect(document.body.textContent).not.toContain('Two.wav');
+    expect(document.body.textContent).toContain('took 3.2 s');
+    expect(
+      document.body.querySelector('.conversion-progress-timing').title,
+    ).toContain('Started ');
 
     api.get.mockResolvedValue({ data: [] });
-    await act(async () => button('Clear').click());
+    await act(async () => button('Clear History').click());
 
     expect(api.delete).toHaveBeenCalledWith('/conversions/files');
     expect(document.body.textContent).toContain('Nothing converted yet');

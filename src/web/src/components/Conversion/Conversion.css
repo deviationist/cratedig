@@ -580,6 +580,19 @@
   flex: none;
 }
 
+/* Show in Finder, or on History the copy and the original side by side, as
+   one group the size of the header's Clear History */
+.ui.buttons.conversion-progress-actions {
+  align-self: center;
+  flex: none;
+}
+
+/* a file that is gone: the button is off, but still says why on hover */
+.ui.buttons.conversion-progress-actions .ui.button.disabled {
+  cursor: not-allowed;
+  pointer-events: auto;
+}
+
 /* Convert, in the menu (ConvertPage.jsx): the place to drop or choose files.
    Semantic's placeholder segment keeps its own pale grey and pale header in
    either theme; this one takes the page's segment colours, with a dashed
@@ -629,11 +642,16 @@
   color: var(--slskd-color-subtle, rgba(0, 0, 0, 0.6));
 }
 
+/* A list's header (its count or title, and History's Clear History), set
+   apart from the rows by a stronger line than the ones between them, so its
+   button reads as the list's and not the first row's */
 .convert-list-head {
   align-items: center;
+  border-bottom: 2px solid var(--slskd-divider-color, rgba(34, 36, 38, 0.15));
   display: flex;
   gap: 0.5em;
-  margin-bottom: 0.5em;
+  margin-bottom: 0.25em;
+  padding-bottom: 0.75em;
 }
 
 /* The list's actions, in a bar at the bottom of the window: pushed there when
@@ -721,4 +739,23 @@
   background: transparent;
   border-color: var(--smui-site-link-color);
   color: var(--slskd-color);
+}
+
+/* In dark mode a `Button.Group basic`'s children are plain buttons, which the
+   theme's rule for `.ui.basic.button` misses (App.css, the picker's arrows):
+   they keep Semantic's `rgba(0,0,0,.6)` text, black on the dark page. The
+   same answer as there: the body text colour, a hover background, and an
+   outline as visible as a single basic button's */
+:root.dark .ui.basic.buttons.conversion-progress-actions .button,
+:root.dark .ui.basic.buttons.conversion-progress-actions .button i.icon {
+  color: var(--smui-site-body-text-color) !important;
+}
+
+:root.dark .ui.basic.buttons.conversion-progress-actions .button:hover {
+  background: var(--slskd-hover-background) !important;
+}
+
+:root.dark .ui.basic.buttons.conversion-progress-actions,
+:root.dark .ui.basic.buttons.conversion-progress-actions .button {
+  border-color: rgba(240, 246, 252, 0.25);
 }
