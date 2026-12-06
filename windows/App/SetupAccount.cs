@@ -35,6 +35,8 @@ using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
 using Cratedig.Desktop;
 
 namespace Cratedig.Shell;
@@ -217,6 +219,8 @@ internal sealed class AccountPanel : StackPanel
     private readonly Func<FrameworkElement?>? leading;
     private Button? signIn;
     private FrameworkElement? differ;
+    private TextBox? nameBox;
+    private PasswordBox? passwordBox;
 
     /// <param name="account">The sign-in the fields edit.</param>
     /// <param name="choice">Whether "I have an account" and "Create an account" are offered above the fields (Settings).</param>
@@ -241,11 +245,31 @@ internal sealed class AccountPanel : StackPanel
             }
 
             shown = true;
+
+            // in setup, the step after "I have an account" or "I'm new to Soulseek": the first empty field takes the
+            // keyboard, so typing starts at once (Settings' Account tab leaves the focus where it is)
+            if (!choice)
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Input, FocusFirstEmpty);
+            }
         };
         Unloaded += (_, _) => account.Changed -= Draw;
     }
 
     private bool Creating => account.Intent == AccountIntent.Create;
+
+    /// <summary>The username, or the password when the username is already there, takes the keyboard.</summary>
+    private void FocusFirstEmpty()
+    {
+        Control? target = string.IsNullOrEmpty(nameBox?.Text) || passwordBox is null || !string.IsNullOrEmpty(passwordBox.Password)
+            ? nameBox
+            : passwordBox;
+        if (target is { IsEnabled: true })
+        {
+            target.Focus();
+            Keyboard.Focus(target);
+        }
+    }
 
     private void Draw()
     {
@@ -266,6 +290,7 @@ internal sealed class AccountPanel : StackPanel
         }
 
         var name = new TextBox { Text = account.Username, IsEnabled = !account.Busy, MaxLength = 64 };
+        nameBox = name;
         name.TextChanged += (_, _) =>
         {
             account.Username = name.Text;
@@ -279,6 +304,7 @@ internal sealed class AccountPanel : StackPanel
         }
 
         var password = new PasswordBox { Password = account.Password, IsEnabled = !account.Busy };
+        passwordBox = password;
         password.PasswordChanged += (_, _) =>
         {
             account.Password = password.Password;
