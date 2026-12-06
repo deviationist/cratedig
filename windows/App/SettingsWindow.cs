@@ -111,18 +111,20 @@ internal sealed partial class SettingsWindow : Window
 
         account = new AccountSignIn(host.Server, host.Paths, settings) { Username = string.Empty };
 
-        // signing in here is choosing to run the app without the setup: it is not asked for again
+        // signing in here is choosing to run the app without the setup's first screens; its sharing step still comes
+        // when no folder is shared, since many people turn away a downloader who shares nothing
         account.SignedIn = signedIn =>
         {
             var kept = signedIn.Copy();
-            kept.SetupComplete = true;
+            var complete = kept.Shares.Count > 0;
+            kept.SetupComplete = complete;
             Keep(kept);
 
             foreach (var each in new[] { saved, draft })
             {
                 each.SoulseekUsername = kept.SoulseekUsername;
                 each.SoulseekPassword = kept.SoulseekPassword;
-                each.SetupComplete = true;
+                each.SetupComplete = complete;
             }
 
             changingAccount = false;

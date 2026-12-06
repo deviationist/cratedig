@@ -137,7 +137,22 @@ internal sealed partial class AppShell
                 server,
                 Known,
                 Apply: _ => Restart("Applying your settings…"),
-                AccountChanged: changed => settings = changed,
+                AccountChanged: changed =>
+                {
+                    settings = changed;
+
+                    // signed in with nothing shared: Settings gives way to the setup's sharing step (SetupView starts
+                    // there for an account already signed in), as the setup itself would have gone on to it
+                    // after Settings' own handler has finished with the window
+                    if (!changed.SetupComplete)
+                    {
+                        Dispatcher.BeginInvoke(() =>
+                        {
+                            settingsWindow?.Close();
+                            ShowSetup();
+                        });
+                    }
+                },
                 AppearanceChanged: SetAppearance,
                 OpenAdvanced: OpenAdvanced,
                 LogOut: ConfirmLogOut);
