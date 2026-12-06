@@ -360,8 +360,37 @@ export const getAll = async () => (await api.get('/watches')).data;
 export const get = async ({ id }) =>
   (await api.get(`/searches/${encodeURIComponent(id)}/watch`)).data;
 
+/**
+ * The time zone this computer is in now, as an IANA name, or undefined where
+ * the browser cannot say.
+ * @returns {string|undefined} The zone.
+ */
+export const localTimeZone = () => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Saves a watch on a search, in the zone of whoever saves it: "daily at 09:00"
+ * means 09:00 where they are now. The server's own zone is fixed when it
+ * starts, so after the Mac moves to another zone it would still be the old
+ * one; and a server elsewhere is in its own zone, not the reader's. Where the
+ * browser cannot name its zone, the server's is used.
+ * @param {object} params
+ * @param {string} params.id - The search's id.
+ * @param {object} params.watch - The watch.
+ * @returns {Promise<object>} What the server answers.
+ */
 export const put = async ({ id, watch }) =>
-  (await api.put(`/searches/${encodeURIComponent(id)}/watch`, watch)).data;
+  (
+    await api.put(`/searches/${encodeURIComponent(id)}/watch`, {
+      ...watch,
+      timeZone: localTimeZone() ?? watch.timeZone,
+    })
+  ).data;
 
 export const remove = async ({ id }) =>
   api.delete(`/searches/${encodeURIComponent(id)}/watch`);
