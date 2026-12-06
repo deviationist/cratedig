@@ -580,6 +580,15 @@ What the slice decided beyond the tables above:
   rather than take another workflow's artifact, builds the app on Ubuntu,
   and runs the smoke run on `windows-latest`. `bin/build-windows` takes
   ffmpeg from `--ffmpeg`, or downloads the latest `ffmpeg-windows` artifact.
+- **The smoke run goes through the W4 checks that need no eyes**, on a
+  Windows runner, which runs a desktop session: the page logged in with
+  `window.cratedigShell.platform === 'windows'`, the server in the job, the
+  UI on `127.0.0.1` only, the server started again when killed, WebView2's
+  processes gone after the window closes, a second launch showing the first
+  window, Quit within ten seconds through the server's own Shut Down, and the
+  server ending when the app is killed. The VM keeps what needs a person:
+  Task Manager, the notification area, a link opening the browser, and the
+  day's run.
 - **Size, measured** on the first build: the zip is 144 MB; unpacked, 347 MB,
   of which the app is 182 MB (one file: WPF, WinForms, WebView2's library and
   the Windows SDK's projection, with their runtime) and the server 141 MB.

@@ -1,9 +1,13 @@
 // The Windows app's smoke run, on a Windows runner (.github/workflows/windows.yml): the app started with folders of
 // its own and its debug bridge (CRATEDIG_DEBUG_PORT), this checks it from outside.
 //
-//   node smoke.mjs check   waits for the server, then reads the page over WebView2's DevTools Protocol: loaded,
-//                          logged in, and told it is in the Windows app
-//   node smoke.mjs quit    Quit through the debug bridge, then waits for the server's process to end
+//   node smoke.mjs check     waits for the server, then reads the page over WebView2's DevTools Protocol: loaded,
+//                            logged in, and told it is in the Windows app
+//   node smoke.mjs restart   kills the server, then waits for the app to start it again, in its job, and show the page
+//   node smoke.mjs running   waits for the server only (after the app is started again)
+//   node smoke.mjs quit      Quit through the debug bridge, then waits for the server's process to end
+//
+// The server's process id is kept in smoke-server.pid in the app's folder, for the next mode and the workflow.
 //
 // Reads CRATEDIG_SMOKE_HOME (the app's folder: desktop.json, debug-token), CRATEDIG_DEBUG_PORT and
 // CRATEDIG_DEVTOOLS_PORT. Needs Node 22 or later (fetch and WebSocket built in). Prints no secret.
@@ -16,8 +20,8 @@ const bridgePort = Number(process.env.CRATEDIG_DEBUG_PORT);
 const devToolsPort = Number(process.env.CRATEDIG_DEVTOOLS_PORT || bridgePort + 1);
 const mode = process.argv[2];
 
-if (!home || !bridgePort || !['check', 'quit'].includes(mode)) {
-  console.error('usage: CRATEDIG_SMOKE_HOME=... CRATEDIG_DEBUG_PORT=... node smoke.mjs check|quit');
+if (!home || !bridgePort || !['check', 'restart', 'running', 'quit'].includes(mode)) {
+  console.error('usage: CRATEDIG_SMOKE_HOME=... CRATEDIG_DEBUG_PORT=... node smoke.mjs check|restart|running|quit');
   process.exit(2);
 }
 
@@ -75,18 +79,34 @@ const assert = (condition, what) => {
   console.log(`ok: ${what}`);
 };
 
-if (mode === 'check') {
+const pidFile = join(home, 'smoke-server.pid');
+
+// the server running, in the app's job; `other` is a process id it must no longer have
+const running = async (what, seconds, other) => {
+  const server = await until(what, seconds, async () => {
+    const state = await bridge('GET', '/server');
+    if (state.state === 'failed') throw new Error(`the server failed: ${state.failure}`);
+    return state.state === 'running' && state.pid && state.pid !== other ? state : null;
+  });
+  assert(server.inJob === true, "the server is in the app's job");
+  assert(alive(server.pid), `the server's process ${server.pid} runs`);
+  await writeFile(pidFile, String(server.pid));
+  return server;
+};
+
+if (mode === 'running') {
+  await running('the server running', 240);
+} else if (mode === 'restart') {
+  const before = await running('the server running', 30);
+  process.kill(before.pid);
+  await until(`the server's process ${before.pid} ended`, 10, () => !alive(before.pid));
+  await running('the server started again after it was killed', 120, before.pid);
+  await until('the page shown again', 120, async () => (await bridge('GET', '/window')).page);
+} else if (mode === 'check') {
   const refused = await fetch(`http://127.0.0.1:${bridgePort}/server`);
   assert(refused.status === 401, 'the debug bridge refuses a request without its token');
 
-  const server = await until('the server running', 240, async () => {
-    const state = await bridge('GET', '/server');
-    if (state.state === 'failed') throw new Error(`the server failed: ${state.failure}`);
-    return state.state === 'running' ? state : null;
-  });
-  assert(server.inJob === true, 'the server is in the app\'s job');
-  assert(alive(server.pid), `the server's process ${server.pid} runs`);
-  await writeFile(join(home, 'smoke-server.pid'), String(server.pid));
+  await running('the server running', 240);
 
   // the page, as WebView2 shows it: over its DevTools Protocol, on loopback
   const ui = `http://127.0.0.1:${settings.port}/`;
@@ -150,7 +170,7 @@ if (mode === 'check') {
   const window = await bridge('GET', '/window');
   assert(window.open && window.page, 'the window is open with its page');
 } else {
-  const pid = Number(await readFile(join(home, 'smoke-server.pid'), 'utf8'));
+  const pid = Number(await readFile(pidFile, 'utf8'));
   const answer = await bridge('POST', '/quit');
   assert(answer.quitting === true, 'Quit was taken');
 

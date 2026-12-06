@@ -170,8 +170,18 @@ internal sealed class ServerController : IDisposable
 
             started.Start();
 
-            // at once, before it starts anything of its own
-            job.Assign(started);
+            // at once, before it starts anything of its own; a server that cannot be put in the job is not left running
+            // outside it
+            try
+            {
+                job.Assign(started);
+            }
+            catch (Win32Exception)
+            {
+                started.Kill(entireProcessTree: true);
+                started.Dispose();
+                throw;
+            }
             started.BeginOutputReadLine();
             started.BeginErrorReadLine();
 
