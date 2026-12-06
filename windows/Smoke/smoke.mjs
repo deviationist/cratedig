@@ -3,6 +3,7 @@
 //
 //   node smoke.mjs check     waits for the server, then reads the page over WebView2's DevTools Protocol: loaded,
 //                            logged in, and told it is in the Windows app
+//                            then the router port (no router on a runner: "did not answer") and the firewall read
 //   node smoke.mjs restart   kills the server, then waits for the app to start it again, in its job, and show the page
 //   node smoke.mjs running   waits for the server only (after the app is started again)
 //   node smoke.mjs quit      Quit through the debug bridge, then waits for the server's process to end
@@ -169,6 +170,19 @@ if (mode === 'running') {
 
   const window = await bridge('GET', '/window');
   assert(window.open && window.page, 'the window is open with its page');
+
+  // connectivity: a runner has no home router, so its silence is the answer; and the firewall's rules read
+  const net = await until('the router port settled', 60, async () => {
+    const answer = await bridge('GET', '/connectivity');
+    return answer.router && answer.router.status !== 'opening' && answer.firewall ? answer : null;
+  });
+  console.log(JSON.stringify(net, null, 2));
+  assert(net.listenPort === settings.listenPort, "the router is asked for Soulseek's listening port");
+  assert(
+    ['noAnswer', 'vpn'].includes(net.router.status),
+    `with no router to ask, the router port reads "${net.router.line}"`,
+  );
+  assert(net.firewall.state !== 'unknown', `Windows Firewall's rules were read: "${net.firewall.line}"`);
 } else {
   const pid = Number(await readFile(pidFile, 'utf8'));
   const answer = await bridge('POST', '/quit');

@@ -44,16 +44,21 @@ internal sealed class Tray : IDisposable
 {
     private readonly NotifyIcon icon;
     private readonly ToolStripMenuItem status = new("Starting…") { Enabled = false };
+    private readonly ToolStripMenuItem router = new(string.Empty) { Enabled = false, Visible = false };
+    private readonly ToolStripMenuItem firewall = new(string.Empty) { Enabled = false, Visible = false };
 
     public Tray(Action open, Action quit)
     {
         var menu = new ContextMenuStrip();
         menu.Items.Add(status);
+        menu.Items.Add(router);
+        menu.Items.Add(firewall);
         menu.Items.Add(new ToolStripSeparator());
 
         var openItem = new ToolStripMenuItem("Open cratedig", null, (_, _) => open());
         openItem.Font = new Font(openItem.Font, FontStyle.Bold);
         menu.Items.Add(openItem);
+        menu.Items.Add(new ToolStripMenuItem("Network…", null, (_, _) => NetworkClicked?.Invoke()));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Quit cratedig", null, (_, _) => quit()));
 
@@ -85,6 +90,27 @@ internal sealed class Tray : IDisposable
             var tip = $"cratedig: {value}";
             icon.Text = tip.Length > 127 ? tip[..127] : tip;
         }
+    }
+
+    /// <summary>The router port's line under the status, as the Mac's menu has it; hidden when null.</summary>
+    public string? RouterLine
+    {
+        set => Line(router, value);
+    }
+
+    /// <summary>Windows Firewall's line under the router's; hidden when null.</summary>
+    public string? FirewallLine
+    {
+        set => Line(firewall, value);
+    }
+
+    /// <summary>"Network…" in the menu: whether others can connect, and the firewall's fix.</summary>
+    public Action? NetworkClicked { get; set; }
+
+    private static void Line(ToolStripMenuItem item, string? text)
+    {
+        item.Text = text ?? string.Empty;
+        item.Visible = text is not null;
     }
 
     /// <summary>A note from the icon, once: cratedig keeps running there with its window closed.</summary>

@@ -640,6 +640,87 @@ network address translation cannot reach a home router). On a friend's PC:
 **Done when** Settings' Network tells the truth on the VM, and the router
 statuses are tested in `Core` from recorded answers.
 
+#### W6, as built
+
+Branch `feat/windows-connectivity`.
+
+- **Where it is.** `Core/ConnectivityRouter.cs` holds the router port's state
+  machine (`RouterPort`), its statuses and the Mac's wording;
+  `Core/ConnectivityFirewall.cs` the firewall decision, its wording and the
+  fix's `netsh` arguments. Both are tested in `Tests/ConnectivityTests.cs`
+  against a router that only records what it is asked. `App/PortMapper.cs`
+  passes requests to Mono.Nat 3.0.4 (pinned exactly) and answers back;
+  `App/Firewall.cs` reads the rules and runs the fix;
+  `App/ConnectivityPanel.cs` has the panel and `Connectivity`, which holds
+  the two together for the app.
+- **The state machine holds no clock and no thread.** It is told the time
+  with every event and once a second, so every limit is tested: 20 seconds
+  for a router to answer, 2 seconds for a second protocol's answer (NAT-PMP
+  is then preferred), 10 seconds for each request, renewal at half the lease
+  (never under 30 seconds), 3 seconds for a network change to settle. Each
+  request has a number, and an answer to an older request is not heard.
+- **Beyond the notes.**
+  - When the chosen protocol fails or times out, the router's other protocol
+    is tried before anything is said. A refusal's number outlasts the other
+    protocol's silence.
+  - After silence or a refusal the routers are looked for again every ten
+    minutes, with the status left standing until there is something new to
+    say.
+  - A permanent lease (after UPnP 725) is still asked for again every half
+    hour: a restarted router has forgotten it.
+  - A renewal that fails starts over from discovery.
+  - A router that will not say its outside address still reads "open",
+    without the address.
+  - A moved listening port (UPnP 718, or NAT-PMP giving another port) is
+    saved and the server restarted, twice at most, as on the Mac.
+- **A VPN** is told from the adapter Windows' routing table gives for a
+  public address (`GetBestInterface`; nothing is sent), by its kind or its
+  description.
+- **The firewall, measured on the VM** (Windows 11, a network marked
+  private, W4's build, 2026-12-06):
+  - The prompt names the server, shown as "cratedig server". Its publisher
+    reads as the server assembly's Company field, left for a later decision.
+  - Whatever is pressed, Windows creates two inbound rules named "cratedig
+    server", one for TCP and one for UDP, for the kind of network in use
+    only (`Profiles=2` there). Cancel makes them block rules, Allow makes
+    them allow rules.
+  - The rules read through `HNetCfg.FwPolicy2`, matched on the server's full
+    path; that was from an administrator's session, so reading as a standard
+    user is still to measure.
+  - With the rules deleted and the server restarted, the prompt comes back.
+- **So the fix** removes every inbound rule for the server and adds two
+  allow rules, TCP and UDP, for **private and public networks**
+  (`FirewallFix.Profiles`, the one place to change it). That is more than
+  Windows' own Allow, which covers the current kind of network only: with
+  the fix, one answer lasts on any network the user joins. Domain networks
+  are left out.
+- **The states**: open, off, not allowed yet (no rule), blocked (a block
+  rule on this kind of network; it wins over an allow rule), blocked on this
+  network (rules exist, but only for another kind of network), blocking all
+  incoming connections (no fix offered), and could not be read. A network
+  marked public is said where others cannot connect.
+- **The elevated copy** (`--allow-server`, handled first in `Main`, taken
+  only as the single argument) works out the server's path from its own
+  folder, runs `netsh` directly and exits with 0 (allowed), 1 (the rule was
+  refused) or 2 (no server beside the app). The app then reads the rules
+  again: what they say is the result.
+- **Where it shows.** The notification area's menu has a router line (hidden
+  when the port is switched off) and a firewall line under the status, and
+  *Network…*, which opens the panel in a small window of its own until
+  Settings has its Network tab (`Connectivity.Panel()` is what W5's hook
+  takes). The firewall is read when the server starts, 15 seconds later,
+  every minute, and every 5 seconds while the panel is on show.
+- **The debug bridge** has `GET /connectivity`; the smoke run checks that a
+  runner, with no router, reads "did not answer", and that the firewall's
+  rules read there.
+- **Not built**: the "open the port" switch and the listening port's field
+  (W5's Settings; `openPort` in `desktop.json` is followed already), and the
+  setup's line that Windows will ask (W5).
+- **Still to measure on the VM**: reading the rules as a standard user; the
+  prompt and its rules on a network marked public; the fix with UAC accepted
+  and refused; whether Mono.Nat's sockets make Windows ask about
+  `cratedig.exe` (step 5).
+
 ### W7: desktop integration
 
 Branch `feat/windows-integration`. **M.** After W4; beside W5 and W6.
