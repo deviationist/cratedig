@@ -1,0 +1,173 @@
+// <copyright file="ServerApi.cs" company="Robert S.">
+//           ▄▄▄▄     ▄▄▄▄     ▄▄▄▄
+//     ▄▄▄▄▄▄█  █▄▄▄▄▄█  █▄▄▄▄▄█  █
+//     █__ --█  █__ --█    ◄█  -  █
+//     █▄▄▄▄▄█▄▄█▄▄▄▄▄█▄▄█▄▄█▄▄▄▄▄█
+//   ┍━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ━━━━ ━  ━┉   ┉     ┉
+//   │ Copyright (c) 2026 Robert S.
+//   │
+//   │ This program is free software: you can redistribute it and/or modify
+//   │ it under the terms of the GNU Affero General Public License as published
+//   │ by the Free Software Foundation, version 3.
+//   │
+//   │ This program is distributed in the hope that it will be useful,
+//   │ but WITHOUT ANY WARRANTY; without even the implied warranty of
+//   │ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//   │ GNU Affero General Public License for more details.
+//   │
+//   │ You should have received a copy of the GNU Affero General Public License
+//   │ along with this program.  If not, see https://www.gnu.org/licenses/.
+//   │
+//   │ This program is distributed with Additional Terms pursuant to Section 7
+//   │ of the AGPLv3.  See the LICENSE file in the root directory of this
+//   │ project for the complete terms and conditions.
+//   │
+//   │ https://slskd.org
+//   │
+//   ├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌ ╌ ╌╌╌╌ ╌
+//   │ SPDX-FileCopyrightText: 2026 Robert S.
+//   │ SPDX-License-Identifier: AGPL-3.0-only
+//   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
+// </copyright>
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Cratedig.Desktop;
+
+/// <summary>
+///     The server's API, as the window's login uses it: its health, the login, its state, and the few things the app
+///     asks of it. As the HTTP half of the Mac's ServerController.swift.
+/// </summary>
+public sealed class ServerApi(HttpClient http, Uri server, string username, string password)
+{
+    private string? token;
+
+    /// <summary>The server's address: <c>http://127.0.0.1:&lt;port&gt;/</c>.</summary>
+    public Uri Server { get; } = server;
+
+    /// <summary>The UI's address for a port on this computer.</summary>
+    public static Uri Address(int port) => new($"http://127.0.0.1:{port}/");
+
+    /// <summary>Whether the server answers its health check.</summary>
+    public async Task<bool> IsHealthyAsync(CancellationToken cancellation = default)
+    {
+        try
+        {
+            using var response = await http.GetAsync(new Uri(Server, "health"), cancellation).ConfigureAwait(false);
+            return response.StatusCode == HttpStatusCode.OK;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Logs in to the UI as the login page would, for the window to use: the token.</summary>
+    /// <exception cref="HttpRequestException">The server did not log the window in.</exception>
+    public async Task<string> LoginAsync(CancellationToken cancellation = default)
+    {
+        var body = JsonSerializer.Serialize(new Dictionary<string, string> { ["username"] = username, ["password"] = password });
+        using var content = new StringContent(body, Encoding.UTF8, "application/json");
+        using var response = await http.PostAsync(new Uri(Server, "api/v0/session"), content, cancellation).ConfigureAwait(false);
+
+        if (response.StatusCode != HttpStatusCode.OK)
+        {
+            throw new HttpRequestException($"the server refused the window's login ({(int)response.StatusCode})", null, response.StatusCode);
+        }
+
+        var answer = JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellation).ConfigureAwait(false));
+        var given = answer?["token"]?.GetValueKind() == JsonValueKind.String ? answer["token"]!.GetValue<string>() : null;
+        token = string.IsNullOrEmpty(given) ? throw new HttpRequestException("the server's login had no token") : given;
+        return token;
+    }
+
+    /// <summary>Where the server stands with Soulseek; null when it cannot be asked.</summary>
+    public async Task<ServerStatus?> StatusAsync(CancellationToken cancellation = default)
+        => ServerStatus.Parse(await TryAsync(HttpMethod.Get, "api/v0/application", null, cancellation).ConfigureAwait(false));
+
+    /// <summary>
+    ///     Asks the server to sign in to Soulseek again with the account it has: after the account was signed in
+    ///     elsewhere, the server waits for this rather than take it back from the other app.
+    /// </summary>
+    public Task ReconnectAsync(CancellationToken cancellation = default)
+        => TryAsync(HttpMethod.Put, "api/v0/server", null, cancellation);
+
+    /// <summary>
+    ///     The server's own Shut Down (<c>DELETE /api/v0/application</c>): it stops what it does and exits within half
+    ///     a second. Windows has no SIGTERM for a process without a console. True when the server took it.
+    /// </summary>
+    public async Task<bool> ShutDownAsync(CancellationToken cancellation = default)
+        => await TryAsync(HttpMethod.Delete, "api/v0/application", null, cancellation).ConfigureAwait(false) is not null;
+
+    /// <summary>
+    ///     Files and folders to convert, registered with the server (<c>POST /api/v0/conversions/files</c>): its answer,
+    ///     <c>{ files, refused }</c>, or null where it could not be asked or refused (conversion off).
+    /// </summary>
+    public async Task<JsonNode?> RegisterFilesToConvertAsync(IReadOnlyList<string> paths, CancellationToken cancellation = default)
+    {
+        var body = new JsonObject { ["paths"] = new JsonArray([.. paths.Select(path => (JsonNode?)JsonValue.Create(path))]) };
+        var answer = await TryAsync(HttpMethod.Post, "api/v0/conversions/files", body.ToJsonString(), cancellation).ConfigureAwait(false);
+
+        try
+        {
+            return answer is null ? null : JsonNode.Parse(answer);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    ///     A request with the window's login, logging in again once if the server has forgotten it (it restarted): the
+    ///     answer's body, or null where the server could not be asked or refused.
+    /// </summary>
+    private async Task<string?> TryAsync(HttpMethod method, string path, string? json, CancellationToken cancellation)
+    {
+        try
+        {
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                if (token is null || attempt == 1)
+                {
+                    await LoginAsync(cancellation).ConfigureAwait(false);
+                }
+
+                using var request = new HttpRequestMessage(method, new Uri(Server, path));
+                request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+                if (json is not null)
+                {
+                    request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+                }
+
+                using var response = await http.SendAsync(request, cancellation).ConfigureAwait(false);
+                if (response.StatusCode == HttpStatusCode.Unauthorized)
+                {
+                    continue;
+                }
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    return null;
+                }
+
+                return await response.Content.ReadAsStringAsync(cancellation).ConfigureAwait(false);
+            }
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            return null;
+        }
+
+        return null;
+    }
+}

@@ -1,0 +1,69 @@
+# cratedig for Windows
+
+The Windows app: a window around WebView2 that starts the cratedig server as
+its child and shows its web UI, logged in. The plan, and what each slice
+adds, is `docs/plans/windows-app.md`. The Mac app it follows is in `macos/`.
+
+## Layout
+
+| Folder | What |
+|---|---|
+| `Core/` | The logic, with no Windows API in it: `desktop.json`, the server's environment, the port checks, the page's messages and navigation rules, the status banner, the debug bridge. Builds and runs on any OS. |
+| `App/` | The app itself (`cratedig.exe`): WPF with WebView2, WinForms for the notification area icon, the server's job object and the other Win32 calls. Builds anywhere, runs on Windows 10 and 11 (x64). |
+| `Tests/` | xUnit tests for `Core`, run on any OS. |
+| `Smoke/` | The smoke run CI does on a Windows runner (`.github/workflows/windows.yml`). |
+| `app.manifest` | Long paths, per-monitor DPI, Windows 10 and 11. |
+
+## Build
+
+Needs the .NET 10 SDK and Node.js (for the web UI). On Windows, run it in
+Git Bash.
+
+```sh
+dotnet test windows/Tests
+bin/build-windows --skip-tests --ffmpeg <folder>
+```
+
+`--ffmpeg` takes a folder as `bin/build-ffmpeg-windows` makes it (on Linux),
+or the `ffmpeg-windows` artifact of `.github/workflows/ffmpeg-windows.yml`.
+Without it, the script downloads that artifact from the latest successful run
+with `gh`. The app lands in `dist/windows/cratedig/`, zipped beside it as
+`dist/windows/cratedig-win-x64.zip`:
+
+```
+cratedig/
+  cratedig.exe        the app, with its .NET runtime inside
+  server/slskd.exe    the server, with the web UI
+  ffmpeg/             ffmpeg.exe, ffprobe.exe and their licences
+  LICENSE, NOTICE
+```
+
+## Run
+
+Unzip it anywhere on a Windows PC and run `cratedig.exe`. Nothing else is
+installed; WebView2's runtime comes with Windows 10 and 11. The app keeps:
+
+- `%APPDATA%\cratedig\`: `desktop.json`, the server's settings, database and
+  logs (`logs\`, with the app's own `cratedig-shell.log`), partial downloads.
+- `%LOCALAPPDATA%\cratedig\WebView2\`: the window's browser data.
+- `Downloads\cratedig\`: finished downloads.
+
+Until the app has its own setup and Settings, the server starts without a
+Soulseek account and the window says so. To sign in, quit cratedig, add
+`"soulseekUsername"` and `"soulseekPassword"` (and `"shares"`, a list of
+folders) to `desktop.json`, and open it again.
+
+Closing the window leaves cratedig running in the notification area. Quit
+from the icon's menu stops the server too.
+
+### For testing
+
+| Variable | What |
+|---|---|
+| `CRATEDIG_DEBUG_PORT` | Starts the debug bridge on `127.0.0.1` at that port, with its token in `debug-token` in the app's folder: the Mac's endpoints, plus `GET /server` and `POST /quit`. WebView2's DevTools Protocol opens on the next port (or `CRATEDIG_DEVTOOLS_PORT`). |
+| `APPDATA`, `LOCALAPPDATA` | Folders of a test's own, in place of the user's. |
+| `CRATEDIG_HOME` | The app's folder, in place of `%APPDATA%\cratedig`. |
+| `SLSKD_DOWNLOADS_DIR` | Where downloads go, in place of `Downloads\cratedig`. |
+
+The app must run in the signed-in desktop session: one started from an SSH
+session has no desktop to draw on.

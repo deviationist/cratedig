@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# Puts together the Windows app, under dist/windows, and zips it: runs on Windows (Git Bash), Linux and a Mac, since
+# both .NET parts cross-build for win-x64. The app runs on Windows 10 and 11, x64 only.
+#
+#   dist/windows/cratedig/
+#     cratedig.exe        the app (windows/App): starts the server under the desktop profile and shows its UI in
+#                         WebView2; its .NET runtime inside it, and its native libraries beside it
+#     server/slskd.exe    the same server the Docker image runs, built for win-x64 with the web UI and the desktop's
+#                         runtime settings (-p:CratedigDesktop=true, as bin/publish-macos), named "cratedig server"
+#                         for Windows' firewall prompt
+#     ffmpeg/             ffmpeg.exe and ffprobe.exe with their licences and SOURCE.txt (bin/build-ffmpeg-windows)
+#     LICENSE, NOTICE
+#   dist/windows/cratedig-win-x64.zip   the folder, zipped
+#
+# ffmpeg comes from a folder given with --ffmpeg (the ffmpeg-windows artifact of .github/workflows/ffmpeg-windows.yml,
+# or bin/build-ffmpeg-windows's output); without one, the latest successful run's artifact is downloaded with gh. The
+# tempo helper is not carried yet (docs/tempo-helper.md). No installer: that is a later slice
+# (docs/plans/windows-app.md, W8).
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+out=$root/dist/windows
+prebuild=true
+skip_tests=false
+ffmpeg=""
+version=""
+
+while test $# -gt 0; do
+  case "$1" in
+    -h|--help)
+      echo 'options:'
+      echo '-h, --help          show help'
+      echo '--no-prebuild       skip bin/build (the web UI, and the tests): use the web UI already in src/slskd/wwwroot'
+      echo '--skip-tests        passed to bin/build: build the web UI and the server without running their tests'
+      echo '--ffmpeg DIR        ffmpeg.exe, ffprobe.exe and their notices, as bin/build-ffmpeg-windows makes them.'
+      echo '                    by default the latest ffmpeg-windows artifact, downloaded with gh'
+      echo '--version           version for the app and the server. defaults to current git tag+SHA'
+      echo '--output            defaults to dist/windows'
+      exit 0
+      ;;
+    --no-prebuild)
+      prebuild=false
+      shift
+      ;;
+    --skip-tests)
+      skip_tests=true
+      shift
+      ;;
+    --ffmpeg)
+      ffmpeg=${2:-}
+      shift 2
+      ;;
+    --version)
+      version=${2:-}
+      shift 2
+      ;;
+    --output)
+      out=${2:-}
+      shift 2
+      ;;
+    *)
+      echo "error: unknown option $1"
+      exit 1
+      ;;
+  esac
+done
+
+if [ -z "$version" ]; then
+  # upstream's release it is built on: its tags are numbers, the desktop app's own are desktop-v...
+  version=$(git -C "$root" describe --tags --abbrev=0 --match '[0-9]*')+$(git -C "$root" rev-parse --short HEAD)
+fi
+
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+app=$out/cratedig
+cd "$root"
+
+# ffmpeg first: a missing one should fail the build before the long part
+if [ -z "$ffmpeg" ]; then
+  command -v gh > /dev/null || { echo "error: give --ffmpeg DIR, or install gh to download the ffmpeg-windows artifact"; exit 1; }
+  run=$(gh run list --workflow ffmpeg-windows.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+  if [ -z "$run" ] || [ "$run" == null ]; then
+    echo "error: no successful ffmpeg-windows run to take ffmpeg from; give --ffmpeg DIR"
+    exit 1
+  fi
+  ffmpeg=$out/ffmpeg-download/$run
+  if [ ! -f "$ffmpeg/ffmpeg.exe" ]; then
+    printf '\n%s\n' "gh run download $run --name ffmpeg-windows"
+    rm -rf "$ffmpeg"
+    gh run download "$run" --name ffmpeg-windows --dir "$ffmpeg"
+  fi
+fi
+for f in ffmpeg.exe ffprobe.exe SOURCE.txt; do
+  test -s "$ffmpeg/$f" || { echo "error: $ffmpeg/$f is missing; --ffmpeg takes what bin/build-ffmpeg-windows makes"; exit 1; }
+done
+
+if [ "$prebuild" == true ]; then
+  build_args=(--version "$version")
+  if [ "$skip_tests" == true ]; then
+    build_args+=(--skip-tests)
+  fi
+  printf '\n%s\n' "bin/build ${build_args[*]}"
+  bin/build "${build_args[@]}"
+fi
+
+rm -rf "$app"
+
+printf '\n%s\n' "dotnet publish the server --runtime win-x64"
+dotnet publish src/slskd/slskd.csproj \
+  --configuration Release \
+  -p:PublishSingleFile=true \
+  -p:ReadyToRun=true \
+  -p:IncludeNativeLibrariesForSelfExtract=false \
+  -p:CopyOutputSymbolsToPublishDirectory=false \
+  -p:CratedigDesktop=true \
+  -p:Version="$version" \
+  -p:AssemblyTitle="cratedig server" \
+  --self-contained \
+  --runtime win-x64 \
+  --output "$app/server"
+
+# the app: one file with its runtime in it, and the native libraries WPF and WebView2 load beside it, so nothing is
+# unpacked into the user's folders at first run
+printf '\n%s\n' "dotnet publish the app --runtime win-x64"
+dotnet publish windows/App/cratedig.csproj \
+  --configuration Release \
+  -p:PublishSingleFile=true \
+  -p:IncludeNativeLibrariesForSelfExtract=false \
+  -p:DebugType=embedded \
+  -p:EnableWindowsTargeting=true \
+  -p:Version="$version" \
+  --self-contained \
+  --runtime win-x64 \
+  --output "$app"
+
+mkdir -p "$app/ffmpeg"
+cp "$ffmpeg"/* "$app/ffmpeg/"
+cp LICENSE NOTICE "$app/"
+
+for f in cratedig.exe server/slskd.exe ffmpeg/ffmpeg.exe ffmpeg/ffprobe.exe; do
+  test -s "$app/$f" || { echo "error: $f is missing from the app"; exit 1; }
+done
+
+zip=$out/cratedig-win-x64.zip
+rm -f "$zip"
+if command -v zip > /dev/null; then
+  (cd "$out" && zip -qr "$zip" cratedig)
+else
+  # Git Bash on Windows has no zip
+  (cd "$out" && python3 -m zipfile -c "$zip" cratedig 2> /dev/null || python -m zipfile -c "$zip" cratedig)
+fi
+
+printf '\n%s\n' "$app"
+du -sh "$app" "$app/server" "$app/ffmpeg" "$zip"
+
+printf '\n%s\n' "build succeeded"

@@ -1,8 +1,8 @@
 # Plan: cratedig as a Windows app
 
 Status: started 2026-12-06 (open question 1 settled as recommended). Done:
-W0 (measured, below), W1 and W2 (in `main`). Next: W3. Slug `windows-app`. Base branch:
-`main`.
+W0 (measured, below), W1, W2 and W3 (in `main`). W4: built, on its branch
+(*W4, as built* below). Slug `windows-app`. Base branch: `main`.
 
 Builds on `docs/desktop-app-plan.md`, the Mac app's plan, and its sketch under
 *Later*, *A Windows app*. That plan's *Rules that keep it agnostic* hold here
@@ -533,6 +533,59 @@ minute; a link to another site opens the browser.
 **Done when** those checks pass and the app runs a day on the VM with a test
 account without a restart.
 
+#### W4, as built
+
+What the slice decided beyond the tables above:
+
+- **Offers**: `sections`, `showInFinder`, `logOut`, `restartServer` and
+  `dropFiles` (drops go to Convert, as on the Mac). Show in folder came
+  forward from W7, being small. The file pickers, notifications, Settings
+  and the drag out stay with W5 to W7, and are not declared until then.
+- **Before W5's setup and Settings**: the server starts without an account,
+  and the banner says so with a button that selects `desktop.json` in
+  Explorer, where the account and shares are set by hand for now. A refused
+  password leads there too; "signed in elsewhere" offers Sign In Again.
+  Ctrl+comma opens the server's System page, as the page's own menu does
+  without the shell's Settings. Log Out forgets the account and restarts the
+  server without one. The tray menu has the status line, Open and Quit; About
+  and Settings join it with W5.
+- **An unreadable `desktop.json`** is left alone and the window says why,
+  where the Mac starts over with new settings: while the file is edited by
+  hand, starting over would lose the account in it. Fields this version does
+  not read (the Mac's conversion rules, rooms, retention) are written back as
+  they were.
+- **The server's environment** is the plan's list and nothing else of the
+  shell's: `SystemRoot`, `TEMP`, `TMP`, `USERPROFILE`, `APPDATA`,
+  `LOCALAPPDATA`, and `PATH` as `%SystemRoot%\System32;%SystemRoot%`. W4
+  sends the settings the Mac sends from `ServerController` (folders, login,
+  account, shares, listening port, speeds and slots, the time zone); the
+  ones from Settings' other tabs (`DesktopSettings.environment`) come with
+  W5.
+- **`APPDATA` and `LOCALAPPDATA` are read from the environment first**, then
+  from Windows' known folders, so a test can start the app with folders of
+  its own (the known folders do not follow the variables).
+- **Single instance** is per session: a `Local\` mutex, and a pipe named
+  for the session that only the same user can open.
+- **Frames** inside the page that would load anything but the UI or an empty
+  page are stopped, and not sent to the browser.
+- **The debug bridge** has the Mac's endpoints where this version has what
+  they read: `/eval`, `/snapshot`, `/window`, and `/media` (passed to the
+  page's `cratedigMedia`, which the page sets only where the shell takes Now
+  Playing). `/nowplaying` says the shell has none; `/notify` and `/settings`
+  answer 501 until W7 and W5. Windows adds `GET /server` (state, process,
+  whether it is in the job) and `POST /quit`. The DevTools Protocol listens on
+  the bridge's port plus one, or `CRATEDIG_DEVTOOLS_PORT`.
+- **The shell's own log** is `logs\cratedig-shell.log` in the app's folder.
+- **CI** (`windows.yml`) builds its own ffmpeg with `bin/build-ffmpeg-windows`
+  rather than take another workflow's artifact, builds the app on Ubuntu,
+  and runs the smoke run on `windows-latest`. `bin/build-windows` takes
+  ffmpeg from `--ffmpeg`, or downloads the latest `ffmpeg-windows` artifact.
+- **Size, measured** on the first build: the zip is 144 MB; unpacked, 347 MB,
+  of which the app is 182 MB (one file: WPF, WinForms, WebView2's library and
+  the Windows SDK's projection, with their runtime) and the server 141 MB.
+  More than risk 7 guessed; compressing the app's single file is a choice
+  for W8.
+
 ### W5: setup and Settings
 
 Branch `feat/windows-settings`. **L.** After W4; beside W6 and W7.
@@ -677,8 +730,8 @@ The VM is stopped when a test session ends.
    W5's folder rules are final.
 6. **Names Windows refuses** may lose track of a download (W1 measures).
 7. **Two runtimes** (shell and server, both self-contained) make the app
-   large: about 150 MB installed, to measure. Velopack's delta updates keep
-   updates small.
+   large: 347 MB unpacked and a 144 MB zip, measured in W4. Velopack's delta
+   updates keep updates small.
 8. **Mono.Nat is not actively released** (last in 2022). Small enough to
    carry; the built-in UPnP interface is the fallback.
 9. **The update feed has no signature of its own** (see *Installer and
