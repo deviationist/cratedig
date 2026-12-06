@@ -154,8 +154,8 @@ jobs:
           EOF
           ./ffmpeg/ffprobe.exe -v error -show_entries stream=codec_name,width,height -of default=nw=1 fixtures/cover.flac | tee probe.txt
           grep -q 'codec_name=png' probe.txt
-          $ff -hide_banner -loglevel error -i fixtures/cover.flac -map 0:v -frames:v 1 -vf scale=4:4 -c:v mjpeg fixtures/cover.jpg
-          test -s fixtures/cover.jpg
+          $ff -hide_banner -loglevel error -i fixtures/cover.flac -map 0:v -frames:v 1 -vf scale=4:4 -c:v mjpeg -f hash -hash sha256 - | tee hash.txt
+          grep -q '^SHA256=' hash.txt
 
       - name: Path over 260 characters
         shell: pwsh
