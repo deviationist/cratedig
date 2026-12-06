@@ -342,7 +342,7 @@ reads a secret.
 |---|---|
 | `rbx-analyze`, `rbx-analyze.sha256` | the helper and its checksum (`rbx-analyze.exe` for Windows) |
 | `VERSION` | its `--version` line |
-| `TARGET` | the target it is built for |
+| `TARGET` | the target it is built for (in the app: each target it holds, one per line) |
 | `COPYRIGHT` | rbx-sdk's notice, unchanged |
 | `LICENSE.GPL-2.0` | rbx-sdk's `LICENSE` |
 | `LICENSE.GPL-3.0` | the GPL-3.0 text (the binary's licence), from this repository's `licenses/GPL-3.0.txt` (added with the build script) |
@@ -392,13 +392,16 @@ source archive.
 How a person builds the app with it:
 
 ```
-bin/build-macos --rbx-analyze <downloaded rbx-analyze-<version>-aarch64-apple-darwin>
+bin/build-macos --rbx-analyze <downloaded rbx-analyze-<version>-aarch64-apple-darwin> \
+  --rbx-analyze <downloaded rbx-analyze-<version>-x86_64-apple-darwin>
 bin/build-macos                       # later builds keep dist/macos/rbx while the pin and the script are the same
 bin/build-macos --no-tempo            # an app without the helper
 ```
 
-With no helper in `dist/macos/rbx` and no `--rbx-analyze`, `bin/publish-macos`
-builds one from source, which needs `cargo` and read access to rbx-sdk.
+Each `--rbx-analyze` is matched to its target by its name (a folder, by its
+`TARGET`). With no helper in `dist/macos/rbx/<target>` and no `--rbx-analyze`
+for it, `bin/publish-macos` builds one from source, which needs `cargo` and
+read access to rbx-sdk.
 
 ## Targets
 
@@ -409,19 +412,18 @@ target.
 
 | Target | File | Runs on | In cratedig |
 |---|---|---|---|
-| `aarch64-apple-darwin` | `rbx-analyze-<version>-aarch64-apple-darwin` | Apple Silicon | The Mac app, now. The app's shell, server and ffmpeg are all arm64, so it bundles this one alone |
-| `x86_64-apple-darwin` | `rbx-analyze-<version>-x86_64-apple-darwin` | Intel Macs; Apple Silicon only under Rosetta 2 | A later universal Mac app |
+| `aarch64-apple-darwin` | `rbx-analyze-<version>-aarch64-apple-darwin` | Apple Silicon | The Mac app, joined with Intel's into one universal file |
+| `x86_64-apple-darwin` | `rbx-analyze-<version>-x86_64-apple-darwin` | Intel Macs; Apple Silicon only under Rosetta 2 | The Mac app, joined with Apple Silicon's |
 | `x86_64-pc-windows-msvc` | `rbx-analyze-<version>-x86_64-pc-windows-msvc.exe` | Windows x64; no VC++ redistributable needed | A later Windows port |
 
-- **A universal Mac app** lays out both Mac targets
-  (`bin/build-rbx-analyze --target x86_64-apple-darwin --prebuilt … --output dist/macos/rbx-x86_64`
-  on Apple Silicon with Rosetta 2, beside the arm64 folder) and joins them into
-  the one file the app carries: `lipo -create -output rbx-analyze <arm64> <x86_64>`,
+- **The universal Mac app** lays out both Mac targets, each in a folder of its
+  own (`dist/macos/rbx/<target>`, checked by `bin/build-rbx-analyze`, Intel's
+  under Rosetta 2 on Apple Silicon), and `bin/build-macos` joins them into the
+  one file the app carries: `lipo -create -output rbx-analyze <arm64> <x86_64>`,
   signed like any other binary. One file at one path keeps `ServerController`
-  as it is. Picking one of two files by architecture at run time works too, but
-  then the app, not the build, decides which helper runs. Every other binary in
-  the app has to become universal as well (the shell, the server for `osx-x64`,
-  ffmpeg), so this waits for that.
+  as it is. The app's `TARGET` names both targets, and its `SOURCE.txt` holds
+  both folders' texts, each with its own checksum. `bin/build-macos --arch arm64`
+  (or `x86_64`) lays out and carries one target only.
 - **The Windows port** takes the `.exe`:
   `bin/build-rbx-analyze --target x86_64-pc-windows-msvc --prebuilt … --output …`,
   run in Git Bash on Windows, where the `.exe` runs and its version line can be

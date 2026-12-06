@@ -17,6 +17,14 @@ Status (2026-12-04): Phases 0 to 5 are built.
   not shipping yet.
 - **BPM** from the `rbx-analyze` helper is built on a branch of its own, kept
   out of releases until its source can be offered with it (see Phase 6).
+- **Intel Macs** (2026-12-06): the app is universal. The shell, ffmpeg and the
+  tempo helper are each one file holding both architectures; the server is
+  built twice (`server/arm64`, `server/x86_64`) and the shell starts its own.
+  Tried under Rosetta 2 on Apple Silicon (the shell and the Intel server ran
+  translated, and the server served the UI), not yet on an Intel Mac. Under
+  Rosetta the server's ffmpeg and helper still start their Apple Silicon half,
+  so their Intel halves were run on their own: ffmpeg converted to FLAC, MP3
+  and AAC, and the helper gave its version line.
 
 ## Goal
 
@@ -69,14 +77,15 @@ no Developer ID and no notarization. On first launch, whoever installs it clicks
 ```
 cratedig.app/Contents/
   MacOS/cratedig              Swift shell: window, menu bar, Dock, notifications
-  Resources/server/slskd      the same server as the Docker image, built for osx-arm64
-  Resources/server/libe_sqlite3.dylib   beside it, not unpacked into ~/.net at first run
-  Resources/server/wwwroot    the web UI
-  Resources/ffmpeg/ffmpeg     LGPL, audio only, LAME for MP3: 6 MB each
+  Resources/server/arm64/slskd    the same server as the Docker image, built for osx-arm64
+  Resources/server/x86_64/slskd   and for osx-x64 (Intel); the shell starts the one it was compiled for
+  Resources/server/<arch>/libe_sqlite3.dylib   beside it, not unpacked into ~/.net at first run
+  Resources/server/<arch>/wwwroot the web UI
+  Resources/ffmpeg/ffmpeg     LGPL, audio only, LAME for MP3; universal (arm64 and x86_64 in one file)
   Resources/ffmpeg/ffprobe
-  Resources/rbx/rbx-analyze   the BPM helper (docs/tempo-helper.md), arm64, with VERSION, TARGET, its licences and source
-                              pointer; laid out by bin/build-rbx-analyze (`bin/build-macos --rbx-analyze <file>` once),
-                              left out with `--no-tempo`, as releases are for now
+  Resources/rbx/rbx-analyze   the BPM helper (docs/tempo-helper.md), universal, with VERSION, TARGET, its licences and
+                              source pointer; laid out by bin/build-rbx-analyze (`bin/build-macos --rbx-analyze <file>`
+                              once per architecture), left out with `--no-tempo`, as releases are for now
   Resources/LICENSE, NOTICE, ffmpeg licence and source pointer
   Frameworks/Sparkle.framework  updates
 ```

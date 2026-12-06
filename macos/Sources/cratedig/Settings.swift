@@ -40,7 +40,10 @@ struct Paths {
     /// Where finished downloads go: `~/Downloads/cratedig`.
     let downloads: URL
 
-    /// Inside the app bundle: the server and the ffmpeg it plays with.
+    /// Inside the app bundle: the server and the ffmpeg it plays with. The server is built once per architecture
+    /// (`server/arm64`, `server/x86_64`; a single-file .NET server cannot be made universal), and the app starts the
+    /// one it was itself compiled for: the native one, or Intel's when the app runs under Rosetta 2. ffmpeg is one
+    /// universal file, and the system runs the slice that matches.
     let server: URL
     let ffmpeg: URL
     let ffprobe: URL
@@ -54,6 +57,15 @@ struct Paths {
     var logs: URL { home.appendingPathComponent("logs", isDirectory: true) }
     var settingsFile: URL { home.appendingPathComponent("desktop.json") }
     var pidFile: URL { home.appendingPathComponent("server.pid") }
+
+    /// The folder name of this build's own architecture, as `bin/build-macos` lays out the servers.
+    static var architecture: String {
+        #if arch(x86_64)
+        return "x86_64"
+        #else
+        return "arm64"
+        #endif
+    }
 
     static func current() -> Paths {
         let fm = FileManager.default
@@ -71,7 +83,7 @@ struct Paths {
         return Paths(
             home: home,
             downloads: downloads,
-            server: resources.appendingPathComponent("server/slskd"),
+            server: resources.appendingPathComponent("server/\(Paths.architecture)/slskd"),
             ffmpeg: resources.appendingPathComponent("ffmpeg/ffmpeg"),
             ffprobe: resources.appendingPathComponent("ffmpeg/ffprobe"),
             tempoTool: resources.appendingPathComponent("rbx/rbx-analyze"))

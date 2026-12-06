@@ -18,7 +18,7 @@ let home = FileManager.default.homeDirectoryForCurrentUser
 let paths = Paths(
     home: home.appendingPathComponent("Library/Application Support/cratedig"),
     downloads: home.appendingPathComponent("Downloads/cratedig"),
-    server: URL(fileURLWithPath: "/Applications/cratedig.app/Contents/Resources/server/slskd"),
+    server: URL(fileURLWithPath: "/Applications/cratedig.app/Contents/Resources/server/arm64/slskd"),
     ffmpeg: URL(fileURLWithPath: "/x/ffmpeg"),
     ffprobe: URL(fileURLWithPath: "/x/ffprobe"),
     tempoTool: URL(fileURLWithPath: "/x/rbx/rbx-analyze"))
