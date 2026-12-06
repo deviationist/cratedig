@@ -685,7 +685,7 @@ button.player-cover {
   right: max(16px, env(safe-area-inset-right, 0px));
   bottom: calc(100% + 8px);
   z-index: 3;
-  width: min(21rem, calc(100vw - 32px));
+  width: min(22rem, calc(100vw - 32px));
   box-shadow: 0 8px 24px var(--player-shadow);
 }
 
@@ -707,11 +707,12 @@ button.player-cover {
 }
 
 /* The BPM it plays at: the one number that matters, so the largest, and a
-   field, because it is also how a tempo is typed in. Six characters, 125.50,
+   field, because it is also how a tempo is typed in. Seven characters: 125.50
+   is six, and the seventh is room for the caret, so nothing scrolls or clips;
    and its padding: no wider. */
 .player-tempo-field {
   box-sizing: content-box;
-  width: 6ch;
+  width: 7ch;
   padding: 1px 6px;
   border: 1px solid transparent;
   border-radius: 6px;
@@ -1059,9 +1060,9 @@ button.player-cover {
 }
 
 .player-tempo-fixed.player-tempo-typing .player-tempo-field {
-  flex: 1;
+  flex: 1 0 7ch;
   width: auto;
-  min-width: 0;
+  min-width: 7ch;
   padding: 0;
   border: 0;
   background: none;
