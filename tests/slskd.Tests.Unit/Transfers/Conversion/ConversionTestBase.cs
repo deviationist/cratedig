@@ -179,7 +179,7 @@ public abstract class ConversionTestBase : IDisposable
         return download;
     }
 
-    protected ConversionService Service(slskd.Options.TransfersOptions.ConversionOptions conversion, IConversionTool tool = null, slskd.Events.EventBus bus = null, ConversionHistory history = null)
+    protected ConversionService Service(slskd.Options.TransfersOptions.ConversionOptions conversion, IConversionTool tool = null, slskd.Events.EventBus bus = null, ConversionHistory history = null, ConversionFiles files = null)
     {
         var options = new slskd.Options
         {
@@ -197,7 +197,7 @@ public abstract class ConversionTestBase : IDisposable
             .Setup(d => d.Update(It.IsAny<Transfer>()))
             .Callback((Transfer t) => Updated.Add(t));
 
-        return new ConversionService(monitor, downloadService.Object, new FileService(monitor), tool ?? new ConversionTool(monitor), bus, history: history);
+        return new ConversionService(monitor, downloadService.Object, new FileService(monitor), tool ?? new ConversionTool(monitor), bus, history: history, files: files);
     }
 
     /// <summary>

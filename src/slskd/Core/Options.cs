@@ -1260,6 +1260,21 @@ namespace slskd
                 public bool OnCompletion { get; init; } = false;
 
                 /// <summary>
+                ///     Gets a value indicating whether files that are not downloads can be converted, by path, as the Mac
+                ///     app sends them when they are dropped on its window or chosen in its file picker. Needs
+                ///     <see cref="Enabled"/>.
+                /// </summary>
+                /// <remarks>
+                ///     Off by default: a caller with read-write rights could otherwise convert any file the server can
+                ///     read, and write the copy beside it. The desktop preset turns it on. Their copies are always copies:
+                ///     <see cref="Original"/> applies to downloads only.
+                /// </remarks>
+                [Argument(default, "conversion-files")]
+                [EnvironmentVariable("CONVERSION_FILES")]
+                [Description("allow files that are not downloads to be converted, by path")]
+                public bool Files { get; init; } = false;
+
+                /// <summary>
                 ///     Gets what a file is converted for: <c>custom</c>, for the format chosen under <see cref="Custom"/>,
                 ///     or the name of a device profile (see <see cref="slskd.Transfers.Conversion.DeviceProfiles"/>).
                 /// </summary>

@@ -44,15 +44,21 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 /// <summary>
-///     Downloads to convert.
+///     Downloads to convert, or files that are not downloads, by the ids <c>POST /conversions/files</c> gave them.
 /// </summary>
 public class ConversionRequest
 {
     /// <summary>
-    ///     Gets or sets the downloads, by id.
+    ///     Gets or sets the downloads, and files that are not downloads, by id.
     /// </summary>
     [Required]
     public List<Guid> Ids { get; set; }
+
+    /// <summary>
+    ///     Gets or sets, for files that are not downloads, the folder their copies go in, flat; absent, beside each
+    ///     file. An absolute path to a folder that exists. Not used for downloads.
+    /// </summary>
+    public string Directory { get; set; }
 
     /// <summary>
     ///     Gets or sets what they are converted for: <c>{ "profile": "pioneer-xdj-rx2" }</c>, or <c>{ "format":
@@ -67,6 +73,34 @@ public class ConversionRequest
 /// <param name="Queued">The downloads queued, or already queued or converting.</param>
 /// <param name="Refused">The downloads that will not be converted, and why.</param>
 public record ConversionResponse(List<Guid> Queued, List<ConversionRefusal> Refused);
+
+/// <summary>
+///     Files that are not downloads, and folders of them, to register for conversion.
+/// </summary>
+public class ConversionFilesRequest
+{
+    /// <summary>
+    ///     Gets or sets their absolute paths.
+    /// </summary>
+    [Required]
+    public List<string> Paths { get; set; }
+}
+
+/// <summary>
+///     What became of a request to register files: each file's id, and the paths refused.
+/// </summary>
+/// <param name="Files">The files registered, a folder's in name order.</param>
+/// <param name="Refused">The paths refused, and why.</param>
+public record ConversionFilesResponse(List<ConversionFile> Files, List<ConversionFileRefusal> Refused);
+
+/// <summary>
+///     A registered file that is not a download, and where its conversion stands.
+/// </summary>
+/// <param name="Id">Its id.</param>
+/// <param name="Path">Its absolute path.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="Conversion">Where its conversion stands, or null when none was asked for.</param>
+public record ConversionFileResponse(Guid Id, string Path, string Name, ConversionStatus Conversion);
 
 /// <summary>
 ///     A format a device plays, and its limits, as the page lists it. Every field is always sent, null where it does
@@ -199,12 +233,15 @@ public class ConversionsController : ControllerBase
     ///     Initializes a new instance of the <see cref="ConversionsController"/> class.
     /// </summary>
     /// <param name="conversionService">The conversion service.</param>
-    public ConversionsController(ConversionService conversionService)
+    /// <param name="conversionFiles">The files that are not downloads registered to be converted.</param>
+    public ConversionsController(ConversionService conversionService, ConversionFiles conversionFiles = null)
     {
         Conversions = conversionService;
+        Files = conversionFiles;
     }
 
     private ConversionService Conversions { get; }
+    private ConversionFiles Files { get; }
 
     /// <summary>
     ///     Queues finished downloads for conversion, for the target asked for or the configured one.
@@ -244,6 +281,7 @@ public class ConversionsController : ControllerBase
         }
 
         var target = Conversions.TargetFor(request.Target, out var problem);
+        problem ??= DirectoryProblem(request.Directory);
 
         if (problem is not null)
         {
@@ -251,7 +289,7 @@ public class ConversionsController : ControllerBase
         }
 
         // the configured target is read when each file's turn comes; one asked for is held with the file
-        var (queued, refused) = Conversions.Enqueue(request.Ids, target: request.Target is null ? null : target);
+        var (queued, refused) = Conversions.Enqueue(request.Ids, target: request.Target is null ? null : target, directory: request.Directory);
         return StatusCode(202, new ConversionResponse(queued, refused));
     }
 
@@ -290,13 +328,66 @@ public class ConversionsController : ControllerBase
         }
 
         var target = Conversions.TargetFor(request.Target, out var problem);
+        problem ??= DirectoryProblem(request.Directory);
 
         if (problem is not null)
         {
             return BadRequest(problem);
         }
 
-        return Ok(await Conversions.PreviewAsync(request.Ids, target, cancellationToken));
+        return Ok(await Conversions.PreviewAsync(request.Ids, target, request.Directory, cancellationToken));
+    }
+
+    /// <summary>
+    ///     Registers files that are not downloads, and the audio files in folders, to be converted: each gets an id to
+    ///     convert and preview it by. For the Mac app, which sends what was dropped on its window or chosen in its file
+    ///     picker; see docs/audio-conversion.md, "Files that are not downloads".
+    /// </summary>
+    /// <param name="request">The absolute paths.</param>
+    /// <returns>The files registered, and the paths refused.</returns>
+    /// <response code="200">The request completed successfully.</response>
+    /// <response code="400">The body names no paths.</response>
+    /// <response code="404">Conversion, or the conversion of files that are not downloads, is off.</response>
+    [HttpPost("files")]
+    [Authorize(Policy = AuthPolicy.Any, Roles = AuthRole.AdministratorOnly)]
+    [Consumes("application/json")]
+    [ProducesResponseType(typeof(ConversionFilesResponse), 200)]
+    [ProducesResponseType(typeof(string), 400)]
+    [ProducesResponseType(404)]
+    public IActionResult RegisterFiles([FromBody] ConversionFilesRequest request)
+    {
+        if (Conversions is null || Files is null || !Conversions.FilesEnabled)
+        {
+            return NotFound();
+        }
+
+        if (request?.Paths is null || request.Paths.Count == 0)
+        {
+            return BadRequest("Send the files and folders to convert as { \"paths\": [ ... ] }");
+        }
+
+        var (files, refused) = Files.Register(request.Paths, MaximumIds);
+        return Ok(new ConversionFilesResponse(files, refused));
+    }
+
+    /// <summary>
+    ///     The files that are not downloads registered to be converted, and where each one's conversion stands.
+    /// </summary>
+    /// <returns>The files, in the order they were registered.</returns>
+    /// <response code="200">The request completed successfully.</response>
+    /// <response code="404">Conversion, or the conversion of files that are not downloads, is off.</response>
+    [HttpGet("files")]
+    [Authorize(Policy = AuthPolicy.Any, Roles = AuthRole.ReadWriteOrAdministrator)]
+    [ProducesResponseType(typeof(List<ConversionFileResponse>), 200)]
+    [ProducesResponseType(404)]
+    public IActionResult ListFiles()
+    {
+        if (Conversions is null || Files is null || !Conversions.FilesEnabled)
+        {
+            return NotFound();
+        }
+
+        return Ok(Files.All().Select(f => new ConversionFileResponse(f.Id, f.Path, f.Name, Conversions.StatusOf(f.Id))).ToList());
     }
 
     /// <summary>
@@ -309,4 +400,25 @@ public class ConversionsController : ControllerBase
     [ProducesResponseType(typeof(IEnumerable<DeviceProfileResponse>), 200)]
     public IActionResult GetProfiles()
         => Ok(DeviceProfiles.All.Select(DeviceProfileResponse.From));
+
+    // a folder for the copies of files that are not downloads: only where those can be converted, absolute, and there
+    private string DirectoryProblem(string directory)
+    {
+        if (directory is null)
+        {
+            return null;
+        }
+
+        if (!Conversions.FilesEnabled)
+        {
+            return "A folder for the copies applies to files that are not downloads, which cannot be converted here";
+        }
+
+        if (!System.IO.Path.IsPathFullyQualified(directory) || !System.IO.Directory.Exists(directory))
+        {
+            return $"'{directory}' is not an absolute path to a folder that exists";
+        }
+
+        return null;
+    }
 }

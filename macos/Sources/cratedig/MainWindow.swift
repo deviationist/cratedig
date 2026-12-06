@@ -107,6 +107,10 @@ private final class PageMessages: NSObject, WKScriptMessageHandler {
             let level = body["level"] as? String ?? "log"
             let text = body["text"] as? String ?? ""
             DebugBridge.log.notice("page \(level, privacy: .public): \(text, privacy: .public)")
+        case "chooseFiles":
+            window.chooseFilesToConvert()
+        case "chooseFolder":
+            window.chooseFolderForCopies()
         case "openSettings":
             window.onRequest?(.openSettings)
         case "logOut":
@@ -160,6 +164,63 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
     /// Where finished downloads go: the only folder a file can be dragged out of (`FileDrag`).
     var downloadsFolder: () -> URL? = { nil }
+
+    /// Whether files dropped on the window, or chosen with Convert Files, are taken now: conversion is on and the
+    /// page is there to show them.
+    var takesFiles: () -> Bool = { false }
+
+    /// Files and folders dropped on the window or chosen with Convert Files, to be registered with the server and
+    /// handed to the page (docs/audio-conversion.md, "Files that are not downloads").
+    var onFiles: (([URL]) -> Void)?
+
+    /// File > Convert Files, and the page's own button for it: the files and folders to convert, chosen in a sheet.
+    func chooseFilesToConvert() {
+        guard webView != nil, takesFiles() else { return }
+
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.prompt = "Convert"
+        panel.message = "Choose audio files, or folders of them, to convert. The originals are kept."
+        panel.beginSheetModal(for: window) { [weak self] answer in
+            guard answer == .OK, !panel.urls.isEmpty else { return }
+            self?.onFiles?(panel.urls)
+        }
+    }
+
+    /// The Convert dialog's "Save to": a folder for the copies, chosen in a sheet, or nil where none was.
+    fileprivate func chooseFolderForCopies() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.prompt = "Save Here"
+        panel.message = "Choose the folder the copies go in."
+        panel.beginSheetModal(for: window) { [weak self] answer in
+            let path = answer == .OK ? panel.url?.path : nil
+            self?.webView?.callAsyncJavaScript(
+                "window.cratedigFolderChosen && window.cratedigFolderChosen(path)",
+                arguments: ["path": path ?? NSNull()],
+                in: nil,
+                in: .page)
+        }
+    }
+
+    /// The server's answer for files to convert, `{ files, refused }`, handed to the page, which opens the Convert
+    /// dialog with them.
+    func convertFiles(_ registered: [String: Any]) {
+        webView?.callAsyncJavaScript(
+            "window.cratedigConvertFiles && window.cratedigConvertFiles(registered)",
+            arguments: ["registered": registered],
+            in: nil,
+            in: .page)
+    }
+
+    /// The page's drop target, shown while files are dragged over the window.
+    private func tellPageFilesOver(_ over: Bool) {
+        webView?.evaluateJavaScript("window.cratedigFilesOver && window.cratedigFilesOver(\(over));")
+    }
 
     /// The page's press is on a download's name: the file, if `FileDrag` allows it, goes with a drag that follows.
     /// Only while the button is still down: the page says so after the web view has had the press, and a press let go
@@ -325,6 +386,9 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         }
 
         let webView = PageWebView(frame: .zero, configuration: configuration)
+        webView.takesFiles = { [weak self] in self?.takesFiles() ?? false }
+        webView.onFilesOver = { [weak self] over in self?.tellPageFilesOver(over) }
+        webView.onFilesDropped = { [weak self] files in self?.onFiles?(files) }
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true

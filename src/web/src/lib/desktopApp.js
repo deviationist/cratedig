@@ -454,3 +454,60 @@ export const listenForFileDrags = () => {
   document.addEventListener('mousedown', pressOnFileName);
   return () => document.removeEventListener('mousedown', pressOnFileName);
 };
+
+/*
+ * Files that are not downloads, to convert (docs/audio-conversion.md, "Files
+ * that are not downloads"). The app takes them, dropped on its window or
+ * chosen in its file picker, has the server register them, and hands the
+ * page the answer: each file's id, path and name, and the paths refused. A
+ * page never sees a dropped file's path itself.
+ */
+
+/**
+ * Asks the app for its file picker, to choose files and folders to convert.
+ */
+export const chooseFilesToConvert = () => {
+  channel()?.postMessage({ action: 'chooseFiles' });
+};
+
+/**
+ * Asks the app for a folder for the copies, chosen in its own picker.
+ * @returns {Promise<string|null>} The folder's path, or null where none was chosen.
+ */
+export const chooseFolder = () =>
+  new Promise((resolve) => {
+    if (!channel()) {
+      resolve(null);
+      return;
+    }
+
+    window.cratedigFolderChosen = (path) => {
+      delete window.cratedigFolderChosen;
+      resolve(typeof path === 'string' && path ? path : null);
+    };
+
+    channel()?.postMessage({ action: 'chooseFolder' });
+  });
+
+/**
+ * Takes the files the app hands over to convert, `{ files, refused }`, and
+ * whether files are being dragged over the window, for its drop target.
+ * Returns what takes both away again.
+ * @param {object} handlers
+ * @param {Function} handlers.onFiles - Called with the registered files and the refused paths.
+ * @param {Function} handlers.onOver - Called with true as a drag of files comes over the window, false as it leaves or drops.
+ * @returns {Function} What stops listening.
+ */
+export const listenForFilesToConvert = ({ onFiles, onOver }) => {
+  window.cratedigConvertFiles = (registered) =>
+    onFiles({
+      files: Array.isArray(registered?.files) ? registered.files : [],
+      refused: Array.isArray(registered?.refused) ? registered.refused : [],
+    });
+  window.cratedigFilesOver = (over) => onOver(Boolean(over));
+
+  return () => {
+    delete window.cratedigConvertFiles;
+    delete window.cratedigFilesOver;
+  };
+};

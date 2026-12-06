@@ -91,4 +91,68 @@ final class PageWebView: WKWebView, NSDraggingSource {
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         context == .outsideApplication ? .copy : []
     }
+
+    // MARK: - Files dropped on the window
+
+    /// Whether files dropped on the window are taken now, to be converted: asked as a drag comes in.
+    var takesFiles: () -> Bool = { false }
+
+    /// A drag of files is over the window (true) or has left it, or was dropped (false): the page shows its drop target.
+    var onFilesOver: ((Bool) -> Void)?
+
+    /// Files and folders dropped on the window, to be converted (docs/audio-conversion.md, "Files that are not
+    /// downloads").
+    var onFilesDropped: (([URL]) -> Void)?
+
+    private var takingFiles = false
+
+    /// The files a drag carries, where it comes from outside the app: a file dragged out of the page and back in is
+    /// still not taken, nor is anything that is not a file on this Mac.
+    private func droppedFiles(_ drag: NSDraggingInfo) -> [URL] {
+        guard drag.draggingSource == nil else { return [] }
+        let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
+        return drag.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL] ?? []
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        takingFiles = takesFiles() && !droppedFiles(sender).isEmpty
+        guard takingFiles else { return super.draggingEntered(sender) }
+
+        onFilesOver?(true)
+        return .copy
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        takingFiles ? .copy : super.draggingUpdated(sender)
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        guard takingFiles else { return super.draggingExited(sender) }
+
+        takingFiles = false
+        onFilesOver?(false)
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        takingFiles || super.prepareForDragOperation(sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard takingFiles else { return super.performDragOperation(sender) }
+
+        takingFiles = false
+        onFilesOver?(false)
+        let files = droppedFiles(sender)
+        guard !files.isEmpty else { return false }
+
+        onFilesDropped?(files)
+        return true
+    }
+
+    override func concludeDragOperation(_ sender: NSDraggingInfo?) {
+        // taken files end in performDragOperation; anything else is the web view's own
+        if !takingFiles {
+            super.concludeDragOperation(sender)
+        }
+    }
 }

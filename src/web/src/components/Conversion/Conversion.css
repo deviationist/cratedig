@@ -504,3 +504,78 @@
 .ui.modal.conversion-dialog > .content {
   padding-top: 6px;
 }
+
+/* Files that are not downloads (ConvertFiles.jsx) */
+
+/* the drop target, over the whole window while files are dragged over it;
+   the app takes the drop itself, so the target takes no events */
+.conversion-drop-target {
+  align-items: center;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  pointer-events: none;
+  position: fixed;
+  z-index: 3000;
+}
+
+.conversion-drop-words {
+  background: var(--smui-site-body-background, #fff);
+  border: 2px dashed var(--slskd-emphasis-background, #2185d0);
+  border-radius: 0.6em;
+  color: var(--smui-site-body-text-color, rgba(0, 0, 0, 0.87));
+  font-size: 1.3em;
+  padding: 1.5em 3em;
+  text-align: center;
+}
+
+.conversion-drop-note {
+  color: var(--slskd-color-subtle, rgba(0, 0, 0, 0.6));
+  font-size: 0.75em;
+  margin-top: 0.4em;
+}
+
+/* "Save the copies": beside each file, or in a folder; laid out as a group's
+   way of choosing (.conversion-choice) */
+.conversion-save-path {
+  color: var(--slskd-color-subtle, rgba(0, 0, 0, 0.6));
+  font-size: 0.9em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* each file's progress, after Convert */
+.conversion-progress-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.conversion-progress-row {
+  align-items: center;
+  border-top: 1px solid var(--slskd-divider-color);
+  display: flex;
+  gap: 0.6em;
+  padding: 0.5em 0;
+}
+
+.conversion-progress-row:first-child {
+  border-top: none;
+}
+
+.conversion-progress-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.conversion-progress-state {
+  color: var(--slskd-color-subtle, rgba(0, 0, 0, 0.6));
+  font-size: 0.88em;
+  overflow-wrap: anywhere;
+}
+
+.ui.button.conversion-progress-finder {
+  flex: none;
+}

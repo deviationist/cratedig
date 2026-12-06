@@ -387,7 +387,17 @@ final class ServerController {
     }
 
     /// A request with the window's login, logging in again once if the server has forgotten it (it restarted).
-    private func authorized(_ path: String, method: String) async throws -> Data {
+    /// Files and folders to convert, registered with the server (`POST /api/v0/conversions/files`): its answer,
+    /// `{ files: [{ id, path, name }], refused: [{ path, reason }] }`, or nil where it could not be asked or refused
+    /// (conversion off).
+    func registerFilesToConvert(_ files: [URL]) async -> [String: Any]? {
+        let paths = files.map { $0.standardizedFileURL.path }
+        guard let body = try? JSONSerialization.data(withJSONObject: ["paths": paths]),
+              let answer = try? await authorized("api/v0/conversions/files", method: "POST", body: body) else { return nil }
+        return try? JSONSerialization.jsonObject(with: answer) as? [String: Any]
+    }
+
+    private func authorized(_ path: String, method: String, body: Data? = nil) async throws -> Data {
         for attempt in 0..<2 {
             if token == nil || attempt == 1 {
                 token = try await login()
@@ -396,6 +406,10 @@ final class ServerController {
             var request = URLRequest(url: baseURL.appendingPathComponent(path))
             request.httpMethod = method
             request.setValue("Bearer \(token ?? "")", forHTTPHeaderField: "Authorization")
+            if let body {
+                request.httpBody = body
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            }
 
             let (data, response) = try await URLSession.shared.data(for: request)
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0

@@ -32,6 +32,7 @@ applies to the next conversion without a restart.
 |---|---|---|---|
 | `enabled` | `false` | bool | Offer conversion. Off: no control, API 404. CLI `--conversion`, env `SLSKD_CONVERSION`. |
 | `on_completion` | `false` | bool | Also queue each download as it finishes. Needs `enabled`. CLI `--conversion-on-completion`, env `SLSKD_CONVERSION_ON_COMPLETION`. |
+| `files` | `false` (desktop: `true`) | bool | Also convert files that are not downloads, registered by path (see *Files that are not downloads*). Always as copies: `original` applies to downloads only. Has no effect without `enabled`. CLI `--conversion-files`, env `SLSKD_CONVERSION_FILES`. |
 | `target` | `custom` | `custom` or a profile name | What files are converted for: `custom` is the rules below. CLI `--conversion-target`, env `SLSKD_CONVERSION_TARGET`. |
 | `custom.rules` | unset | a list of rules (below) | The rules, in slskd.yml. Each converts the source formats it names; a format in no rule is left as it is. Where it names any, `custom.rules_line` and the single rule's keys are not used. |
 | `custom.rules_line` | unset | the rules on one line (see *Rules on one line*), or `none` | The same rules, for the environment and the command line. Used where `custom.rules` names none. CLI `--conversion-rules`, env `SLSKD_CONVERSION_RULES`. |
@@ -493,8 +494,10 @@ always run there.
 
 | Route | Role | What it does |
 |---|---|---|
-| `POST /api/v0/conversions` `{ "ids": [...], "target": {...} }` | read/write | Queue downloads by id, for `target` or, without one, the configured target. 202 with `queued` (queued now, or already queued or converting) and `refused` (`id`, `reason`: no such download, not finished, file gone, not an audio file in the downloads directory). 400 for a body that is not ids, more than 1000, or a target that cannot be met (below). 404 while conversion is off. |
+| `POST /api/v0/conversions` `{ "ids": [...], "target": {...}, "directory": "..." }` | read/write | Queue downloads, and registered files that are not downloads, by id (`directory`: see *Files that are not downloads*), for `target` or, without one, the configured target. 202 with `queued` (queued now, or already queued or converting) and `refused` (`id`, `reason`: no such download, not finished, file gone, not an audio file in the downloads directory). 400 for a body that is not ids, more than 1000, or a target that cannot be met (below). 404 while conversion is off. |
 | `POST /api/v0/conversions/preview` `{ "ids": [...], "target": {...} }` | read/write | What converting each would do for `target` (or the configured one), without converting: `outcome` (`convert`, `leave`, `refuse`, or null where it cannot be converted at all), `reason`, `source` and `copy` summaries. A probe per file, so at most 100 per request. 400 as above. |
+| `POST /api/v0/conversions/files` `{ "paths": [...] }` | administrator | Register files that are not downloads, and the audio files under folders, to convert by id. 200 with `files` (`id`, `path`, `name`; a folder's in name order, at most 1000 in all) and `refused` (`path`, `reason`: not an absolute path, no such file or folder, not an audio file conversion reads, no audio files in it, more than 1000 files). 400 for a body with no paths. 404 unless `enabled` and `files` are on. |
+| `GET /api/v0/conversions/files` | read/write | The registered files, each with `conversion`, where its conversion stands (null before one is asked for). 404 as above. |
 | `GET /api/v0/conversions/profiles` | any | The device profiles, sorted by label (case ignored), each in full (shape below). Answered whether conversion is on or not. |
 
 The profiles list is one shape for every profile, every field always present
@@ -890,6 +893,102 @@ for covers `mjpeg` and the `scale` filter (swscale); and `aresample`.
 - **Any other build** missing an encoder or muxer fails cleanly: ffmpeg's
   "Unknown encoder" or "format not known" on the row, and the original
   untouched.
+
+## Files that are not downloads
+
+Converting any audio file on the Mac, not only downloads, in the Mac app. Built
+in slices (below): the server, the shell and the dialog are built; the list of
+converted files is planned.
+
+### What the user does
+
+- **Drops files or folders on the app's window.** While a drag from Finder is
+  over the window, the page shows a drop target ("Drop to convert"). On the
+  drop, the Convert dialog opens with the files, grouped by format as for
+  downloads. A folder brings the audio files inside it, including in its
+  subfolders. A file the app cannot read is listed as skipped, with the reason.
+- **Or chooses them:** File > Convert Files (⌘O) or the convert button at the
+  left of the Downloads header opens the macOS file picker. Both, and the drop,
+  only while conversion is on.
+- Then everything is as it is for downloads: your rule, an exact format, or a
+  device; never upwards; tags and cover carried over.
+- Dropping files on the Dock icon, or "Open With" cratedig in Finder
+  (`CFBundleDocumentTypes`), could come later and would use the same path.
+
+### How the paths reach the server
+
+A page never sees the path of a dropped file: the browser gives it the bytes
+and a name, nothing more. The path has to come from the app itself, and that is
+also what keeps this safe.
+
+1. `PageWebView` (`macos/Sources/cratedig/FileDrag.swift`) accepts file drags
+   from outside the app, alongside the drags out it starts already. Its own
+   drags, dropped back on the page, still do nothing.
+2. The shell sends the paths to a new route, `POST /conversions/files`,
+   authorized with its own sign-in (`ServerController`, as at start-up).
+3. The server expands folders, keeps the formats it can read, probes each file
+   once, and returns an id for each file, held in memory for an hour.
+4. The shell hands the ids to the page (`window.cratedig...`, as other shell
+   events are), which opens the dialog with them.
+5. `POST /conversions` and `POST /conversions/preview` take these file ids
+   beside download ids.
+
+The server converts only files registered this way (`ConversionFiles`), and
+only while `transfers.conversion.files` is on: off by default, on in the
+desktop preset. Registering takes the administrator role, which on the desktop
+is the app's own sign-in. A folder brings the audio files under it, in name
+order, leaving out hidden files and folders and links (which could lead out of
+the folder, or round in a loop); at most 1000 files at once. A file is held for
+an hour after it was last used, and registered again it keeps its id. The
+option keeps all of this out of the Docker image, where the server is shared
+and the paths are inside a container anyway.
+
+### Where the results go
+
+- **Always a copy.** Never `replace` or `remove`: these are the user's own
+  files, often in a music library, and cratedig did not make them.
+- **Beside the original** by default, named as the original with the new
+  extension; a name already taken gets " (converted)", as for downloads.
+- **Or into a folder chosen in the dialog** ("Save to"), flat, for a batch
+  bound for a USB stick: `directory` in `POST /conversions` and the preview, an
+  absolute path to a folder that exists. It is used for these files only, never
+  for downloads, and refused where `files` is off.
+
+### The record
+
+- **While converting and right after:** Convert turns the dialog into each
+  file's progress (`GET /conversions/files`, asked every second until all have
+  ended), then its result and "Show in Finder". Closing it early leaves the
+  conversions running.
+- **Afterwards:** each conversion is recorded as a step, as copies of downloads
+  are, with no download. A "Converted files" list shows them, with both files'
+  readings and Show in Finder, and the same "moved or deleted" mark when a copy
+  is gone. Until then (slice 4), only the status held in memory knows where a
+  copy went (`GET /conversions/files`).
+
+### Decided
+
+1. **The default destination** is beside the original; the dialog can name a
+   folder instead.
+2. **The "Converted files" list** is a tab on the Downloads page.
+3. **The Docker image** does not get this in the first version. An upload (the
+   browser sends the file, the copy comes back as a download) could come later.
+
+### Slices
+
+1. **Server** (built): the option, `POST` and `GET /conversions/files`, file
+   ids and `directory` in `POST /conversions` and the preview, copies only;
+   tests in `ConversionFilesTests.cs`.
+2. **Mac shell** (built): drops on the window (`PageWebView` in
+   `FileDrag.swift`), the file picker and File > Convert Files, the folder
+   picker for "Save the copies", and handing the server's answer to the page
+   (`window.cratedigConvertFiles`, `window.cratedigFilesOver`,
+   `window.cratedigFolderChosen`).
+3. **Web** (built): `ConvertFiles.jsx`, the drop target, the dialog with files
+   (`ConvertDialog` with `standalone`, and "Save the copies"), the progress and
+   results; tests in `ConvertFiles.test.jsx` and `conversion.test.js`.
+4. **The "Converted files" list,** with the steps it lists (the history table
+   keyed by download today, and pruned with them, so these need their own key).
 
 ## Later
 

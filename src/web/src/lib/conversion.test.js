@@ -1,11 +1,13 @@
 import api from './api';
 import {
+  allEnded,
   audioParts,
   audioWords,
   changesOf,
   convert,
   convertedIds,
   copyQualityOf,
+  describeRefusedPaths,
   describeRequest,
   describeRequests,
   describeStatus,
@@ -16,6 +18,7 @@ import {
   preview,
   profiles,
   qualityOf,
+  rowsOfFiles,
   spokenPreview,
   typeLabel,
   typesOf,
@@ -384,5 +387,47 @@ describe('describeRequests', () => {
       kind: 'success',
       message: 'Converting 3 files, one at a time',
     });
+  });
+});
+
+describe('files that are not downloads', () => {
+  it('takes them as rows the dialog reads a name and extension from', () => {
+    expect.hasAssertions();
+    expect(
+      rowsOfFiles([{ id: 'a', name: 'One.flac', path: '/Music/One.flac' }]),
+    ).toStrictEqual([
+      { filename: '/Music/One.flac', id: 'a', path: '/Music/One.flac' },
+    ]);
+  });
+
+  it('says when every conversion has ended', () => {
+    expect.hasAssertions();
+    expect(
+      allEnded([{ conversion: { state: 'done' } }, { conversion: null }]),
+    ).toBe(true);
+    expect(
+      allEnded([
+        { conversion: { state: 'done' } },
+        { conversion: { state: 'converting' } },
+      ]),
+    ).toBe(false);
+  });
+
+  it('says what was refused: the one path and why, or how many', () => {
+    expect.hasAssertions();
+    expect(
+      describeRefusedPaths([
+        {
+          path: '/Music/a.txt',
+          reason: 'it is not an audio file conversion reads',
+        },
+      ]),
+    ).toBe('Not converted, a.txt: it is not an audio file conversion reads');
+    expect(
+      describeRefusedPaths([
+        { path: '/a', reason: 'there is no such file or folder' },
+        { path: '/b', reason: 'it is not an absolute path' },
+      ]),
+    ).toBe('2 not converted; the first: there is no such file or folder');
   });
 });

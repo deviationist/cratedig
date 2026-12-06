@@ -2,6 +2,7 @@ import api from './api';
 import { currentExtensionOf } from './conversionHistory';
 import { PLAYABLE } from './player/rows';
 import * as transfers from './transfers';
+import { getFileName } from './util';
 
 /**
  * Conversion: a finished download converted with ffmpeg on the server, to a
@@ -336,23 +337,83 @@ export const groupByExtension = (rows, types = {}) => {
 
 /**
  * Asks the server what converting these downloads would do.
- * @param {string[]} ids - The downloads.
+ * @param {string[]} ids - The downloads, or files that are not downloads.
  * @param {object} [target] - What they would be converted for; the configured
  * target when absent.
+ * @param {string|null} [directory] - For files that are not downloads, the
+ * folder their copies would go in; beside each one when absent.
  * @returns {Promise<object[]>} One preview per download.
  */
-export const preview = async (ids, target) =>
-  (await api.post('/conversions/preview', { ids, target })).data;
+export const preview = async (ids, target, directory) =>
+  (
+    await api.post('/conversions/preview', {
+      directory: directory ?? undefined,
+      ids,
+      target,
+    })
+  ).data;
 
 /**
  * Queues downloads for conversion.
- * @param {string[]} ids - The downloads.
+ * @param {string[]} ids - The downloads, or files that are not downloads.
  * @param {object} [target] - What they are converted for; the configured
  * target when absent.
+ * @param {string|null} [directory] - For files that are not downloads, the
+ * folder their copies go in; beside each one when absent.
  * @returns {Promise<object>} The downloads queued, and those refused with why.
  */
-export const convert = async (ids, target) =>
-  (await api.post('/conversions', { ids, target })).data;
+export const convert = async (ids, target, directory) =>
+  (
+    await api.post('/conversions', {
+      directory: directory ?? undefined,
+      ids,
+      target,
+    })
+  ).data;
+
+/**
+ * What the app could not take of what was dropped or chosen, for a toast: the
+ * one path and why, or how many, and the first one's why.
+ * @param {object[]} refused - The paths refused: path, reason.
+ * @returns {string} The words.
+ */
+export const describeRefusedPaths = (refused) => {
+  if (refused.length === 1) {
+    return `Not converted, ${getFileName(String(refused[0].path ?? ''))}: ${refused[0].reason}`;
+  }
+
+  return `${refused.length} not converted; the first: ${refused[0].reason}`;
+};
+
+/**
+ * The files that are not downloads registered to be converted, each with
+ * where its conversion stands.
+ * @returns {Promise<object[]>} The files: id, path, name, conversion.
+ */
+export const registeredFiles = async () =>
+  (await api.get('/conversions/files')).data;
+
+/**
+ * Registered files that are not downloads, as rows the Convert dialog takes:
+ * the path stands where a download has the peer's name, which is what the
+ * dialog reads a file's name and extension from.
+ * @param {object[]} [registered] - The server's files: id, path, name.
+ * @returns {object[]} The rows.
+ */
+export const rowsOfFiles = (registered) =>
+  (registered ?? []).map((file) => ({
+    filename: file.path,
+    id: file.id,
+    path: file.path,
+  }));
+
+/**
+ * Whether every one of these files' conversions has ended, one way or another.
+ * @param {object[]} [registered] - The server's files, each with its `conversion`.
+ * @returns {boolean} Whether none is waiting or running.
+ */
+export const allEnded = (registered) =>
+  (registered ?? []).every((file) => !isBusy(file.conversion));
 
 /**
  * The device profiles a file can be converted for.

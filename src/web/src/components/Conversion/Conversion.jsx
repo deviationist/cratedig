@@ -2,6 +2,7 @@ import './Conversion.css';
 import * as conversion from '../../lib/conversion';
 import * as choices from '../../lib/conversionChoices';
 import { currentNameOf, wasReplaced } from '../../lib/conversionHistory';
+import { chooseFolder } from '../../lib/desktopApp';
 import { errorMessage } from '../../lib/errors';
 import React, {
   useCallback,
@@ -740,6 +741,8 @@ const leftBecause = ({ known, label, rule, skipped }) => {
  * whenever the choice changes. Files left as they are ask nothing.
  * @param {object} params
  * @param {object} params.choice - The group's choice.
+ * @param {string|null} [params.directory] - For files that are not downloads,
+ * the folder their copies go in; null for beside each one.
  * @param {string} params.extension - The files' extension.
  * @param {object[]} params.files - The group's rows.
  * @param {string} params.groupKey - The group's key, as `groupByExtension` gives it.
@@ -765,6 +768,7 @@ const leftBecause = ({ known, label, rule, skipped }) => {
  */
 const ConvertGroup = ({
   choice,
+  directory = null,
   extension,
   files,
   groupKey,
@@ -809,6 +813,7 @@ const ConvertGroup = ({
         const answer = await conversion.preview(
           files.map((file) => file.id),
           target,
+          directory,
         );
 
         if (!live) return;
@@ -828,8 +833,9 @@ const ConvertGroup = ({
     return () => {
       live = false;
     };
-    // the files are the ones the dialog opened with; only the choice changes
-  }, [asked]); // eslint-disable-line react-hooks/exhaustive-deps
+    // the files are the ones the dialog opened with; only the choice, and for
+    // files that are not downloads the folder, change
+  }, [asked, directory]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // the file as it is now, and whether a conversion already replaced the one
   // downloaded
@@ -945,6 +951,61 @@ const ConvertGroup = ({
 };
 
 /**
+ * Where the copies of files that are not downloads go: beside each one, or
+ * into a folder chosen in the Mac app's own picker, flat.
+ * @param {object} params
+ * @param {string|null} params.directory - The folder, or null for beside each file.
+ * @param {Function} params.onChange - Called with the folder, or null.
+ * @returns {object} The choice.
+ */
+export const SaveTo = ({ directory, onChange }) => {
+  const pick = async () => {
+    const chosen = await chooseFolder();
+
+    // no folder chosen leaves the choice as it was
+    if (chosen) onChange(chosen);
+  };
+
+  return (
+    <div className="conversion-save-to conversion-choice">
+      <span className="conversion-field-label">Save the copies</span>
+      {/* drawn as the ways to convert are, the one in use pressed */}
+      <Button.Group
+        aria-label="Save the copies"
+        className="conversion-modes"
+        role="group"
+        size="tiny"
+      >
+        <button
+          aria-pressed={!directory}
+          className={directory ? 'ui button' : 'ui active primary button'}
+          onClick={() => onChange(null)}
+          type="button"
+        >
+          Beside each file
+        </button>
+        <button
+          aria-pressed={Boolean(directory)}
+          className={directory ? 'ui active primary button' : 'ui button'}
+          onClick={pick}
+          type="button"
+        >
+          In a folder…
+        </button>
+      </Button.Group>
+      {directory && (
+        <div
+          className="conversion-save-path"
+          title={directory}
+        >
+          {directory}
+        </div>
+      )}
+    </div>
+  );
+};
+
+/**
  * What the dialog's Convert button says: how many files it converts, that
  * there is nothing to convert, or that the server is still being asked.
  * @param {object} params
@@ -975,9 +1036,21 @@ export const convertLabel = ({ count, pending }) => {
  * @param {object[]} params.files - The rows to convert.
  * @param {Function} params.onClose - Closes the dialog.
  * @param {object} [params.options] - The server's options, for the configured target and rules.
+ * @param {boolean} [params.standalone] - Whether the files are not downloads
+ * (docs/audio-conversion.md, "Files that are not downloads"): their copies go
+ * beside each one or into a folder chosen here, and what was sent goes to
+ * `onSent` rather than a toast.
+ * @param {Function} [params.onSent] - For files that are not downloads: called
+ * with the server's answers once they are sent.
  * @returns {object} The dialog.
  */
-export const ConvertDialog = ({ files, onClose, options }) => {
+export const ConvertDialog = ({
+  files,
+  onClose,
+  onSent,
+  options,
+  standalone = false,
+}) => {
   // the rows it was opened with: the page polls, and a poll is not a new question
   const shown = useMemo(
     () => files.slice(0, conversion.MAXIMUM_PREVIEWS),
@@ -1001,6 +1074,9 @@ export const ConvertDialog = ({ files, onClose, options }) => {
   // what each group last had under Exact format and under Compatible with,
   // while the dialog is open, so going back to one finds it as it was left
   const [lastBy, setLastBy] = useState({});
+  // for files that are not downloads: the folder their copies go in, or
+  // null for beside each one
+  const [directory, setDirectory] = useState(null);
 
   useEffect(() => {
     let live = true;
@@ -1194,9 +1270,19 @@ export const ConvertDialog = ({ files, onClose, options }) => {
         units
           .filter(({ key }) => (ready[key] ?? []).length > 0)
           .map(({ key }) =>
-            conversion.convert(ready[key], choices.targetOf(chosen[key])),
+            conversion.convert(
+              ready[key],
+              choices.targetOf(chosen[key]),
+              standalone ? directory : undefined,
+            ),
           ),
       );
+
+      if (standalone) {
+        onSent?.(responses);
+        return;
+      }
+
       const outcome = conversion.describeRequests(responses);
 
       toast[outcome.kind](outcome.message);
@@ -1210,6 +1296,7 @@ export const ConvertDialog = ({ files, onClose, options }) => {
   const renderUnit = ({ extension, files: grouped, key, parent, type }) => (
     <ConvertGroup
       choice={chosen[key]}
+      directory={standalone ? directory : null}
       extension={extension}
       files={grouped}
       groupKey={key}
@@ -1267,6 +1354,12 @@ export const ConvertDialog = ({ files, onClose, options }) => {
           <p className="conversion-why">
             {`The first ${shown.length} of ${files.length} are shown and converted; convert the rest in another go.`}
           </p>
+        )}
+        {standalone && (
+          <SaveTo
+            directory={directory}
+            onChange={setDirectory}
+          />
         )}
         {!chosen && (
           <Loader
