@@ -903,6 +903,11 @@ namespace slskd.Transfers.Downloads
                 destination = FinderNames.RelativePath(destination);
             }
 
+            if (OptionsMonitor.CurrentValue.Transfers.Download.Destination.WindowsNames)
+            {
+                destination = WindowsNames.RelativePath(destination);
+            }
+
             Log.Debug("Derived destination for download of {Filename} from {User}: {Destination} (id: {Id}, configuration: {Pattern}, args: {Args})", FileSafety.GetFileNameSafely(transfer.Filename), transfer.Username, destination, transfer.Id, pattern, new { source_username, source_path, source_directory, batch_id, batch_external_id, search_id, search_text });
 
             // the only way to get here is through a regression in the logic above; if we are seeing this, ensure we are
@@ -1417,6 +1422,11 @@ namespace slskd.Transfers.Downloads
                 if (OptionsMonitor.CurrentValue.Transfers.Download.Destination.FinderNames)
                 {
                     sanitizedFilename = FinderNames.Name(sanitizedFilename);
+                }
+
+                if (OptionsMonitor.CurrentValue.Transfers.Download.Destination.WindowsNames)
+                {
+                    sanitizedFilename = WindowsNames.Name(sanitizedFilename);
                 }
 
                 var sanitizedRemotePath = FileSafety.GetDirectoryNameSafely(transfer.Filename, sanitize: true) ?? string.Empty;

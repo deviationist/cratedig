@@ -159,7 +159,8 @@ public class AnalysisContractTests
 
     private static string FirstFenceAfter(string heading)
     {
-        var text = File.ReadAllText(DocFile("player-analysis-provider.md"));
+        // a checkout may use CRLF line endings
+        var text = File.ReadAllText(DocFile("player-analysis-provider.md")).Replace("\r\n", "\n");
         var start = text.IndexOf("\n" + heading + "\n", StringComparison.Ordinal);
 
         Assert.True(start >= 0, $"the doc has no '{heading}' heading");

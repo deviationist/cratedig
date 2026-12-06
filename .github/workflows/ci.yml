@@ -68,3 +68,21 @@ jobs:
 
       - name: Tests
         run: dotnet test tests/slskd.Tests.Unit
+
+  server-windows:
+    name: "Server: unit tests on Windows"
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10'
+
+      # tests that need ffmpeg or ffprobe return early where there is none, as in the build image
+      - name: Tests
+        run: dotnet test tests/slskd.Tests.Unit

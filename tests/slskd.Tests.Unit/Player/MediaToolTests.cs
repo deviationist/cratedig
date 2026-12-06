@@ -36,6 +36,36 @@ namespace slskd.Tests.Unit.Player
         }
 
         [Fact]
+        public void A_process_is_lowered_to_below_normal_priority_on_Windows()
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                return;
+            }
+
+            using var process = Process.Start(new ProcessStartInfo("ping", "-n 30 127.0.0.1")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+            });
+
+            try
+            {
+                // started at whatever the runner runs at; Normal first, so that the change is what is read back
+                process.PriorityClass = ProcessPriorityClass.Normal;
+
+                MediaTool.LowerPriority(process);
+
+                Assert.Equal(ProcessPriorityClass.BelowNormal, process.PriorityClass);
+            }
+            finally
+            {
+                process.Kill();
+            }
+        }
+
+        [Fact]
         public async Task A_file_named_as_audio_that_is_really_a_manifest_is_not_followed()
         {
             if (!Has("ffmpeg") || !Has("ffprobe"))

@@ -7,10 +7,13 @@ namespace slskd.Tests.Unit.Player
 
     public class AnalysisRootsTests
     {
+        // the folders are absolute on the machine the tests run on: with a drive on Windows, as written elsewhere
+        private static string Abs(string path) => System.IO.Path.GetFullPath(path);
+
         [Fact]
         public void A_good_table_has_no_problems()
         {
-            var roots = new Dictionary<string, string> { ["downloads"] = "/app/downloads", ["shared"] = "/app/shared" };
+            var roots = new Dictionary<string, string> { ["downloads"] = Abs("/app/downloads"), ["shared"] = Abs("/app/shared") };
             Assert.Empty(AnalysisRoots.Problems(roots));
         }
 
@@ -21,7 +24,7 @@ namespace slskd.Tests.Unit.Player
         [InlineData("")]
         public void A_name_that_is_not_a_plain_word_is_a_problem(string name)
         {
-            Assert.Single(AnalysisRoots.Problems(new Dictionary<string, string> { [name] = "/app/downloads" }));
+            Assert.Single(AnalysisRoots.Problems(new Dictionary<string, string> { [name] = Abs("/app/downloads") }));
         }
 
         [Fact]
@@ -36,14 +39,14 @@ namespace slskd.Tests.Unit.Player
         [InlineData("/app/downloads", "/app/downloads/")]
         public void Folders_inside_one_another_overlap_in_either_order(string first, string second)
         {
-            var problems = AnalysisRoots.Problems(new Dictionary<string, string> { ["a"] = first, ["b"] = second }).ToList();
+            var problems = AnalysisRoots.Problems(new Dictionary<string, string> { ["a"] = Abs(first), ["b"] = Abs(second) }).ToList();
             Assert.Contains(problems, p => p.Contains("overlap"));
         }
 
         [Fact]
         public void A_shared_prefix_is_not_an_overlap()
         {
-            Assert.Empty(AnalysisRoots.Problems(new Dictionary<string, string> { ["a"] = "/app/down", ["b"] = "/app/downloads" }));
+            Assert.Empty(AnalysisRoots.Problems(new Dictionary<string, string> { ["a"] = Abs("/app/down"), ["b"] = Abs("/app/downloads") }));
         }
 
         [Theory]
@@ -68,9 +71,9 @@ namespace slskd.Tests.Unit.Player
         [Fact]
         public void A_file_is_named_by_the_root_holding_it_and_the_path_below()
         {
-            var roots = new Dictionary<string, string> { ["downloads"] = "/app/downloads", ["shared"] = "/app/shared" };
-            Assert.Equal(("downloads", "complete/U/A/01 T.aiff"), AnalysisRoots.Locate(roots, "/app/downloads/complete/U/A/01 T.aiff"));
-            Assert.Equal(("shared", "x.MP3"), AnalysisRoots.Locate(roots, "/app/shared/x.MP3"));
+            var roots = new Dictionary<string, string> { ["downloads"] = Abs("/app/downloads"), ["shared"] = Abs("/app/shared") };
+            Assert.Equal(("downloads", "complete/U/A/01 T.aiff"), AnalysisRoots.Locate(roots, Abs("/app/downloads/complete/U/A/01 T.aiff")));
+            Assert.Equal(("shared", "x.MP3"), AnalysisRoots.Locate(roots, Abs("/app/shared/x.MP3")));
         }
 
         [Theory]
@@ -81,8 +84,8 @@ namespace slskd.Tests.Unit.Player
         [InlineData("/app/downloads")]
         public void A_file_outside_every_root_or_not_audio_is_never_named(string filename)
         {
-            var roots = new Dictionary<string, string> { ["downloads"] = "/app/downloads" };
-            Assert.Null(AnalysisRoots.Locate(roots, filename));
+            var roots = new Dictionary<string, string> { ["downloads"] = Abs("/app/downloads") };
+            Assert.Null(AnalysisRoots.Locate(roots, Abs(filename)));
         }
     }
 

@@ -624,7 +624,19 @@ transfers:
     destination:
       exists: rename      # 'rename', 'number' or 'overwrite'
       finder_names: false
+      windows_names: false
 ```
+
+### Names for Windows
+
+Windows refuses or silently changes some names that other systems allow: a name that ends in a dot or a space (`Live.`), which Windows trims; a reserved
+device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`), with or without an extension and in any case; and the characters
+`<>:"/\|?*` and control characters.  With `windows_names` on, a trailing dot or space and each forbidden character become `_`, and a reserved name gets a
+`_` in front (`CON.flac` becomes `_CON.flac`), in the names of downloaded files and folders.  Off by default; worth turning on wherever the downloads
+folder is on Windows or browsed from it, a network share included.  The environment variable is `SLSKD_DOWNLOAD_WINDOWS_NAMES`.
+
+Turning it on renames nothing already downloaded.  A download interrupted before the change starts again rather than resuming, because its partial file
+was named the other way.
 
 ### Permissions
 

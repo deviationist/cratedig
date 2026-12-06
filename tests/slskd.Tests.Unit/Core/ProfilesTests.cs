@@ -147,6 +147,7 @@ public class ProfilesTests
         Assert.True(options.Metrics.RuntimeStats);
         Assert.Equal("rename", options.Transfers.Download.Destination.Exists);
         Assert.False(options.Transfers.Download.Destination.FinderNames);
+        Assert.False(options.Transfers.Download.Destination.WindowsNames);
         Assert.False(options.Web.AlwaysWide);
         Assert.False(options.Web.HideLogOut);
         Assert.False(options.Web.DefaultTableView);
@@ -211,6 +212,7 @@ public class ProfilesTests
         Assert.Equal(2, options.Shares.Cache.Workers);
         Assert.Equal("number", options.Transfers.Download.Destination.Exists);
         Assert.True(options.Transfers.Download.Destination.FinderNames);
+        Assert.False(options.Transfers.Download.Destination.WindowsNames);
         Assert.True(options.Web.AlwaysWide);
         Assert.True(options.Web.HideLogOut);
         Assert.True(options.Web.DefaultTableView);

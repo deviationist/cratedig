@@ -567,6 +567,12 @@ public partial class DownloadServiceTests
         var (plain, _) = GetFixture("${SOURCE_DIRECTORY}");
         var (finder, _) = GetFixture("${SOURCE_DIRECTORY}", finderNames: true);
 
+        // Windows' own name cleaning replaces the colon whether Finder names are on or not
+        if (OperatingSystem.IsWindows())
+        {
+            asIs = asIs.Replace(':', '_');
+        }
+
         Assert.Equal(asIs, await plain.DeriveDestination(new Transfer { Username = "alice", Filename = filename }));
         Assert.Equal(forFinder, await finder.DeriveDestination(new Transfer { Username = "alice", Filename = filename }));
     }
