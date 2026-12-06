@@ -306,7 +306,10 @@ const HistoricalStatistics = ({
               <Statistic.Label>Distinct peers</Statistic.Label>
             </Statistic>
           </Statistic.Group>
-          <div style={{ marginTop: '1.5em' }}>
+          {/* room below the chart's legend as well as above the chart: the
+              legend is drawn under the chart, no longer inside its height,
+              and the tabs met it with no space between */}
+          <div style={{ marginBottom: '1.5em', marginTop: '1.5em' }}>
             <Graph
               data={chartData}
               defaultSeries={DEFAULT_HISTORY_SERIES}
