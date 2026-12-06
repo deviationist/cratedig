@@ -464,8 +464,7 @@ public sealed class DesktopSettings
     /// <param name="isFree">Whether a port is free: on 127.0.0.1, or on every interface when the second argument is true.</param>
     /// <exception cref="InvalidDataException">
     ///     The file is there but cannot be read as settings. Unlike the Mac, which starts over, it is left alone and the
-    ///     app says so: until the app's Settings exists the file is edited by hand, and starting over would lose the
-    ///     account in it.
+    ///     app says so: starting over would lose the account and every choice in it.
     /// </exception>
     public static DesktopSettings LoadOrCreate(string file, Func<int, bool, bool> isFree)
     {

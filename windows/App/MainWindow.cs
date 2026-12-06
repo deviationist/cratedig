@@ -64,6 +64,7 @@ internal sealed class MainWindow : Window
     private readonly Paths paths;
     private readonly Border bannerHost = new() { Visibility = Visibility.Collapsed, BorderThickness = new Thickness(0, 0, 0, 1) };
     private readonly TextBlock bannerText = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button bannerOther = new() { Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
     private readonly Button bannerButton = new() { Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly Border content = new();
     private readonly TextBlock statusText = new()
@@ -110,11 +111,20 @@ internal sealed class MainWindow : Window
             Margin = new Thickness(0, 0, 12, 0),
         };
         bannerButton.Click += (_, _) => BannerClicked?.Invoke(banner!.Does);
+        bannerOther.Click += (_, _) =>
+        {
+            if (banner?.OtherDoes is { } does)
+            {
+                BannerClicked?.Invoke(does);
+            }
+        };
 
         var bannerRow = new DockPanel { Margin = new Thickness(16, 10, 16, 10) };
         DockPanel.SetDock(bannerIcon, Dock.Left);
         DockPanel.SetDock(bannerButton, Dock.Right);
+        DockPanel.SetDock(bannerOther, Dock.Right);
         bannerRow.Children.Add(bannerIcon);
+        bannerRow.Children.Add(bannerOther);
         bannerRow.Children.Add(bannerButton);
         bannerRow.Children.Add(bannerText);
         bannerHost.Child = bannerRow;
@@ -126,6 +136,7 @@ internal sealed class MainWindow : Window
         Content = root;
 
         ApplyTheme();
+        SettingsTheme.Changed += OnAppearanceChanged;
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
         SourceInitialized += (_, _) => ApplyTitleBar();
         PreviewKeyDown += OnPreviewKeyDown;
@@ -175,6 +186,14 @@ internal sealed class MainWindow : Window
         content.Child = panel;
     }
 
+    /// <summary>A view of the app's own in place of the page: the first-run setup.</summary>
+    public void ShowView(FrameworkElement view)
+    {
+        TearDownWebView();
+        Detach(view);
+        content.Child = view;
+    }
+
     /// <summary>The UI at <paramref name="address"/>, logged in with <paramref name="token"/> before any of the page's own script runs.</summary>
     public async Task ShowPageAsync(Uri address, string token)
     {
@@ -210,6 +229,9 @@ internal sealed class MainWindow : Window
             settings.IsStatusBarEnabled = false;
             settings.IsGeneralAutofillEnabled = false;
             settings.IsPasswordAutosaveEnabled = false;
+
+            // the page follows the appearance chosen in Settings as the system's light or dark
+            core.Profile.PreferredColorScheme = SettingsTheme.PageScheme;
 
             await core.AddScriptToExecuteOnDocumentCreatedAsync(ShellScript.Inject(token, address, PageMessages.Offers));
 
@@ -273,6 +295,10 @@ internal sealed class MainWindow : Window
         if (element.Parent is Panel panel)
         {
             panel.Children.Remove(element);
+        }
+        else if (element.Parent is Decorator decorator)
+        {
+            decorator.Child = null;
         }
     }
 
@@ -388,6 +414,8 @@ internal sealed class MainWindow : Window
 
         bannerText.Text = shown.Message;
         bannerButton.Content = shown.Action;
+        bannerOther.Content = shown.Other;
+        bannerOther.Visibility = shown.Other is null ? Visibility.Collapsed : Visibility.Visible;
         bannerHost.Visibility = Visibility.Visible;
     }
 
@@ -541,6 +569,7 @@ internal sealed class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+        SettingsTheme.Changed -= OnAppearanceChanged;
         TearDownWebView();
         base.OnClosed(e);
     }
@@ -557,14 +586,21 @@ internal sealed class MainWindow : Window
         }
     }
 
-    /// <summary>Whether Windows is set to dark for apps.</summary>
-    public static bool IsDark()
+    /// <summary>The appearance chosen in Settings changed: the window, its title bar and the page follow.</summary>
+    private void OnAppearanceChanged()
     {
-        using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-        return key?.GetValue("AppsUseLightTheme") is int light && light == 0;
+        ApplyTheme();
+        ApplyTitleBar();
+        if (webView?.CoreWebView2 is { } core)
+        {
+            core.Profile.PreferredColorScheme = SettingsTheme.PageScheme;
+        }
     }
 
-    /// <summary>The window's and the banner's colours, in the appearance Windows has; the page follows it on its own.</summary>
+    /// <summary>Whether the app is dark: as Settings' Appearance has it, or as Windows is set for apps.</summary>
+    public static bool IsDark() => SettingsTheme.IsDark;
+
+    /// <summary>The window's and the banner's colours, in the appearance the app has; the page follows it on its own.</summary>
     private void ApplyTheme()
     {
         var dark = IsDark();

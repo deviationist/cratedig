@@ -8,8 +8,8 @@ adds, is `docs/plans/windows-app.md`. The Mac app it follows is in `macos/`.
 
 | Folder | What |
 |---|---|
-| `Core/` | The logic, with no Windows API in it: `desktop.json`, the server's environment, the port checks, the page's messages and navigation rules, the status banner, the debug bridge. Builds and runs on any OS. |
-| `App/` | The app itself (`cratedig.exe`): WPF with WebView2, WinForms for the notification area icon, the server's job object and the other Win32 calls. Builds anywhere, runs on Windows 10 and 11 (x64). |
+| `Core/` | The logic, with no Windows API in it: `desktop.json` and every Settings choice as the server reads it, the folder rules for sharing and downloads, the Nicotine+ reader, the port checks, the page's messages and navigation rules, the status banner, the debug bridge. Builds and runs on any OS. |
+| `App/` | The app itself (`cratedig.exe`): WPF with WebView2, the first-run setup (`Setup*.cs`) and Settings (`Settings*.cs`), WinForms for the notification area icon, the server's job object and the other Win32 calls. Builds anywhere, runs on Windows 10 and 11 (x64). |
 | `Tests/` | xUnit tests for `Core`, run on any OS. |
 | `Smoke/` | The smoke run CI does on a Windows runner (`.github/workflows/windows.yml`). |
 | `app.manifest` | Long paths, per-monitor DPI, Windows 10 and 11. |
@@ -48,10 +48,10 @@ installed; WebView2's runtime comes with Windows 10 and 11. The app keeps:
 - `%LOCALAPPDATA%\cratedig\WebView2\`: the window's browser data.
 - `Downloads\cratedig\`: finished downloads.
 
-Until the app has its own setup and Settings, the server starts without a
-Soulseek account and the window says so. To sign in, quit cratedig, add
-`"soulseekUsername"` and `"soulseekPassword"` (and `"shares"`, a list of
-folders) to `desktop.json`, and open it again.
+The first run opens the setup: sign in to Soulseek or create an account, then
+choose what to share. Settings (Ctrl+comma, the page's menu, or the
+notification area icon's menu) changes any of it later, and the rest: where
+downloads go, conversion, speed, appearance.
 
 Closing the window leaves cratedig running in the notification area. Quit
 from the icon's menu stops the server too.
@@ -60,7 +60,7 @@ from the icon's menu stops the server too.
 
 | Variable | What |
 |---|---|
-| `CRATEDIG_DEBUG_PORT` | Starts the debug bridge on `127.0.0.1` at that port, with its token in `debug-token` in the app's folder: the Mac's endpoints, plus `GET /server` and `POST /quit`. WebView2's DevTools Protocol opens on the next port (or `CRATEDIG_DEVTOOLS_PORT`). |
+| `CRATEDIG_DEBUG_PORT` | Starts the debug bridge on `127.0.0.1` at that port, with its token in `debug-token` in the app's folder: the Mac's endpoints, plus `GET /server`, `POST /quit`, and `GET` and `POST /setup` and `/settings` (`App/SettingsWiring.cs`). WebView2's DevTools Protocol opens on the next port (or `CRATEDIG_DEVTOOLS_PORT`). |
 | `APPDATA`, `LOCALAPPDATA` | Folders of a test's own, in place of the user's. |
 | `CRATEDIG_HOME` | The app's folder, in place of `%APPDATA%\cratedig`. |
 | `SLSKD_DOWNLOADS_DIR` | Where downloads go, in place of `Downloads\cratedig`. |

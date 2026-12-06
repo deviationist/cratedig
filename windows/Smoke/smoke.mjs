@@ -1,8 +1,9 @@
 // The Windows app's smoke run, on a Windows runner (.github/workflows/windows.yml): the app started with folders of
 // its own and its debug bridge (CRATEDIG_DEBUG_PORT), this checks it from outside.
 //
-//   node smoke.mjs check     waits for the server, then reads the page over WebView2's DevTools Protocol: loaded,
-//                            logged in, and told it is in the Windows app
+//   node smoke.mjs check     waits for the server; sees the first run's setup, each of its screens and Settings' tabs
+//                            drawn, and leaves the setup; then reads the page over WebView2's DevTools Protocol:
+//                            loaded, logged in, and told it is in the Windows app
 //   node smoke.mjs restart   kills the server, then waits for the app to start it again, in its job, and show the page
 //   node smoke.mjs running   waits for the server only (after the app is started again)
 //   node smoke.mjs quit      Quit through the debug bridge, then waits for the server's process to end
@@ -61,7 +62,7 @@ const bridge = async (method, path, body) => {
     headers: { Authorization: `Bearer ${token}` },
     method,
   });
-  if (!response.ok) throw new Error(`${method} ${path}: ${response.status}`);
+  if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${await response.text()}`);
   return response.json();
 };
 
@@ -107,6 +108,38 @@ if (mode === 'running') {
   assert(refused.status === 401, 'the debug bridge refuses a request without its token');
 
   await running('the server running', 240);
+
+  // the first run: the setup, in place of the page. Each of its screens is drawn, then Not Now leaves it
+  const setup = await until('the setup on the first run', 60, async () => {
+    const state = await bridge('GET', '/setup');
+    return state.shown ? state : null;
+  });
+  assert(setup.step === 'choose', 'the setup starts at Welcome');
+  for (const [screen, step] of [
+    ['signin', 'account'],
+    ['create', 'account'],
+    ['sharing', 'sharing'],
+    ['choose', 'choose'],
+  ]) {
+    const shown = await bridge('POST', '/setup', `show ${screen}`);
+    assert(shown.shown && shown.step === step, `the setup draws ${screen}`);
+  }
+  assert((await bridge('GET', '/window')).page === false, 'no page while the setup is on screen');
+
+  // Settings, on each tab; opening it is a way out of the setup, as Not Now is
+  const tabs = ['General', 'Account', 'Sharing', 'Downloads', 'Conversion', 'Network'];
+  for (const tab of tabs) {
+    const opened = await bridge('POST', '/settings', tab.toLowerCase());
+    assert(opened.open && opened.tab === tab, `Settings opens on ${tab}`);
+    assert(JSON.stringify(opened.tabs) === JSON.stringify(tabs), 'Settings has its six tabs');
+    assert(opened.changed === false, 'nothing reads as changed before anything is');
+  }
+  assert((await bridge('POST', '/settings', 'close')).open === false, 'Settings closes');
+  assert((await bridge('GET', '/setup')).shown === false, 'Settings left the setup');
+
+  // the setup again, and out of it with Not Now
+  assert((await bridge('POST', '/setup', 'show choose')).shown, 'the setup can be shown again');
+  assert((await bridge('POST', '/setup', 'notnow')).shown === false, 'Not Now leaves the setup');
 
   // the page, as WebView2 shows it: over its DevTools Protocol, on loopback
   const ui = `http://127.0.0.1:${settings.port}/`;
@@ -163,12 +196,16 @@ if (mode === 'running') {
   assert(page.platform === 'windows', "window.cratedigShell.platform is 'windows'");
   assert(page.channel, 'the page has the WebView2 channel');
   assert(page.token, 'the login was in session storage before the page ran');
-  for (const offer of ['sections', 'showInFinder', 'logOut', 'restartServer', 'dropFiles']) {
+  for (const offer of ['sections', 'showInFinder', 'logOut', 'restartServer', 'dropFiles', 'openSettings']) {
     assert(page.offers?.includes(offer), `the shell offers ${offer}`);
   }
 
   const window = await bridge('GET', '/window');
   assert(window.open && window.page, 'the window is open with its page');
+
+  // nothing the setup or Settings drew threw: the app logs what it catches at the top
+  const log = await readFile(join(home, 'logs', 'cratedig-shell.log'), 'utf8');
+  assert(!log.includes('unhandled:'), "the app's log has no unhandled error");
 } else {
   const pid = Number(await readFile(pidFile, 'utf8'));
   const answer = await bridge('POST', '/quit');

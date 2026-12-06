@@ -50,7 +50,7 @@ namespace Cratedig.Shell;
 ///     running in the notification area, so downloads and the user's shares carry on; Quit, from the icon's menu,
 ///     stops everything. As the Mac's AppDelegate.swift.
 /// </summary>
-internal sealed class AppShell
+internal sealed partial class AppShell
 {
     private readonly Application app;
     private Paths paths = null!;
@@ -92,7 +92,7 @@ internal sealed class AppShell
         window.Closing += WindowClosing;
         window.ShowAndActivate();
 
-        tray = new Tray(open: ShowMainWindow, quit: Quit);
+        tray = new Tray(open: ShowMainWindow, quit: Quit, settings: () => ShowSettings(null));
         instance.Listen(() => Dispatcher.InvokeAsync(ShowMainWindow));
 
         // for automated testing only: see DebugBridge
@@ -121,6 +121,9 @@ internal sealed class AppShell
             tray.Status = "Settings could not be read";
             return;
         }
+
+        SettingsTheme.Apply(settings.AppearanceChosen);
+        setupPending = !settings.SetupComplete;
 
         try
         {
@@ -158,7 +161,8 @@ internal sealed class AppShell
         switch (state)
         {
             case ServerState.Starting:
-                if (window.IsVisible)
+                // the setup stays on screen while the server restarts under it
+                if (setup is null && window.IsVisible)
                 {
                     window.ShowStatus("Starting cratedig…");
                 }
@@ -166,13 +170,20 @@ internal sealed class AppShell
                 tray.Status = "Starting…";
                 break;
             case ServerState.Running:
-                if (window.IsVisible)
+                if (setupPending)
+                {
+                    // the first run: the setup, once, when the server first answers
+                    setupPending = false;
+                    ShowSetup();
+                }
+                else if (setup is null && window.IsVisible)
                 {
                     OpenPage();
                 }
 
                 break;
             case ServerState.Failed:
+                setup = null;
                 window.ShowStatus(server!.Failure ?? "cratedig's server stopped.", busy: false);
                 window.ShowAndActivate();
                 tray.Status = "Stopped";
@@ -244,13 +255,14 @@ internal sealed class AppShell
 
     private async Task CheckStatusAsync()
     {
-        if (server is not { State: ServerState.Running } running)
+        // not while the setup is on screen: it watches the sign-in itself
+        if (server is not { State: ServerState.Running } running || setup is not null)
         {
             return;
         }
 
         var status = await running.Api.StatusAsync();
-        if (status is null || quitting)
+        if (status is null || quitting || setup is not null)
         {
             return;
         }
@@ -264,8 +276,11 @@ internal sealed class AppShell
     {
         switch (action)
         {
-            case BannerAction.ShowSettingsFile:
-                Explorer.Select(paths.SettingsFile);
+            case BannerAction.OpenAccountSettings:
+                ShowSettings(SettingsTab.Account);
+                break;
+            case BannerAction.UseAnotherAccount:
+                UseAnotherAccount();
                 break;
             case BannerAction.SignInAgain when server is not null:
                 await server.Api.ReconnectAsync();
@@ -289,6 +304,9 @@ internal sealed class AppShell
                 }
 
                 break;
+            case PageRequest.OpenSettings:
+                ShowSettings(null);
+                break;
             case PageRequest.LogOut:
                 ConfirmLogOut();
                 break;
@@ -301,10 +319,7 @@ internal sealed class AppShell
         }
     }
 
-    /// <summary>
-    ///     Starts the server again, with the settings as saved: until the app has Settings of its own, the file is where
-    ///     they change.
-    /// </summary>
+    /// <summary>Starts the server again, with the settings as saved.</summary>
     private async void Restart(string message)
     {
         if (server is null)
@@ -322,7 +337,7 @@ internal sealed class AppShell
         var answer = Dialogs.Ask(
             Owner,
             "Log out of Soulseek?",
-            "cratedig forgets the account on this computer and starts again without one. Your downloads and shared folders stay as they are.",
+            "cratedig forgets the account on this computer and goes back to its first screen, where you can sign in again or create an account. Your downloads and shared folders stay as they are.",
             "Log Out",
             "Cancel");
 
@@ -346,7 +361,7 @@ internal sealed class AppShell
             return;
         }
 
-        Restart("Logging out…");
+        LoggedOut(signedOut);
     }
 
     /// <summary>
@@ -383,9 +398,7 @@ internal sealed class AppShell
                 window.Find();
                 break;
             case ShortcutAction.Settings:
-                // the app's own Settings comes in a later slice (docs/plans/windows-app.md, W5); until then the
-                // server's, which the page's menu offers too
-                window.OpenSection("/system");
+                ShowSettings(null);
                 break;
             case ShortcutAction.Reload:
                 window.Reload();
@@ -407,7 +420,12 @@ internal sealed class AppShell
 
         var reopening = !window.IsVisible;
         window.ShowAndActivate();
-        if (reopening && server is { State: ServerState.Running })
+        if (setup is not null)
+        {
+            // closing the window let go of the setup's screen with the rest
+            window.ShowView(setup);
+        }
+        else if (reopening && server is { State: ServerState.Running })
         {
             OpenPage();
         }
@@ -499,7 +517,8 @@ internal sealed class AppShell
     ///         <item><c>POST /media</c>: passed to the page's <c>cratedigMedia</c> where it listens (it does only where the shell takes Now Playing, which this one does not).</item>
     ///         <item><c>GET /nowplaying</c>: the shell has no Now Playing; the page keeps its own Media Session.</item>
     ///         <item><c>GET /window</c>, <c>POST /window</c> (<c>close</c> or <c>open</c>): the window, its page, WebView2's browser process.</item>
-    ///         <item><c>POST /notify</c> and <c>POST /settings</c>: not in this version (notifications and Settings come later).</item>
+    ///         <item><c>GET</c> and <c>POST /setup</c>, <c>GET</c> and <c>POST /settings</c>: the setup and Settings (SettingsWiring.cs).</item>
+    ///         <item><c>POST /notify</c>: not in this version (notifications come later).</item>
     ///         <item>Windows only: <c>GET /server</c>, the server's state, process and job; <c>POST /quit</c>, Quit as the icon's menu does.</item>
     ///     </list>
     /// </remarks>
@@ -547,8 +566,13 @@ internal sealed class AppShell
             case ("POST", "/quit"):
                 _ = Dispatcher.InvokeAsync(Quit, DispatcherPriority.Background);
                 return DebugResponse.Ok(new JsonObject { ["quitting"] = true, ["server"] = DescribeServer() });
-            case ("POST", "/notify"):
+            case ("GET", "/setup"):
+            case ("POST", "/setup"):
+                return DebugSetup(request.Method, body);
+            case ("GET", "/settings"):
             case ("POST", "/settings"):
+                return DebugSettings(request.Method, body);
+            case ("POST", "/notify"):
                 return DebugResponse.Error(501, "not in this version of the Windows app");
             default:
                 return DebugResponse.Error(404, $"unknown: {request.Method} {request.Path}");
@@ -562,6 +586,7 @@ internal sealed class AppShell
         ["page"] = window.HasPage,
         ["webProcess"] = window.BrowserProcessId is uint id ? id : null,
         ["banner"] = window.BannerMessage,
+        ["setup"] = setup?.StepName,
         ["devToolsPort"] = window.DevToolsPort,
         ["status"] = tray.Status,
     };

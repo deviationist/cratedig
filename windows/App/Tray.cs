@@ -38,14 +38,14 @@ namespace Cratedig.Shell;
 
 /// <summary>
 ///     The notification area icon, Windows' equivalent of the Mac's menu bar item: a click opens the window, and its
-///     menu has the status line, Open and Quit. Windows 11 puts a new icon in the overflow at first.
+///     menu has the status line, Open, Settings and Quit. Windows 11 puts a new icon in the overflow at first.
 /// </summary>
 internal sealed class Tray : IDisposable
 {
     private readonly NotifyIcon icon;
     private readonly ToolStripMenuItem status = new("Starting…") { Enabled = false };
 
-    public Tray(Action open, Action quit)
+    public Tray(Action open, Action quit, Action? settings = null)
     {
         var menu = new ContextMenuStrip();
         menu.Items.Add(status);
@@ -54,6 +54,11 @@ internal sealed class Tray : IDisposable
         var openItem = new ToolStripMenuItem("Open cratedig", null, (_, _) => open());
         openItem.Font = new Font(openItem.Font, FontStyle.Bold);
         menu.Items.Add(openItem);
+        if (settings is not null)
+        {
+            menu.Items.Add(new ToolStripMenuItem("Settings\u2026", null, (_, _) => settings()));
+        }
+
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Quit cratedig", null, (_, _) => quit()));
 

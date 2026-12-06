@@ -206,7 +206,7 @@ internal sealed class ServerController : IDisposable
             inherited[(string)entry.Key] = entry.Value as string ?? string.Empty;
         }
 
-        return ServerEnvironment.Build(Settings, paths, Downloads, inherited, TimeZones.Iana(TimeZoneInfo.Local), File.Exists);
+        return ServerEnvironment.Build(Settings, paths, Downloads, inherited, TimeZones.Iana(TimeZoneInfo.Local, RegionInfo.CurrentRegion.TwoLetterISORegionName), File.Exists);
     }
 
     private async Task WaitUntilHealthyAsync(Process started)
