@@ -4,12 +4,13 @@ import { useEffect } from 'react';
 import { useHistory } from 'react-router-dom';
 
 /**
- * The page's side of the Mac app's Go menu (lib/desktopApp): tells the app
+ * The page's side of a desktop app's Go menu (lib/desktopApp): tells the app
  * the menu's sections, again when they change (Shared comes and goes with
  * share links), and opens the one the app asks for, without loading the page
- * again. And of its title bar: the menu is the window's header there. And
- * of its notifications: whether the Mac allows them, for the page's toasts
- * (lib/toast). Draws nothing, and in a browser does nothing.
+ * again. And of the Mac app's title bar: the menu is the window's header
+ * there. And of its notifications: whether the system allows them, for the
+ * page's toasts (lib/toast). Each only where the app takes it. Draws
+ * nothing, and in a browser does nothing.
  */
 const MacAppBridge = ({ options }) => {
   const history = useHistory();
@@ -17,13 +18,13 @@ const MacAppBridge = ({ options }) => {
   const listed = JSON.stringify(items);
 
   useEffect(() => {
-    if (desktopApp.inMacApp()) {
+    if (desktopApp.offers('sections')) {
       desktopApp.offerSections(JSON.parse(listed));
     }
   }, [listed]);
 
   useEffect(() => {
-    if (!desktopApp.inMacApp()) {
+    if (!desktopApp.offers('sections')) {
       return undefined;
     }
 
@@ -32,9 +33,10 @@ const MacAppBridge = ({ options }) => {
     );
   }, [history]);
 
-  // Find (⌘F): the search field, on the list of searches, ready to type in
+  // Find (⌘F, Ctrl+F): the search field, on the list of searches, ready to
+  // type in
   useEffect(() => {
-    if (!desktopApp.inMacApp()) {
+    if (!desktopApp.inDesktopApp()) {
       return undefined;
     }
 
@@ -48,17 +50,22 @@ const MacAppBridge = ({ options }) => {
     });
   }, [history]);
 
-  // whether the Mac allows the app's notifications, for toasts said while the
-  // window is not in focus (lib/toast)
+  // whether the system allows the app's notifications, for toasts said while
+  // the window is not in focus (lib/toast)
   useEffect(
     () =>
-      desktopApp.inMacApp() ? desktopApp.listenForNotifications() : undefined,
+      desktopApp.offers('notifications')
+        ? desktopApp.listenForNotifications()
+        : undefined,
     [],
   );
 
-  // a download's name dragged out to Finder (lib/desktopApp)
+  // a download's name dragged out to Finder or Explorer (lib/desktopApp)
   useEffect(
-    () => (desktopApp.inMacApp() ? desktopApp.listenForFileDrags() : undefined),
+    () =>
+      desktopApp.offers('dragFile')
+        ? desktopApp.listenForFileDrags()
+        : undefined,
     [],
   );
 
@@ -67,7 +74,7 @@ const MacAppBridge = ({ options }) => {
   // beside the menu, so the menu is there
   useEffect(() => {
     const header = document.querySelector('.ui.sidebar.navigation');
-    if (!desktopApp.inMacApp() || !header) {
+    if (!desktopApp.offers('window') || !header) {
       return undefined;
     }
 

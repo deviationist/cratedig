@@ -1,3 +1,5 @@
+import { offers, post as postToApp } from '../desktopApp';
+
 /*
  * The Mac app's player, in the shape of an <audio> element.
  *
@@ -23,9 +25,10 @@
  * player names when it asks for the file as it is. The app reads that in place
  * where it is inside the downloads folder, and otherwise what `src` sends.
  *
- * The app offers it by setting `window.cratedigNativeAudio` before the page
- * loads; without that, the page plays through its own <audio>, as in a
- * browser.
+ * The app offers it by listing `audio` in what it takes
+ * (`window.cratedigShell`, lib/desktopApp.js; a Mac app older than that set
+ * `window.cratedigNativeAudio`); without that, the page plays through its own
+ * <audio>, as in a browser.
  */
 
 // what AVFoundation plays of the formats the server sends as they are; Ogg and
@@ -38,13 +41,12 @@ const PLAYS = new Set([
   'audio/wav',
 ]);
 
-const channel = () => window.webkit?.messageHandlers?.cratedig;
-
 /**
- * Whether the app plays the page's tracks.
+ * Whether the app plays the page's tracks: where it takes `audio`
+ * (lib/desktopApp.js). The Windows app does not, so there the page plays
+ * through its own <audio>, as in a browser.
  */
-export const hasNativeAudio = () =>
-  Boolean(channel()) && window.cratedigNativeAudio === true;
+export const hasNativeAudio = () => offers('audio');
 
 const SILENCE = [0, 0];
 
@@ -53,7 +55,7 @@ const SILENCE = [0, 0];
 const TIME_UPDATE_MS = 250;
 
 export class NativeAudio extends EventTarget {
-  constructor(post = (message) => channel()?.postMessage(message)) {
+  constructor(post = (message) => postToApp(message)) {
     super();
     this.post = (message) => post({ action: 'audio', ...message });
     this.source = '';

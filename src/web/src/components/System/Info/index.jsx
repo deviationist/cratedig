@@ -1,5 +1,10 @@
 import { getVersion, restart, shutdown } from '../../../lib/application';
-import { inMacApp, logOut, restartServer } from '../../../lib/desktopApp';
+import {
+  inDesktopApp,
+  logOut,
+  offers,
+  restartServer,
+} from '../../../lib/desktopApp';
 import {
   CodeEditor,
   LoaderSegment,
@@ -52,12 +57,12 @@ const Info = ({ state, theme }) => {
             Get Privileges
           </ShrinkableButton>
         </div>
-        {inMacApp() ? (
-          // in the Mac app: quitting it stops the server, and Settings
+        {inDesktopApp() ? (
+          // in a desktop app: quitting it stops the server, and Settings
           // restarts it when it has to, so Log Out in place of Shut Down; and
           // Restart only for an option that needs it, done by the app
           <>
-            {pendingRestart && (
+            {pendingRestart && offers('restartServer') && (
               <ShrinkableButton
                 color="yellow"
                 disabled={!contents}
@@ -68,14 +73,16 @@ const Info = ({ state, theme }) => {
                 Restart
               </ShrinkableButton>
             )}
-            <ShrinkableButton
-              disabled={!contents}
-              icon="sign out"
-              mediaQuery="(max-width: 686px)"
-              onClick={logOut}
-            >
-              Log Out
-            </ShrinkableButton>
+            {offers('logOut') && (
+              <ShrinkableButton
+                disabled={!contents}
+                icon="sign out"
+                mediaQuery="(max-width: 686px)"
+                onClick={logOut}
+              >
+                Log Out
+              </ShrinkableButton>
+            )}
           </>
         ) : (
           <>

@@ -78,6 +78,13 @@ private struct BannerView: View {
 private final class PageMessages: NSObject, WKScriptMessageHandler {
     static let name = "cratedig"
 
+    /// The actions below that the page may ask for, which it is told at document start (`window.cratedigShell`,
+    /// src/web/src/lib/desktopApp.js) and checks one by one. `console` is the debug bridge's own, not offered.
+    static let offers = [
+        "showInFinder", "dragFile", "sections", "nowPlaying", "audio", "window", "chooseFiles", "chooseFolder",
+        "conversionsEnded", "notify", "notifications", "openSettings", "logOut", "restartServer",
+    ]
+
     private weak var window: MainWindow?
 
     init(_ window: MainWindow) {
@@ -390,8 +397,11 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
         // the page keeps its login under this key (src/web/src/config.js); session storage, as a login that is not
         // remembered is, so it goes with the web view. And the app plays the page's tracks
-        // (src/web/src/lib/player/nativeAudio.js)
-        let inject = "sessionStorage.setItem('slskd-token', \(javaScriptString(token))); window.cratedigNativeAudio = true;"
+        // (src/web/src/lib/player/nativeAudio.js; `cratedigNativeAudio` for a page from before `cratedigShell`). And
+        // what the app is and takes (src/web/src/lib/desktopApp.js)
+        let offers = PageMessages.offers.map { javaScriptString($0) }.joined(separator: ", ")
+        let inject = "sessionStorage.setItem('slskd-token', \(javaScriptString(token))); window.cratedigNativeAudio = true; "
+            + "window.cratedigShell = { platform: 'mac', offers: [\(offers)] };"
         configuration.userContentController.addUserScript(
             WKUserScript(source: inject, injectionTime: .atDocumentStart, forMainFrameOnly: true))
 

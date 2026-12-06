@@ -78,7 +78,7 @@ why. File names are the Mac's, in `macos/Sources/cratedig/`.
 | Quit stops the server (SIGTERM, then waits) | Windows equivalent: `DELETE /api/v0/application` with the window's token (the server's own Shut Down: it cancels, stops, and exits within half a second), then wait up to 10 seconds, then end the job | Windows has no SIGTERM to send to a process without a console. Sending a console control event from a GUI parent is fragile; the API is already there and authorised. |
 | Restart after a crash, three times in five minutes; failures shown with the last lines | Carried over | Same rules. |
 | Fixed UI port (5030 when free), web login, JWT key in `desktop.json` | Carried over | The port check binds as the server would, which also catches ranges Windows reserves for Hyper-V and WSL (bind refused although nothing listens). |
-| The window logged in: token into `sessionStorage` before any script | Carried over: `CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync` | Same injected line, plus `window.cratedigShell` (see *The page's contract*). |
+| The window logged in: token into `sessionStorage` before any script | Carried over: `CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync` | Same injected line, with `window.cratedigShell` for Windows (see *The page's contract*). |
 | Closing the window destroys the web view; the server keeps running | Carried over: the WebView2 control is disposed; WebView2's browser process ends shortly after the last view goes | To measure as the Mac's Phase 0 did: memory with the window open and closed. |
 | Only the UI opens in the window; other sites go to the browser; `data:`, `blob:`, `file:` not opened | Carried over: `NavigationStarting` and `NewWindowRequested` cancel anything not at the server's scheme, host and port; `http`, `https` and `mailto` go to the default handler through `ShellExecute` | |
 | Page messages listened to from the main frame and the server's origin only | Carried over: `CoreWebView2.WebMessageReceived` fires for the top-level document only (frames have their own event, never subscribed); `e.Source` checked against the server's origin | |
@@ -137,8 +137,8 @@ WebView2 158 on Windows 11, with a test page, driven over remote desktop.
 | Dock badge (`DockBadge.swift`) | Windows equivalent: a number over the taskbar button (WPF's `TaskbarItemInfo.Overlay`), and in the notification area icon's tooltip | Only while the window exists; the tooltip always. |
 | Dock bounce on a refusal | Windows equivalent: `FlashWindowEx` on the taskbar button, or the notification area icon's balloon when the window is closed | |
 | Keeping the computer awake (`KeepAwake.swift`) | Windows equivalent: a power request (`PowerCreateRequest`, `PowerSetRequest` with `PowerRequestSystemRequired`), reason "Transferring files", cleared when nothing moves | Shown to the user in `powercfg /requests`. The display still sleeps; closing a laptop's lid still sleeps it. |
-| Now Playing and the media keys (`NowPlaying.swift`) | To decide in W0. Either WebView2 already lists the page's Media Session in Windows' media overlay and routes the keys to it, and the page keeps its Media Session (no shell code), or the shell does it: `SystemMediaTransportControls` for its window (`SystemMediaTransportControlsInterop.GetForWindow`), fed by the page's `reportNowPlaying`, its buttons passed back through `window.cratedigMedia` | Either way one entry in the overlay, not two. |
-| The native player (`NativeAudio.swift`) | Left out, unless W0 argues for it (open question 4) | On the Mac it exists for two WebKit faults: a second, dead Now Playing row, and a gap at every rate change. Chromium has no rate-change gap, and the page's browser path (its own `<audio>`, Signalsmith for tempo, the Web Audio meter) is what Chrome and Edge users already run. The shell sets no `cratedigNativeAudio`, so the page uses that path. |
+| Now Playing and the media keys (`NowPlaying.swift`) | Decided by W0: WebView2 routes the media keys to the page's Media Session, so the page keeps it and the shell has no code for it. The shell does not offer `nowPlaying` | One entry in the overlay, not two. Had W0 found otherwise, the shell would have used `SystemMediaTransportControls` for its window, fed by `reportNowPlaying`. |
+| The native player (`NativeAudio.swift`) | Left out, unless W0 argues for it (open question 4) | On the Mac it exists for two WebKit faults: a second, dead Now Playing row, and a gap at every rate change. Chromium has no rate-change gap, and the page's browser path (its own `<audio>`, Signalsmith for tempo, the Web Audio meter) is what Chrome and Edge users already run. The shell does not offer `audio`, so the page uses that path. |
 | Router port mapping (`PortMapper.swift`) | Windows equivalent: Mono.Nat (UPnP IGD and NAT-PMP; no PCP) | Same statuses and wording: open, not supported, switched off, double NAT, no answer, through a VPN. Mapped with a lifetime and renewed; removed on Quit. Double NAT from the external address it reports (private or `100.64.0.0/10`); VPN from the interface the default route uses (`NetworkInterfaceType.Ppp`, `Tunnel`, or a known VPN adapter description). |
 | Listening port chosen once from 50301-50399 | Carried over | Same reasons. |
 | Sparkle updates (`Updater.swift`) | Windows equivalent: Velopack | See *Installer and updates*. |
@@ -198,46 +198,74 @@ What the server itself still needs on Windows (W1):
 
 ## The page's contract
 
-Today the page finds the Mac app by `window.webkit.messageHandlers.cratedig`
-(`src/web/src/lib/desktopApp.js` and `src/web/src/lib/player/nativeAudio.js`
-each have their own `channel()`), calls it `inMacApp()`, and assumes every
-Mac feature is there. The shell calls back through `window.cratedig*`
-functions (`cratedigGo`, `cratedigMedia`, `cratedigFind`, `cratedigAudio`,
-`cratedigConvertFiles`, `cratedigFilesOver`, `cratedigFolderChosen`,
-`cratedigHeader`) and sets `window.cratedigNativeAudio`.
+The page finds its app through one channel and asks the app, request by
+request, whether it takes one. All of it is in
+`src/web/src/lib/desktopApp.js`; `nativeAudio.js` uses the same channel. The
+shell calls back through `window.cratedig*` functions (`cratedigGo`,
+`cratedigMedia`, `cratedigFind`, `cratedigAudio`, `cratedigConvertFiles`,
+`cratedigFilesOver`, `cratedigFolderChosen`, `cratedigNotifications`,
+`cratedigNotified`, `cratedigHeader`).
 
 The Windows shell keeps every message and every callback as it is. The
-changes, all in the web UI and all in W3:
+contract, from W3:
 
-1. **One channel for both shells.** `desktopApp.js` exports `channel()`:
+1. **One channel for both shells.** `channel()` is
    `window.webkit?.messageHandlers?.cratedig` or, where that is absent,
-   `window.chrome?.webview`. Both have `postMessage(object)`; WebView2
-   delivers the object as JSON. `nativeAudio.js` imports it instead of its own.
-   A plain Edge or Chrome tab has no `chrome.webview`, so a browser stays a
-   browser.
-2. **The shell says what it is and what it offers**, at document start:
-   `window.cratedigShell = { platform: 'windows', offers: [...] }`, listing
-   the actions it takes (`showInFinder`, `dragFile`, `sections`,
-   `nowPlaying`, `chooseFiles`, `chooseFolder`, `dropFiles`, ...). The Mac
-   shell sets the same in a small follow-up; until it does, a page in the
-   Mac app assumes today's full Mac set. `inMacApp()` becomes
-   `inDesktopApp()`, and each feature checks `offers(action)` rather than
-   being in the app.
-3. **Words per platform**: "Show in Finder" becomes "Show in folder" on
-   Windows (`ShowInFinderButton.jsx`, `TransferDetails.jsx`,
-   `ConvertFiles.jsx`); "works in the cratedig Mac app" becomes "works in
-   the cratedig app" (`ConvertPage.jsx`). The message names stay as they are,
-   as they are the contract, not words anyone reads.
-4. **Media Session** stays on in the page where the shell does not offer
-   `nowPlaying` (`PlayerBar.jsx` turns it off for any app today).
-5. **Dropped files on Windows** (above): the page listens for `drop` on the
-   document when the shell offers `dropFiles`, and posts the files with
-   `postMessageWithAdditionalObjects`.
-6. **The theme** follows the system in either app (`App.jsx`,
-   `savedTheme`).
+   `window.chrome?.webview`; `post(message)` sends on it. Both take
+   `postMessage(object)`; WebView2 delivers the object as JSON. A plain Edge
+   or Chrome tab has no `chrome.webview`, so a browser stays a browser.
+2. **The shell says what it is and what it takes**, at document start:
+   `window.cratedigShell = { platform: 'mac' | 'windows', offers: [...] }`,
+   `offers` listing the `action` names its message handler takes. The page
+   reads it with `shell()`, `platform()`, `inDesktopApp()` (any shell) and
+   `offers(name)`, and each feature checks its own request:
 
-Tests: the existing `desktopApp.test.js` cases run once with a WebKit
-channel and once with a WebView2 one; a browser with neither offers nothing.
+   | Request | Mac | Windows | What the page offers with it |
+   |---|---|---|---|
+   | `showInFinder` | yes | yes | Show in Finder, Show in folder |
+   | `dragFile` | yes | yes | A download's name dragged out |
+   | `sections` | yes | yes | The Go menu, and `cratedigGo` |
+   | `nowPlaying` | yes | no | The shell's Now Playing and `cratedigMedia`, in place of the page's Media Session |
+   | `audio` | yes | no | The shell's player (`nativeAudio.js`) |
+   | `window` | yes | no | The page's menu as the title bar |
+   | `chooseFiles` | yes | yes | Convert in the menu, Choose Files |
+   | `chooseFolder` | yes | yes | The folder for the copies |
+   | `dropFiles` | no | yes | The page's own drop target, files sent with `postMessageWithAdditionalObjects` |
+   | `conversionsEnded`, `notify`, `notifications` | yes | yes | Toasts as notifications |
+   | `openSettings` | yes | yes | Settings in the menu opens the shell's |
+   | `logOut`, `restartServer` | yes | yes | Log Out and Restart on the System page |
+
+   The Mac shell sets it (`PageMessages.offers` in `MainWindow.swift`), and
+   still sets `window.cratedigNativeAudio` for a page from before. A page in
+   a Mac shell that declares nothing (an older app) takes the WebKit channel
+   as the Mac with every request it took then, `audio` only where
+   `cratedigNativeAudio` is set. A WebView2 that declares nothing, or a
+   declaration with no channel, is a browser. Being in either app at all
+   (`inDesktopApp()`) decides only what any shell changes: the theme follows
+   the system (`App.jsx`, `savedTheme`), no theme toggle, the back link,
+   Find (`cratedigFind`), no Shut Down.
+3. **Words per platform** (`shellWords()`): "Show in Finder" is "Show in
+   folder" on Windows, "Show the copy in Finder" is "Show the copy in
+   Explorer", and "this Mac" is "this computer"; outside the app, "works in
+   the cratedig Mac app" is "works in the cratedig app". The message names
+   stay as they are (`showInFinder`), as they are the contract, not words
+   anyone reads.
+4. **Media Session** follows `offers('nowPlaying')`, not the platform: where
+   the shell takes Now Playing (the Mac), the page reports to it and hears
+   its commands; elsewhere (Windows, a browser) the page keeps its own Media
+   Session, which W0 measured working in WebView2.
+5. **Dropped files on Windows**: where the shell takes `dropFiles` and its
+   channel has `postMessageWithAdditionalObjects`, and the server converts
+   such files, the page listens for drags of files on the document, drives
+   its own drop target, and sends the dropped `File` objects with
+   `chrome.webview.postMessageWithAdditionalObjects({ action: 'dropFiles' },
+   files)`. The shell reads each `CoreWebView2File.Path`, checks it as the
+   Mac's `droppedFiles` does, and answers through `cratedigConvertFiles`, as
+   on the Mac. The Mac keeps its own drop handling.
+
+Tests: `desktopApp.test.js` covers the Mac channel, an older Mac shell, the
+WebView2 channel and a browser; `ConvertFiles.test.jsx` the drop on Windows
+and its words; `Tempo.test.jsx` the Media Session in the Windows app.
 
 ## Where things live
 

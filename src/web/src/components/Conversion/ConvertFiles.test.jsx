@@ -443,4 +443,135 @@ describe('ConvertFiles', () => {
 
     expect(window.cratedigConvertFiles).toBeUndefined();
   });
+
+  describe('in the Windows app', () => {
+    let postMessageWithAdditionalObjects;
+
+    // eslint-disable-next-line unicorn/consistent-function-scoping
+    const drag = (type, files = []) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', {
+        value: { dropEffect: 'none', files, types: ['Files'] },
+      });
+      act(() => {
+        document.body.dispatchEvent(event);
+      });
+      return event;
+    };
+
+    beforeEach(() => {
+      delete window.webkit;
+      postMessageWithAdditionalObjects = jest.fn();
+      window.chrome = {
+        webview: { postMessage, postMessageWithAdditionalObjects },
+      };
+      window.cratedigShell = {
+        offers: ['showInFinder', 'chooseFiles', 'chooseFolder', 'dropFiles'],
+        platform: 'windows',
+      };
+    });
+
+    afterEach(() => {
+      delete window.chrome;
+      delete window.cratedigShell;
+    });
+
+    it('takes a drop itself, sends the files, and opens the dialog with what the app answers', async () => {
+      expect.hasAssertions();
+
+      await act(async () => {
+        ReactDOM.render(
+          <ConvertFiles
+            options={{
+              transfers: {
+                conversion: { ...OPTIONS.transfers.conversion, files: true },
+              },
+            }}
+          />,
+          container,
+        );
+      });
+
+      expect(drag('dragenter').defaultPrevented).toBe(true);
+      expect(document.body.textContent).toContain('Drop to convert');
+
+      const one = new File(['x'], 'One.flac');
+      expect(drag('drop', [one]).defaultPrevented).toBe(true);
+      expect(document.body.textContent).not.toContain('Drop to convert');
+      expect(postMessageWithAdditionalObjects).toHaveBeenCalledWith(
+        { action: 'dropFiles' },
+        [one],
+      );
+
+      await act(async () =>
+        window.cratedigConvertFiles({
+          files: [{ id: 'one', name: 'One.flac', path: 'C:\\Music\\One.flac' }],
+          refused: [],
+        }),
+      );
+      await settle();
+
+      expect(document.body.querySelector('.conversion-dialog')).not.toBeNull();
+      expect(document.body.textContent).toContain('One.flac');
+    });
+
+    it('takes no drop while the server converts no such files', async () => {
+      expect.hasAssertions();
+
+      await render();
+
+      expect(drag('dragenter').defaultPrevented).toBe(false);
+      expect(document.body.textContent).not.toContain('Drop to convert');
+    });
+
+    it('says Show in folder, and Explorer in its tooltips', () => {
+      expect.hasAssertions();
+
+      act(() => {
+        ReactDOM.render(
+          <ul>
+            <ProgressRow
+              file={{
+                conversion: { output: 'D:\\Out\\A.aiff', state: 'done' },
+                copyExists: true,
+                id: 'a',
+                name: 'A.flac',
+                originalExists: true,
+                path: 'C:\\Music\\A.flac',
+              }}
+              timing
+            />
+          </ul>,
+          container,
+        );
+      });
+
+      const [copy, original] = container.querySelectorAll('button');
+
+      expect(copy.title).toBe('Show the copy in Explorer: D:\\Out\\A.aiff');
+      expect(original.title).toBe(
+        'Show the original in Explorer: C:\\Music\\A.flac',
+      );
+
+      act(() => {
+        ReactDOM.render(
+          <ul>
+            <ProgressRow
+              file={{
+                conversion: { output: 'D:\\Out\\A.aiff', state: 'done' },
+                copyExists: true,
+                id: 'a',
+                name: 'A.flac',
+              }}
+            />
+          </ul>,
+          container,
+        );
+      });
+
+      expect(container.querySelector('button').textContent).toBe(
+        'Show in folder',
+      );
+    });
+  });
 });

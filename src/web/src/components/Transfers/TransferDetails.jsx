@@ -126,7 +126,7 @@ const History = ({ blocks }) => (
 );
 
 /**
- * What can be done with one copy: show it in Finder in the Mac app, download
+ * What can be done with one copy: show it in its folder in the app, download
  * it in a browser where retrieval is on, or nothing where it is gone.
  * @param {object} params
  * @param {object} params.copy - The copy, as `copyBlocks` gives it.
@@ -141,12 +141,12 @@ const CopyAction = ({ copy, file, retrievalEnabled }) => {
     return <span className="transfer-history-gone">moved or deleted</span>;
   }
 
-  if (desktopApp.canShowInFinder()) {
+  if (desktopApp.offers('showInFinder')) {
     return (
       <Button
         basic
         compact
-        content="Show in Finder"
+        content={desktopApp.shellWords().showFile}
         icon="folder open outline"
         onClick={() => desktopApp.showInFinder(copy.path)}
         size="mini"

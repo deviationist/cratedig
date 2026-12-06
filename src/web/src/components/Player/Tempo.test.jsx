@@ -1657,6 +1657,48 @@ describe('the tempo control on the bar', () => {
 
       expect(reports.at(-1).state.rate).toBeCloseTo(0.96);
     });
+
+    it('in the Windows app, which leaves Now Playing to the page, tells the Media Session and not the app', async () => {
+      expect.hasAssertions();
+      const postMessage = jest.fn();
+      const setPositionState = jest.fn();
+      window.chrome = { webview: { postMessage } };
+      window.cratedigShell = {
+        offers: ['showInFinder', 'sections', 'dropFiles'],
+        platform: 'windows',
+      };
+      Object.defineProperty(window.navigator, 'mediaSession', {
+        configurable: true,
+        value: { setActionHandler() {}, setPositionState },
+      });
+
+      try {
+        localStorage.setItem(TEMPO_KEY, 'on');
+        await render();
+        await play(0);
+        Object.defineProperty(audio(), 'duration', {
+          configurable: true,
+          value: 300,
+        });
+        await openPanel();
+        await move(4);
+
+        expect(setPositionState).toHaveBeenLastCalledWith({
+          duration: 300,
+          playbackRate: 1.04,
+          position: 0,
+        });
+        expect(
+          postMessage.mock.calls.filter(([message]) =>
+            ['audio', 'nowPlaying'].includes(message.action),
+          ),
+        ).toEqual([]);
+      } finally {
+        delete window.navigator.mediaSession;
+        delete window.chrome;
+        delete window.cratedigShell;
+      }
+    });
   });
 
   describe('a finger’s size', () => {

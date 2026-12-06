@@ -1,11 +1,13 @@
 import * as conversion from '../../lib/conversion';
 import * as watch from '../../lib/conversionWatch';
 import {
-  canShowInFinder,
   conversionsEndedNote,
-  inMacApp,
+  listenForDroppedFiles,
   listenForFilesToConvert,
+  offers,
+  shellWords,
   showInFinder,
+  takesFilesToConvert,
 } from '../../lib/desktopApp';
 import { toast } from '../../lib/toast';
 import { getFileName } from '../../lib/util';
@@ -97,9 +99,9 @@ export const sentFrom = (responses) => {
 };
 
 /**
- * A Show in Finder button for one file. Where the server says the file is gone
- * (`exists` is false), the button is off and says why on hover; it never opens
- * Finder on a missing path.
+ * A Show in Finder (or Show in folder) button for one file. Where the server
+ * says the file is gone (`exists` is false), the button is off and says why on
+ * hover; it never opens the file manager on a missing path.
  * @param {object} params
  * @param {boolean} [params.exists] - Whether the file is still there; unknown counts as there.
  * @param {string} params.path - The file's path.
@@ -134,7 +136,8 @@ const FinderButton = ({
 
 /**
  * One file's line: its name, where its conversion stands with a bar while it
- * converts, the reason where it failed, and Show in Finder for the copy.
+ * converts, the reason where it failed, and Show in Finder (or folder) for the
+ * copy.
  * A file that has just finished keeps its full bar for `HOLD_MS` before the
  * line shows it done; a failure shows at once.
  * @param {object} params
@@ -154,6 +157,7 @@ export const ProgressRow = ({ file, timing = false }) => {
   const shown = conversion.describeStatus({ status });
   const done = status?.state === 'done' && status.output;
   const converting = status?.state === 'converting';
+  const words = shellWords();
 
   return (
     <li className="conversion-progress-row">
@@ -196,7 +200,7 @@ export const ProgressRow = ({ file, timing = false }) => {
           </div>
         )}
       </div>
-      {done && canShowInFinder() && (
+      {done && offers('showInFinder') && (
         <Button.Group
           basic
           className="conversion-progress-actions"
@@ -207,17 +211,17 @@ export const ProgressRow = ({ file, timing = false }) => {
             path={status.output}
             tip={
               timing && file.path
-                ? `Show the copy in Finder: ${status.output}`
+                ? `Show the copy ${words.inFileManager}: ${status.output}`
                 : undefined
             }
-            words={timing && file.path ? 'Copy' : 'Show in Finder'}
+            words={timing && file.path ? 'Copy' : words.showFile}
           />
           {timing && file.path && (
             <FinderButton
               exists={file.originalExists}
               icon="file audio outline"
               path={file.path}
-              tip={`Show the original in Finder: ${file.path}`}
+              tip={`Show the original ${words.inFileManager}: ${file.path}`}
               words="Original"
             />
           )}
@@ -277,13 +281,15 @@ export const BatchProgress = ({ ended, files }) => {
 };
 
 /**
- * Files that are not downloads, converted in the Mac app
+ * Files that are not downloads, converted in a desktop app
  * (docs/audio-conversion.md, "Files that are not downloads"): the drop target
  * while files are dragged over the window, the Convert dialog with what was
  * dropped or chosen (on the Convert page, its list takes them instead), and
  * the batch's progress until it is closed. However it is closed, the batch is
  * watched until it ends, and then the app notifies and the page says so.
- * Nothing outside the Mac app.
+ * Nothing outside an app that takes files to convert. Where the page takes
+ * drops itself (the Windows app), it drives the drop target too, while the
+ * server converts such files.
  * @param {object} params
  * @param {object} [params.options] - The server's options, for the dialog.
  * @returns {object} The drop target and the dialogs, while there are any.
@@ -295,7 +301,7 @@ const ConvertFiles = ({ options }) => {
   const batch = useBatch();
 
   useEffect(() => {
-    if (!inMacApp()) return undefined;
+    if (!takesFilesToConvert()) return undefined;
 
     const stopListening = listenForFilesToConvert({
       onFiles: ({ files, refused }) => {
@@ -329,6 +335,14 @@ const ConvertFiles = ({ options }) => {
       stopEnding();
     };
   }, []);
+
+  // files dropped on the window, where the page takes the drop itself and the
+  // app reads the paths (lib/desktopApp): only while the server converts them
+  const takesDrops = conversion.convertsFiles(options);
+  useEffect(
+    () => (takesDrops ? listenForDroppedFiles({ onOver: setOver }) : undefined),
+    [takesDrops],
+  );
 
   const onSent = (responses) => {
     setRows(null);

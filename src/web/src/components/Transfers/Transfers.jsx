@@ -89,8 +89,9 @@ const readStoredSort = (direction) => {
 const CARD_BATCH = 40;
 
 /**
- * The Downloads header's convert button, in the Mac app with conversion on:
- * to the Convert page, where files on the Mac that are not downloads are
+ * The Downloads header's convert button, in an app that takes files to
+ * convert, with conversion on: to the Convert page, where files on the
+ * computer that are not downloads are
  * dropped or chosen.
  * @param {object} params
  * @param {string} params.direction - 'download' or 'upload'.
@@ -100,7 +101,7 @@ const CARD_BATCH = 40;
  */
 const convertFilesFor = ({ direction, history, options }) =>
   direction === 'download' &&
-  desktopApp.inMacApp() &&
+  desktopApp.takesFilesToConvert() &&
   conversionLibrary.convertsFiles(options)
     ? () => history.push(`${urlBase}/convert`)
     : undefined;
