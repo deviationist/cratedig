@@ -100,6 +100,27 @@ public abstract record PageRequest
     ///     <c>postMessageWithAdditionalObjects</c>, and their paths come with the message, not in it.
     /// </summary>
     public sealed record DropFiles : PageRequest;
+
+    /// <summary>A press on a finished download's name: the file a drag out of the window would carry.</summary>
+    public sealed record DragFile(string Path) : PageRequest;
+
+    /// <summary>Convert's Choose Files: the app's file picker.</summary>
+    public sealed record ChooseFiles : PageRequest;
+
+    /// <summary>Convert's "Save to": a folder for the copies, chosen in the app's picker and answered to the page.</summary>
+    public sealed record ChooseFolder : PageRequest;
+
+    /// <summary>
+    ///     Files that are not downloads have all been converted, or have failed: a notification, unless the window is
+    ///     being looked at. With an id, the page shows its own toast only when told the notification was not sent.
+    /// </summary>
+    public sealed record ConversionsEnded(Note.ConversionsEnded Note, string? Id) : PageRequest;
+
+    /// <summary>One of the page's messages (a toast), as a notification in its place: the page is told whether it was sent.</summary>
+    public sealed record Notify(string Id, Note Note) : PageRequest;
+
+    /// <summary>The page asks whether Windows lets the app's notifications through.</summary>
+    public sealed record NotificationsAsked : PageRequest;
 }
 
 /// <summary>The page's messages: which the app takes, and from whom.</summary>
@@ -107,10 +128,13 @@ public static class PageMessages
 {
     /// <summary>
     ///     The requests this shell takes, which it tells the page at document start (<c>window.cratedigShell</c>). The
-    ///     rest of the contract (docs/plans/windows-app.md, "The page's contract") comes with later slices: the file
-    ///     pickers, notifications, Settings and dragging a download out.
+    ///     rest of the contract (docs/plans/windows-app.md, "The page's contract") comes with a later slice: Settings.
     /// </summary>
-    public static readonly IReadOnlyList<string> Offers = ["sections", "showInFinder", "logOut", "restartServer", "dropFiles"];
+    public static readonly IReadOnlyList<string> Offers =
+    [
+        "sections", "showInFinder", "logOut", "restartServer", "dropFiles",
+        "dragFile", "chooseFiles", "chooseFolder", "conversionsEnded", "notify", "notifications",
+    ];
 
     /// <summary>
     ///     The request in <paramref name="json"/> (the message as WebView2 hands it over), or null for anything this
@@ -148,6 +172,21 @@ public static class PageMessages
                     return new PageRequest.RestartServer();
                 case "dropFiles":
                     return new PageRequest.DropFiles();
+                case "dragFile":
+                    return body.TryGetProperty("path", out var dragged) && dragged.ValueKind == JsonValueKind.String
+                        ? new PageRequest.DragFile(dragged.GetString()!)
+                        : null;
+                case "chooseFiles":
+                    return new PageRequest.ChooseFiles();
+                case "chooseFolder":
+                    return new PageRequest.ChooseFolder();
+                case "conversionsEnded":
+                    var ended = Notifications.ConversionsEnded(body);
+                    return new PageRequest.ConversionsEnded(ended.Note, ended.Id);
+                case "notify":
+                    return Notifications.FromPage(body) is { } asked ? new PageRequest.Notify(asked.Id, asked.Note) : null;
+                case "notifications":
+                    return new PageRequest.NotificationsAsked();
                 default:
                     return null;
             }

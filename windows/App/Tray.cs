@@ -33,6 +33,7 @@
 using System;
 using System.Drawing;
 using System.Windows.Forms;
+using Cratedig.Desktop;
 
 namespace Cratedig.Shell;
 
@@ -44,6 +45,7 @@ internal sealed class Tray : IDisposable
 {
     private readonly NotifyIcon icon;
     private readonly ToolStripMenuItem status = new("Starting…") { Enabled = false };
+    private int unread;
 
     public Tray(Action open, Action quit)
     {
@@ -82,12 +84,28 @@ internal sealed class Tray : IDisposable
         set
         {
             status.Text = value;
-            var tip = $"cratedig: {value}";
-            icon.Text = tip.Length > 127 ? tip[..127] : tip;
+            icon.Text = TaskbarBadge.Tooltip(value, unread);
         }
     }
 
-    /// <summary>A note from the icon, once: cratedig keeps running there with its window closed.</summary>
+    /// <summary>
+    ///     Private messages not yet read, in the icon's tooltip: the taskbar button's number shows only while the
+    ///     window has a button.
+    /// </summary>
+    public int Unread
+    {
+        get => unread;
+        set
+        {
+            if (unread != value)
+            {
+                unread = value;
+                icon.Text = TaskbarBadge.Tooltip(Status, unread);
+            }
+        }
+    }
+
+    /// <summary>A note from the icon, where a toast cannot say it: Soulseek signed the app out while its window is closed.</summary>
     public void Note(string title, string text) => icon.ShowBalloonTip(10_000, title, text, ToolTipIcon.Info);
 
     public void Dispose()

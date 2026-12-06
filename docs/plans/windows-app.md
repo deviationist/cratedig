@@ -689,6 +689,86 @@ reaches Convert; the media keys and the overlay control the track.
 
 **Done when** those checks pass.
 
+#### W7, as built
+
+What the slice decided beyond the tables and the notes:
+
+- **Offers added**: `dragFile`, `chooseFiles`, `chooseFolder`,
+  `conversionsEnded`, `notify` and `notifications`. `openSettings` comes
+  with W5.
+- **The identity** `cratedig.desktop` is one constant
+  (`AppIdentity.AppUserModelId` in `Core`). The shell sets it on the process
+  before any window, and at each start writes the registry entry with the
+  name and an icon: the page's icon, saved as `cratedig.png` in
+  `%APPDATA%\cratedig`. W8 passes the same value to `vpk pack --aumid` and
+  removes the registry entry in the uninstall hook.
+- **Notifications** are the Mac's, in the same words, decided in `Core`
+  (`Notifier`): nothing while the window is looked at (open, not minimized,
+  and the one taking keys), nothing where Windows has the app's toasts off,
+  the page's own limited to three a minute with one "More messages in
+  cratedig". Windows asks no permission question, so the Mac's "asked once"
+  has no counterpart. `Toasts.cs` holds the WinRT calls.
+- **Whether notifications are allowed** comes from the user's switches in
+  the registry, not from `ToastNotifier.Setting`: measured on the VM, reading
+  `Setting` fails for the app as it is registered, although its toasts show.
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\PushNotifications`,
+  `ToastEnabled` 0, is every app switched off (`DisabledForApplication`);
+  `...\Notifications\Settings\cratedig.desktop`, `Enabled` 0, is cratedig
+  switched off (`DisabledForUser`). A missing value means allowed. `Setting`
+  is a second opinion only where it can be read
+  (`NotificationsAllowed.Decide`, tested).
+- **A click** is heard in the process (`ToastNotification.Activated`), and
+  the toasts of the same kind are then taken out of the notification centre.
+  A toast that timed out stays remembered, in case Windows raises the click
+  from the notification centre too. Quit clears them all. Protocol
+  activation (`cratedig://open/<section>`, in the notes) is not written: it
+  is the follow-up if *To measure*, step 6 (d), finds that a click in the
+  notification centre is not heard.
+- **A click on "Signed out of Soulseek"** opens the window, whose banner
+  says what to do. It opens Settings' Account once W5 has it
+  (`Note.AccountSettings`, in `AppShell.Integration.cs`).
+- **Where Windows has the app's notifications off**, a new refusal flashes
+  the taskbar button (`FlashWindowEx`), or shows the notification area
+  icon's balloon when the window is closed.
+- **The notice that the app keeps running** is a toast, once
+  (`trayNoticeShown`), in place of W4's balloon.
+- **The unread count** is drawn over the taskbar button
+  (`TaskbarItemInfo.Overlay`), at the window's scale, and is in the
+  notification area icon's tooltip.
+- **The power request's numbers** were checked against the headers
+  mingw-w64 ships (`winnt.h`, `minwinbase.h`): `POWER_REQUEST_CONTEXT_VERSION`
+  0, `POWER_REQUEST_CONTEXT_SIMPLE_STRING` 1, `PowerRequestSystemRequired` 1.
+  `REASON_CONTEXT` is padded to the full size of its union. The same headers
+  gave `FLASHW_TRAY` 2 and `FLASHW_TIMERNOFG` 12.
+- **The drag out** checks the button with `GetAsyncKeyState`, the right
+  button where Windows has the buttons swapped. Links are resolved for the
+  file and for every folder above it, so a junction inside the downloads
+  folder cannot lead out. Both layers of the guard are in: `AllowExternalDrop`
+  off around the drag, and a drop that names the dragged file refused during
+  the drag and for two seconds after (`DragGuard`).
+- **The pickers and the drag** start after the page's message has been
+  answered, not inside WebView2's event: each runs a message loop of its own.
+- **The pickers open** in the folder last chosen from in the same run, or
+  in the user's Music folder, never in the process's working folder. Choose
+  Files offers "Audio files" first, then "All files"; the extensions are
+  listed once, in `Core` (`FilePickers.AudioExtensions`), after the formats
+  the server reads (`AudioFormats.Readable`), since the app shares no code
+  with the server.
+- **Choose Files offers files only.** A folder is dropped on the window. A
+  second item for a folder needs a change to the page, and is left for later.
+- **Show in folder** selects the file, or, when it has gone, its folder in
+  the folder that is in. Where Explorer does not find a download, the
+  folders above it are tried as far as the downloads folder
+  (`ShowInFolder.Candidates`). Show Logs now selects the logs folder in the
+  same way.
+- **The debug bridge** gains `POST /notify` (`downloads`, `message`,
+  `signedout` or `running`) and `GET /desktop` (the identity, Windows' word
+  on notifications, keeping awake, the unread count, whether the window is
+  looked at). The smoke run reads both and checks the new offers.
+- **`Native.cs` is left as it was**: the new Win32 calls sit beside their
+  one use, so that the three slices built side by side do not meet in one
+  file. They can move to `Native.cs` after the merge.
+
 ### W8: packaging, updates and releases
 
 Branch `feat/windows-release`. **M.** After W4; finished after W5 to W7.

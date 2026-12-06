@@ -50,7 +50,7 @@ namespace Cratedig.Shell;
 ///     running in the notification area, so downloads and the user's shares carry on; Quit, from the icon's menu,
 ///     stops everything. As the Mac's AppDelegate.swift.
 /// </summary>
-internal sealed class AppShell
+internal sealed partial class AppShell
 {
     private readonly Application app;
     private Paths paths = null!;
@@ -73,6 +73,9 @@ internal sealed class AppShell
 
     public void Start(SingleInstance instance)
     {
+        // before any window: Windows ties a window and a toast to the app by this
+        Toasts.Identify();
+
         var appFolder = AppContext.BaseDirectory;
         paths = Paths.Resolve(
             Environment.GetEnvironmentVariable,
@@ -93,6 +96,7 @@ internal sealed class AppShell
         window.ShowAndActivate();
 
         tray = new Tray(open: ShowMainWindow, quit: Quit);
+        StartIntegration();
         instance.Listen(() => Dispatcher.InvokeAsync(ShowMainWindow));
 
         // for automated testing only: see DebugBridge
@@ -246,10 +250,17 @@ internal sealed class AppShell
     {
         if (server is not { State: ServerState.Running } running)
         {
+            keepAwake.Hold(false);
             return;
         }
 
         var status = await running.Api.StatusAsync();
+        if (quitting)
+        {
+            return;
+        }
+
+        await WatchTransfersAsync(running, status);
         if (status is null || quitting)
         {
             return;
@@ -258,6 +269,7 @@ internal sealed class AppShell
         var view = StatusView.Describe(running.Settings.HasAccount, running.Settings.SoulseekUsername, status);
         tray.Status = view.StatusLine;
         window.SetBanner(view.Banner);
+        NoteStatus(running, status);
     }
 
     private async void BannerClicked(BannerAction action)
@@ -285,7 +297,7 @@ internal sealed class AppShell
             case PageRequest.ShowInFolder show:
                 if (FolderTarget.For(show.Path, path => File.Exists(path) || Directory.Exists(path), Directory.Exists) is { } target)
                 {
-                    Explorer.Show(target);
+                    Explorer.Show(target, server?.Downloads);
                 }
 
                 break;
@@ -295,8 +307,11 @@ internal sealed class AppShell
             case PageRequest.RestartServer:
                 Restart("Restarting cratedig…");
                 break;
-            case PageRequest.DropFiles:
+            case PageRequest.DropFiles when !IsOwnDrag(files):
                 Convert(DroppedFiles.Taken(files, path => File.Exists(path) || Directory.Exists(path)));
+                break;
+            default:
+                IntegrationAsked(request);
                 break;
         }
     }
@@ -427,7 +442,7 @@ internal sealed class AppShell
 
         if (settings is { TrayNoticeShown: false })
         {
-            tray.Note("cratedig is still running", "It keeps downloading and sharing. Open it again from its icon here, or quit it from the icon's menu.");
+            SayStillRunning();
             settings.TrayNoticeShown = true;
             var saved = DesktopSettings.Load(paths.SettingsFile);
             if (saved is not null)
@@ -458,6 +473,7 @@ internal sealed class AppShell
         quitting = true;
         ShellLog.Write("quitting");
         watch?.Stop();
+        StopIntegration();
 
         if (window.IsVisible)
         {
@@ -499,8 +515,9 @@ internal sealed class AppShell
     ///         <item><c>POST /media</c>: passed to the page's <c>cratedigMedia</c> where it listens (it does only where the shell takes Now Playing, which this one does not).</item>
     ///         <item><c>GET /nowplaying</c>: the shell has no Now Playing; the page keeps its own Media Session.</item>
     ///         <item><c>GET /window</c>, <c>POST /window</c> (<c>close</c> or <c>open</c>): the window, its page, WebView2's browser process.</item>
-    ///         <item><c>POST /notify</c> and <c>POST /settings</c>: not in this version (notifications and Settings come later).</item>
-    ///         <item>Windows only: <c>GET /server</c>, the server's state, process and job; <c>POST /quit</c>, Quit as the icon's menu does.</item>
+    ///         <item><c>POST /notify</c>, <c>downloads</c>, <c>message</c>, <c>signedout</c> or <c>running</c>: a notification of that kind sent as if it had happened, and what Windows says about the app's notifications.</item>
+    ///         <item><c>POST /settings</c>: not in this version (Settings comes later).</item>
+    ///         <item>Windows only: <c>GET /server</c>, the server's state, process and job; <c>GET /desktop</c>, the app's identity, notifications, keeping awake and unread count; <c>POST /quit</c>, Quit as the icon's menu does.</item>
     ///     </list>
     /// </remarks>
     private async Task<DebugResponse> DebugRequestAsync(DebugRequest request)
@@ -548,6 +565,9 @@ internal sealed class AppShell
                 _ = Dispatcher.InvokeAsync(Quit, DispatcherPriority.Background);
                 return DebugResponse.Ok(new JsonObject { ["quitting"] = true, ["server"] = DescribeServer() });
             case ("POST", "/notify"):
+                return DebugResponse.Ok(DebugNotify(body));
+            case ("GET", "/desktop"):
+                return DebugResponse.Ok(DescribeDesktop());
             case ("POST", "/settings"):
                 return DebugResponse.Error(501, "not in this version of the Windows app");
             default:

@@ -30,6 +30,7 @@
 //   ╰───────────────────────────────────────────╶──── ─ ─── ─  ── ──┈  ┈
 // </copyright>
 
+using System.Collections.Generic;
 using System.Text.Json;
 
 namespace Cratedig.Desktop;
@@ -37,6 +38,14 @@ namespace Cratedig.Desktop;
 /// <summary>Where the server stands with Soulseek, as its application state says (<c>GET /api/v0/application</c>).</summary>
 public sealed record ServerStatus(bool LoggedIn, bool Connecting, string? Refusal, string? RefusalReason, string? Username)
 {
+    private static readonly IReadOnlyDictionary<string, int> NoneUnread = new Dictionary<string, int>();
+
+    /// <summary>Private messages not yet read, for the taskbar button's number (<see cref="TaskbarBadge"/>).</summary>
+    public int UnreadMessages { get; init; }
+
+    /// <summary>Unread private messages by who sent them, for notifications (<see cref="Notifications"/>).</summary>
+    public IReadOnlyDictionary<string, int> UnreadByUser { get; init; } = NoneUnread;
+
     /// <summary>The status in the server's answer, or null where it does not read as one.</summary>
     public static ServerStatus? Parse(string? json)
     {
@@ -67,7 +76,11 @@ public sealed record ServerStatus(bool LoggedIn, bool Connecting, string? Refusa
                 Connecting: True(server, "isConnecting") || True(server, "isLoggingIn"),
                 Refusal: Text(server, "refusal"),
                 RefusalReason: Text(server, "refusalReason"),
-                Username: username);
+                Username: username)
+            {
+                UnreadMessages = TaskbarBadge.Unread(root),
+                UnreadByUser = Notifications.UnreadByUser(root),
+            };
         }
         catch (JsonException)
         {

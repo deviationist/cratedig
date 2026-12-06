@@ -33,6 +33,7 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using Cratedig.Desktop;
 
 namespace Cratedig.Shell;
@@ -62,43 +63,51 @@ internal static class Explorer
     }
 
     /// <summary>
-    ///     Show in folder: the file selected in Explorer, or the folder alone when the file has gone. Only ever shown,
-    ///     never opened: a path that names a program starts nothing.
+    ///     Show in folder: the file selected in Explorer, or, when the file has gone, the folder it was in, selected in
+    ///     the folder that is in. Only ever shown, never opened: Explorer is handed an item to select, not a path to
+    ///     run, so a path that names a program starts nothing, and a comma, an ampersand or spaces in a name need no
+    ///     quoting (<c>explorer.exe /select,</c> splits on commas).
     /// </summary>
-    public static void Show(FolderTarget target)
+    /// <param name="target">What to show.</param>
+    /// <param name="stopAt">
+    ///     The downloads folder: where Explorer does not find a download (a path longer than its shell takes, say), the
+    ///     folders above it are tried in turn, as far as this one.
+    /// </param>
+    public static void Show(FolderTarget target, string? stopAt = null)
     {
-        switch (target)
+        foreach (var candidate in ShowInFolder.Candidates(target.Path, stopAt))
         {
-            case FolderTarget.Select select:
-                Select(select.Path);
-                break;
-            case FolderTarget.Open open:
-                try
-                {
-                    // the "explore" verb belongs to folders: a path that is not one opens nothing
-                    Process.Start(new ProcessStartInfo(open.Path) { UseShellExecute = true, Verb = "explore" })?.Dispose();
-                }
-                catch (Win32Exception e)
-                {
-                    ShellLog.Write($"could not show a folder: {e.Message}");
-                }
-
-                break;
+            if (Select(candidate))
+            {
+                return;
+            }
         }
+
+        ShellLog.Write("could not find a file, or a folder above it, to show");
     }
 
-    /// <summary>A file or folder selected in the folder it is in, in an Explorer window.</summary>
-    public static void Select(string path)
+    /// <summary>A file or folder selected in the folder it is in, in an Explorer window. False where Explorer does not find it.</summary>
+    public static bool Select(string path)
     {
-        if (Native.SHParseDisplayName(path, IntPtr.Zero, out var item, 0, out _) != 0 || item == IntPtr.Zero)
+        string full;
+        try
         {
-            ShellLog.Write("could not find a file to show in its folder");
-            return;
+            full = Path.GetFullPath(path);
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+
+        if (Native.SHParseDisplayName(full, IntPtr.Zero, out var item, 0, out _) != 0 || item == IntPtr.Zero)
+        {
+            return false;
         }
 
         try
         {
-            _ = Native.SHOpenFolderAndSelectItems(item, 0, null, 0);
+            // no items named: Windows opens the item's own folder with the item selected
+            return Native.SHOpenFolderAndSelectItems(item, 0, null, 0) == 0;
         }
         finally
         {

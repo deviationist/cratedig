@@ -2,7 +2,8 @@
 // its own and its debug bridge (CRATEDIG_DEBUG_PORT), this checks it from outside.
 //
 //   node smoke.mjs check     waits for the server, then reads the page over WebView2's DevTools Protocol: loaded,
-//                            logged in, and told it is in the Windows app
+//                            logged in, and told it is in the Windows app and what that app offers; then asks the
+//                            app where it stands with Windows (identity, notifications, keeping awake)
 //   node smoke.mjs restart   kills the server, then waits for the app to start it again, in its job, and show the page
 //   node smoke.mjs running   waits for the server only (after the app is started again)
 //   node smoke.mjs quit      Quit through the debug bridge, then waits for the server's process to end
@@ -167,8 +168,32 @@ if (mode === 'running') {
     assert(page.offers?.includes(offer), `the shell offers ${offer}`);
   }
 
+  // desktop integration (docs/plans/windows-app.md, W7): what the page may ask of it
+  for (const offer of ['dragFile', 'chooseFiles', 'chooseFolder', 'conversionsEnded', 'notify', 'notifications']) {
+    assert(page.offers?.includes(offer), `the shell offers ${offer}`);
+  }
+
   const window = await bridge('GET', '/window');
   assert(window.open && window.page, 'the window is open with its page');
+
+  // where the app stands with Windows: its identity, and nothing held or counted on a server that is signed out
+  const desktop = await bridge('GET', '/desktop');
+  console.log(JSON.stringify(desktop, null, 2));
+  assert(desktop.appId === 'cratedig.desktop', "the app's identity is cratedig.desktop");
+  assert(typeof desktop.notifications === 'string' && desktop.notifications, 'Windows was asked about notifications');
+  assert(desktop.keepingAwake === false, 'the PC is not kept awake while nothing transfers');
+  assert(desktop.unread === 0, 'no unread messages are counted');
+
+  // a notification as if a download had finished: it goes out only where Windows allows the app's, and never
+  // while the window is looked at; either way the app carries on
+  const notified = await bridge('POST', '/notify', 'downloads');
+  console.log(JSON.stringify(notified, null, 2));
+  assert(typeof notified.sent === 'boolean', 'a notification was sent, or held back');
+  assert(
+    !notified.sent || (notified.notifications === 'Enabled' && !notified.lookedAt),
+    'a notification goes out only where Windows allows it and nobody is looking',
+  );
+  assert((await bridge('GET', '/window')).page, 'the page is still there after it');
 } else {
   const pid = Number(await readFile(pidFile, 'utf8'));
   const answer = await bridge('POST', '/quit');

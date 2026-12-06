@@ -325,6 +325,37 @@ internal sealed class MainWindow : Window
         _ = webView?.CoreWebView2?.ExecuteScriptAsync($"window.cratedigConvertFiles && window.cratedigConvertFiles({registered.ToJsonString()});");
     }
 
+    // ---- desktop integration ----
+
+    /// <summary>Whether someone is looking at the window now: open, not minimized, and the one taking keys.</summary>
+    public bool IsLookedAt => IsVisible && IsActive && WindowState != WindowState.Minimized;
+
+    /// <summary>
+    ///     Whether Windows lets the app's notifications through, for the page: it sends its toasts as notifications only
+    ///     while it does, and the window is not in focus (src/web/src/lib/toast.js).
+    /// </summary>
+    public void TellNotificationsAllowed(bool allowed)
+        => Run($"window.cratedigNotifications && window.cratedigNotifications({(allowed ? "true" : "false")});");
+
+    /// <summary>Whether the notification the page asked for in place of a toast went out: when it did not, the page shows the toast.</summary>
+    public void TellNotified(string id, bool sent)
+        => Run($"window.cratedigNotified && window.cratedigNotified({ShellScript.Quote(id)}, {(sent ? "true" : "false")});");
+
+    /// <summary>The folder chosen for the copies, or null where none was, answered to the page's Convert dialog.</summary>
+    public void FolderChosen(string? path)
+        => Run($"window.cratedigFolderChosen && window.cratedigFolderChosen({(path is null ? "null" : ShellScript.Quote(path))});");
+
+    /// <summary>Drags a download's file out of the window, from the page (<see cref="DragOut"/>).</summary>
+    public void DragFileOut(string file, string asked, DragGuard guard)
+    {
+        if (webView is { } view)
+        {
+            DragOut.Run(view, file, asked, guard);
+        }
+    }
+
+    private void Run(string script) => _ = webView?.CoreWebView2?.ExecuteScriptAsync(script);
+
     /// <summary>Runs <paramref name="body"/> in the page as an async function's body, for the debug bridge.</summary>
     public async Task<JsonObject> EvaluateAsync(string body)
     {

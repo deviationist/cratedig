@@ -95,6 +95,13 @@ public sealed class ServerApi(HttpClient http, Uri server, string username, stri
         => ServerStatus.Parse(await TryAsync(HttpMethod.Get, "api/v0/application", null, cancellation).ConfigureAwait(false));
 
     /// <summary>
+    ///     What is transferring, as the server's metrics say (<see cref="KeepAwakeRule"/>, <see cref="Notifications"/>);
+    ///     null when it cannot be asked.
+    /// </summary>
+    public Task<string?> TransfersAsync(CancellationToken cancellation = default)
+        => TryAsync(HttpMethod.Get, "api/v0/telemetry/metrics/transfers", null, cancellation);
+
+    /// <summary>
     ///     Asks the server to sign in to Soulseek again with the account it has: after the account was signed in
     ///     elsewhere, the server waits for this rather than take it back from the other app.
     /// </summary>
