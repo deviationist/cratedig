@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Puts together dist/macos/cratedig.app: the Mac app's window and menu bar item (macos/), the server with its web UI and
-# the desktop's runtime settings, ffmpeg, and the tempo helper (all from bin/publish-macos).
+# the desktop's runtime settings, ffmpeg, and the tempo helper (all from bin/publish-macos). Universal by default: it
+# runs on Apple Silicon and on Intel Macs. --arch arm64 (or x86_64) makes a smaller app for one of them.
 #
 #   cratedig.app/Contents/
 #     MacOS/cratedig          the app: starts the server under the desktop profile and shows its UI
 #     Frameworks/Sparkle.framework   updates, from GitHub Releases
-#     Resources/server/       the same server the Docker image runs, built for osx-arm64
+#     Resources/server/arm64/   the same server the Docker image runs, built for osx-arm64
+#     Resources/server/x86_64/  and for osx-x64; the app starts the one for the Mac it runs on
 #     Resources/ffmpeg/       ffmpeg and ffprobe, with their licence
 #     Resources/rbx/          rbx-analyze, the tempo helper, with its licences and SOURCE.txt (docs/tempo-helper.md);
 #                             left out with --no-tempo
@@ -24,6 +26,7 @@ out=$root/dist/macos
 publish=true
 publish_args=()
 tempo=true
+archs=(arm64 x86_64)
 
 while test $# -gt 0; do
   case "$1" in
@@ -32,7 +35,9 @@ while test $# -gt 0; do
       echo '-h, --help          show help'
       echo '--no-publish        use the server and ffmpeg already in dist/macos'
       echo '--no-prebuild       passed to bin/publish-macos: skip the web UI build and the tests'
-      echo '--rbx-analyze PATH  passed to bin/publish-macos: the tempo helper, a downloaded build or a folder'
+      echo '--rbx-analyze PATH  passed to bin/publish-macos: the tempo helper, a downloaded build or a folder;'
+      echo '                    once per architecture'
+      echo '--arch              arm64, x86_64 or universal (both, the default)'
       echo '--no-tempo          an app without the tempo helper'
       echo '--version           version for the app and the server. defaults to current git tag+SHA'
       echo '--app-version       the app'"'"'s own version, three numbers, which Sparkle compares (bin/release-macos)'
@@ -48,6 +53,14 @@ while test $# -gt 0; do
       ;;
     --rbx-analyze)
       publish_args+=(--rbx-analyze "${2:-}")
+      shift 2
+      ;;
+    --arch)
+      case "${2:-}" in
+        arm64|x86_64) archs=("$2") ;;
+        universal) archs=(arm64 x86_64) ;;
+        *) echo "error: --arch is arm64, x86_64 or universal"; exit 1 ;;
+      esac
       shift 2
       ;;
     --no-tempo)
@@ -99,16 +112,35 @@ fi
 cd "$root"
 
 if [ "$publish" == true ]; then
+  if [ ${#archs[@]} -eq 2 ]; then
+    publish_args+=(--arch universal)
+  else
+    publish_args+=(--arch "${archs[0]}")
+  fi
   bin/publish-macos ${publish_args[@]+"${publish_args[@]}"} --version "$version"
 fi
 
-required=("$out/server/slskd" "$out/ffmpeg/ffmpeg" "$out/ffmpeg/ffprobe")
-if [ "$tempo" == true ]; then
-  required+=("$out/rbx/rbx-analyze")
-fi
+target_of() {
+  [ "$1" == arm64 ] && echo aarch64-apple-darwin || echo x86_64-apple-darwin
+}
+
+required=("$out/ffmpeg/ffmpeg" "$out/ffmpeg/ffprobe")
+for arch in "${archs[@]}"; do
+  required+=("$out/server/$arch/slskd")
+  if [ "$tempo" == true ]; then
+    required+=("$out/rbx/$(target_of "$arch")/rbx-analyze")
+  fi
+done
 for file in "${required[@]}"; do
   if [ ! -x "$file" ]; then
     echo "error: $file is missing; run bin/publish-macos (or build with --no-tempo for an app without the tempo helper)"
+    exit 1
+  fi
+done
+# ffmpeg must hold every architecture the app is built for
+for arch in "${archs[@]}"; do
+  if ! lipo -archs "$out/ffmpeg/ffmpeg" | tr ' ' '\n' | grep -qx "$arch"; then
+    echo "error: $out/ffmpeg/ffmpeg has no $arch; run bin/publish-macos --ffmpeg"
     exit 1
   fi
 done
@@ -117,24 +149,56 @@ printf '\n%s\n' "checks"
 bin/check-macos
 
 printf '\n%s\n' "swift build"
-swift build -c release --arch arm64 --package-path macos
-products=$(swift build -c release --arch arm64 --package-path macos --show-bin-path)
-shell=$products/cratedig
+# once per architecture, joined with lipo: swift build with two --arch needs Xcode's build system, which the Command
+# Line Tools do not have. Sparkle comes as one framework for both
+shells=()
+for arch in "${archs[@]}"; do
+  swift build -c release --arch "$arch" --package-path macos
+  products=$(swift build -c release --arch "$arch" --package-path macos --show-bin-path)
+  shells+=("$products/cratedig")
+done
 
 app=$out/cratedig.app
 work=$out/.build/app
 rm -rf "$app" "$work"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks" "$work"
 
-cp "$shell" "$app/Contents/MacOS/cratedig"
+lipo -create -output "$app/Contents/MacOS/cratedig" "${shells[@]}"
+for arch in "${archs[@]}"; do
+  if ! lipo -archs "$products/Sparkle.framework/Versions/B/Sparkle" | tr ' ' '\n' | grep -qx "$arch"; then
+    echo "error: Sparkle.framework has no $arch"
+    exit 1
+  fi
+done
 ditto "$products/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
-cp -R "$out/server" "$app/Contents/Resources/server"
+mkdir -p "$app/Contents/Resources/server"
+for arch in "${archs[@]}"; do
+  cp -R "$out/server/$arch" "$app/Contents/Resources/server/$arch"
+done
 cp -R "$out/ffmpeg" "$app/Contents/Resources/ffmpeg"
-# the helper with its notices; not its .sha256, which describes the binary before the signature below changes it
-# (SOURCE.txt keeps that checksum, and says so)
+# the helper with its notices, as one file holding each architecture's build. Not their .sha256, which describe the
+# binaries before they were joined and signed (SOURCE.txt keeps each checksum, and says so). The notices are the same
+# for every target, as both come from one rbx-sdk tag; SOURCE.txt and TARGET name each one
 if [ "$tempo" == true ]; then
-  cp -R "$out/rbx" "$app/Contents/Resources/rbx"
-  rm "$app/Contents/Resources/rbx/rbx-analyze.sha256"
+  rbx=$app/Contents/Resources/rbx
+  first=$out/rbx/$(target_of "${archs[0]}")
+  cp -R "$first" "$rbx"
+  rm "$rbx/rbx-analyze.sha256" "$rbx/SOURCE.txt" "$rbx/TARGET"
+  slices=()
+  for arch in "${archs[@]}"; do
+    folder=$out/rbx/$(target_of "$arch")
+    if [ "$(cat "$folder/VERSION")" != "$(cat "$first/VERSION")" ]; then
+      echo "error: the tempo helpers are not the same version: $folder/VERSION"
+      exit 1
+    fi
+    slices+=("$folder/rbx-analyze")
+    cat "$folder/TARGET" >> "$rbx/TARGET"
+    if [ -s "$rbx/SOURCE.txt" ]; then
+      printf '\n' >> "$rbx/SOURCE.txt"
+    fi
+    cat "$folder/SOURCE.txt" >> "$rbx/SOURCE.txt"
+  done
+  lipo -create -output "$rbx/rbx-analyze" "${slices[@]}"
 fi
 cp LICENSE NOTICE "$app/Contents/Resources/"
 
@@ -173,25 +237,34 @@ binaries=(
 if [ "$tempo" == true ]; then
   binaries+=("$helper")
 fi
-binaries+=(
-  "$app/Contents/Resources/server/libe_sqlite3.dylib"
-  "$app/Contents/Resources/server/slskd"
-  "$app/Contents/MacOS/cratedig"
-)
+for arch in "${archs[@]}"; do
+  binaries+=(
+    "$app/Contents/Resources/server/$arch/libe_sqlite3.dylib"
+    "$app/Contents/Resources/server/$arch/slskd"
+  )
+done
+binaries+=("$app/Contents/MacOS/cratedig")
 for binary in "${binaries[@]}"; do
   "${sign[@]}" "$binary"
 done
 "${sign[@]}" "$app"
 codesign --verify --deep --strict "$app"
 
-# the helper as the server will run it: signed, and still the pinned build
+# the helper as the server will run it: signed, and still the pinned build, for each architecture this Mac can run
+# (Intel's under Rosetta 2 on Apple Silicon; an Intel Mac cannot run Apple Silicon's)
 if [ "$tempo" == true ]; then
   codesign --verify --strict "$helper"
-  if [ "$("$helper" --version)" != "$(cat "$app/Contents/Resources/rbx/VERSION")" ]; then
-    echo "error: the signed helper's version line is not the one bin/build-rbx-analyze checked"
-    exit 1
-  fi
-  echo "tempo helper: $("$helper" --version)"
+  for arch in "${archs[@]}"; do
+    if ! arch "-$arch" /usr/bin/true 2> /dev/null; then
+      echo "tempo helper: $arch not run, this Mac cannot"
+      continue
+    fi
+    if [ "$(arch "-$arch" "$helper" --version)" != "$(cat "$app/Contents/Resources/rbx/VERSION")" ]; then
+      echo "error: the signed helper's version line ($arch) is not the one bin/build-rbx-analyze checked"
+      exit 1
+    fi
+  done
+  echo "tempo helper: $(cat "$app/Contents/Resources/rbx/VERSION") ($(lipo -archs "$helper"))"
 else
   echo "tempo helper: none (--no-tempo)"
 fi
@@ -203,5 +276,6 @@ else
 fi
 
 printf '\n%s\n' "$app"
+echo "architectures: $(lipo -archs "$app/Contents/MacOS/cratedig")"
 du -sh "$app"
 printf '\n%s\n' "app built"

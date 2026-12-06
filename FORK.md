@@ -355,8 +355,9 @@ These make the UI a phone app, and installable as one.
 
 ### The Mac app
 
-cratedig also runs as an app on an Apple silicon Mac, for people who use
-SoulseekQt or Nicotine+ today and want no terminal and no configuration file.
+cratedig also runs as an app on a Mac, Apple silicon or Intel (macOS 14 or
+later), for people who use SoulseekQt or Nicotine+ today and want no terminal
+and no configuration file.
 It is a Swift shell (`macos/`, AppKit, no third-party UI) around the same
 server and web UI the Docker image runs. At launch the shell starts the server
 as its own child process with `--profile desktop`, waits for it, logs the window

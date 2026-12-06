@@ -11,6 +11,10 @@
 # One library from outside ffmpeg: LAME, for MP3, which ffmpeg has no encoder of its own for. LGPL as well, built from
 # its source here and linked in statically. Nothing else is linked but the system's own libraries, so the binaries
 # run on any Mac at or above MIN_MACOS.
+#
+# For both kinds of Mac by default: each architecture is built on its own (the one this Mac is not is cross-compiled)
+# and the two are joined with lipo into one universal ffmpeg and one ffprobe. Intel's build has no hand-written
+# assembly (--disable-x86asm), which would need nasm: the C code decodes audio far faster than it plays.
 set -euo pipefail
 
 FFMPEG_VERSION=9.1
@@ -23,6 +27,7 @@ MIN_MACOS=${MIN_MACOS:-13.0}
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$root/dist/macos/.build
 out=$root/dist/macos/ffmpeg
+archs=(arm64 x86_64)
 
 while test $# -gt 0; do
   case "$1" in
@@ -30,7 +35,16 @@ while test $# -gt 0; do
       echo 'options:'
       echo '-h, --help          show help'
       echo '--output            where ffmpeg and ffprobe go. defaults to dist/macos/ffmpeg'
+      echo '--arch              arm64, x86_64 or universal (both, the default)'
       exit 0
+      ;;
+    --arch)
+      case "${2:-}" in
+        arm64|x86_64) archs=("$2") ;;
+        universal) archs=(arm64 x86_64) ;;
+        *) echo "error: --arch is arm64, x86_64 or universal"; exit 1 ;;
+      esac
+      shift 2
       ;;
     --output)
       shift
@@ -50,7 +64,6 @@ if [ "$(uname -s)" != Darwin ]; then
 fi
 
 tarball=$work/download/ffmpeg-$FFMPEG_VERSION.tar.xz
-src=$work/ffmpeg-$FFMPEG_VERSION
 
 mkdir -p "$work/download" "$out"
 
@@ -63,7 +76,6 @@ fi
 echo "$FFMPEG_SHA256  $tarball" | shasum -a 256 -c -
 
 lame_tarball=$work/download/lame-$LAME_VERSION.tar.gz
-lame_src=$work/lame-$LAME_VERSION
 
 if [ ! -f "$lame_tarball" ]; then
   printf '\n%s\n' "downloading LAME $LAME_VERSION"
@@ -74,68 +86,101 @@ fi
 
 echo "$LAME_SHA256  $lame_tarball" | shasum -a 256 -c -
 
-# LAME first, as a static library in the prefix ffmpeg is pointed at. The library alone: no lame command (the
-# frontend) and no mpg123 decoder, which only the command uses. It still calls legacy ID3 functions it does not
-# declare, which C23 refuses, so it is compiled as the C before that (as Homebrew does)
-rm -rf "$lame_src" "$work/prefix"
-tar -xzf "$lame_tarball" -C "$work"
-printf '\n%s\n' "LAME"
-(
-  cd "$lame_src"
-  ac_cv_prog_cc_c23=no CC=clang \
-    CFLAGS="-O2 -arch arm64 -mmacosx-version-min=$MIN_MACOS -Wno-implicit-function-declaration" \
-    ./configure --prefix="$work/prefix" --enable-static --disable-shared \
-      --disable-frontend --disable-decoder --disable-gtktest --disable-dependency-tracking \
-    > "$work/lame-configure.log" 2>&1 || { tail -40 "$work/lame-configure.log"; exit 1; }
-  make -j"$(sysctl -n hw.ncpu)" install > "$work/lame-make.log" 2>&1 || { tail -40 "$work/lame-make.log"; exit 1; }
+# one architecture, in a folder of its own: LAME, then ffmpeg linked to it
+build_arch() (
+  arch=$1
+  build=$work/$arch
+  lame_src=$build/lame-$LAME_VERSION
+  src=$build/ffmpeg-$FFMPEG_VERSION
+  cross=()
+  lame_cross=()
+  if [ "$arch" != "$(uname -m)" ]; then
+    cross=(--enable-cross-compile --target-os=darwin)
+    lame_cross=(--host="$([ "$arch" == arm64 ] && echo aarch64 || echo x86_64)-apple-darwin")
+  fi
+  if [ "$arch" == x86_64 ]; then
+    cross+=(--disable-x86asm)
+  fi
+
+  # LAME first, as a static library in the prefix ffmpeg is pointed at. The library alone: no lame command (the
+  # frontend) and no mpg123 decoder, which only the command uses. It still calls legacy ID3 functions it does not
+  # declare, which C23 refuses, so it is compiled as the C before that (as Homebrew does)
+  rm -rf "$build"
+  mkdir -p "$build"
+  tar -xzf "$lame_tarball" -C "$build"
+  printf '\n%s\n' "LAME ($arch)"
+  (
+    cd "$lame_src"
+    ac_cv_prog_cc_c23=no CC=clang \
+      CFLAGS="-O2 -arch $arch -mmacosx-version-min=$MIN_MACOS -Wno-implicit-function-declaration" \
+      ./configure --prefix="$build/prefix" ${lame_cross[@]+"${lame_cross[@]}"} --enable-static --disable-shared \
+        --disable-frontend --disable-decoder --disable-gtktest --disable-dependency-tracking \
+      > "$build/lame-configure.log" 2>&1 || { tail -40 "$build/lame-configure.log"; exit 1; }
+    make -j"$(sysctl -n hw.ncpu)" install > "$build/lame-make.log" 2>&1 || { tail -40 "$build/lame-make.log"; exit 1; }
+  )
+
+  tar -xf "$tarball" -C "$build"
+  cd "$src"
+
+  # what the player and comparison decode. generous on purpose: a decoder is small, and a missing one is a track that
+  # will not play. image decoders are for embedded cover art, which ffprobe looks at while probing
+  decoders=(
+    'pcm_*' 'adpcm_*'
+    mp1 mp1float mp2 mp2float mp3 mp3float mp3adu mp3adufloat mp3on4 mp3on4float
+    flac alac aac aac_fixed aac_latm als
+    vorbis opus
+    wmav1 wmav2 wmapro wmalossless wmavoice
+    ape wavpack tta tak
+    ac3 ac3_fixed eac3 dca truehd mlp
+    mjpeg png
+  )
+
+  join() { local IFS=,; echo "$*"; }
+
+  printf '\n%s\n' "configure ($arch)"
+  ./configure \
+    --prefix="$build/prefix" \
+    --cc=clang \
+    --arch="$arch" \
+    ${cross[@]+"${cross[@]}"} \
+    --extra-cflags="-arch $arch -mmacosx-version-min=$MIN_MACOS -I$build/prefix/include" \
+    --extra-ldflags="-arch $arch -mmacosx-version-min=$MIN_MACOS -L$build/prefix/lib" \
+    --enable-static --disable-shared \
+    --disable-autodetect --enable-zlib --enable-libmp3lame \
+    --disable-everything --disable-doc --disable-debug --disable-network \
+    --disable-avdevice --enable-swscale --disable-ffplay \
+    --enable-ffmpeg --enable-ffprobe \
+    --enable-protocol=file,pipe \
+    --enable-demuxer=mp3,flac,aiff,wav,w64,mov,aac,ogg,ape,asf,wv,matroska \
+    --enable-decoder="$(join "${decoders[@]}")" \
+    --enable-parser=mpegaudio,flac,aac,aac_latm,vorbis,opus,ac3,dca,mlp,mjpeg,png \
+    --enable-encoder=aac,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_s16be,pcm_s24be,pcm_s32be,flac,alac,mjpeg,libmp3lame \
+    --enable-muxer=mp4,ipod,aiff,wav,flac,mp3,pcm_s16le,pcm_s32le,pcm_f32le,hash \
+    --enable-filter=aresample,aformat,anull,atrim,asetnsamples,scale \
+    --enable-bsf=aac_adtstoasc \
+    | tee "$build/configure.log" | sed -n '/^License:/p'
+
+  printf '\n%s\n' "make ($arch)"
+  make -j"$(sysctl -n hw.ncpu)" > "$build/make.log" 2>&1 || { tail -40 "$build/make.log"; exit 1; }
+  lipo -archs ffmpeg | grep -qx "$arch" || { echo "error: ffmpeg was built for $(lipo -archs ffmpeg), not $arch"; exit 1; }
 )
 
-rm -rf "$src"
-tar -xf "$tarball" -C "$work"
-cd "$src"
+for arch in "${archs[@]}"; do
+  build_arch "$arch"
+done
 
-# what the player and comparison decode. generous on purpose: a decoder is small, and a missing one is a track that
-# will not play. image decoders are for embedded cover art, which ffprobe looks at while probing
-decoders=(
-  'pcm_*' 'adpcm_*'
-  mp1 mp1float mp2 mp2float mp3 mp3float mp3adu mp3adufloat mp3on4 mp3on4float
-  flac alac aac aac_fixed aac_latm als
-  vorbis opus
-  wmav1 wmav2 wmapro wmalossless wmavoice
-  ape wavpack tta tak
-  ac3 ac3_fixed eac3 dca truehd mlp
-  mjpeg png
-)
-
-join() { local IFS=,; echo "$*"; }
-
-printf '\n%s\n' "configure"
-./configure \
-  --prefix="$work/prefix" \
-  --cc=clang \
-  --arch=arm64 \
-  --extra-cflags="-mmacosx-version-min=$MIN_MACOS -I$work/prefix/include" \
-  --extra-ldflags="-mmacosx-version-min=$MIN_MACOS -L$work/prefix/lib" \
-  --enable-static --disable-shared \
-  --disable-autodetect --enable-zlib --enable-libmp3lame \
-  --disable-everything --disable-doc --disable-debug --disable-network \
-  --disable-avdevice --enable-swscale --disable-ffplay \
-  --enable-ffmpeg --enable-ffprobe \
-  --enable-protocol=file,pipe \
-  --enable-demuxer=mp3,flac,aiff,wav,w64,mov,aac,ogg,ape,asf,wv,matroska \
-  --enable-decoder="$(join "${decoders[@]}")" \
-  --enable-parser=mpegaudio,flac,aac,aac_latm,vorbis,opus,ac3,dca,mlp,mjpeg,png \
-  --enable-encoder=aac,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_s16be,pcm_s24be,pcm_s32be,flac,alac,mjpeg,libmp3lame \
-  --enable-muxer=mp4,ipod,aiff,wav,flac,mp3,pcm_s16le,pcm_s32le,pcm_f32le,hash \
-  --enable-filter=aresample,aformat,anull,atrim,asetnsamples,scale \
-  --enable-bsf=aac_adtstoasc \
-  | tee "$work/configure.log" | sed -n '/^License:/p'
-
-printf '\n%s\n' "make"
-make -j"$(sysctl -n hw.ncpu)" > "$work/make.log" 2>&1 || { tail -40 "$work/make.log"; exit 1; }
-
-cp ffmpeg ffprobe "$out/"
+# one file per tool, holding every architecture built (or the one, for --arch)
+for tool in ffmpeg ffprobe; do
+  slices=()
+  for arch in "${archs[@]}"; do
+    slices+=("$work/$arch/ffmpeg-$FFMPEG_VERSION/$tool")
+  done
+  lipo -create -output "$out/$tool" "${slices[@]}"
+done
 strip -x "$out/ffmpeg" "$out/ffprobe"
+src=$work/${archs[0]}/ffmpeg-$FFMPEG_VERSION
+lame_src=$work/${archs[0]}/lame-$LAME_VERSION
+cd "$src"
 
 # the LGPL asks that the licence, and where the source is, travel with the binaries: ffmpeg's and LAME's
 cp LICENSE.md COPYING.LGPLv2.1 "$out/"
@@ -152,9 +197,10 @@ EOF
 
 printf '\n%s\n' "$out"
 ls -la "$out"
+lipo -archs "$out/ffmpeg"
 otool -L "$out/ffmpeg" | tail -n +2
 
-# what this ffmpeg was built by, so bin/publish-macos builds it again when the script changes
-shasum -a 256 "$root/bin/build-ffmpeg-macos" | cut -d' ' -f1 > "$out.built-by"
+# what this ffmpeg was built by and for, so bin/publish-macos builds it again when the script or the architectures change
+echo "$(shasum -a 256 "$root/bin/build-ffmpeg-macos" | cut -d' ' -f1) ${archs[*]}" > "$out.built-by"
 
 printf '\n%s\n' "ffmpeg built"

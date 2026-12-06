@@ -69,12 +69,12 @@ If your platform is missing, review the automated build configuration in the `.g
 
 ## The Mac app
 
-The Mac app (`macos/`) is built from the same server and web UI, by scripts in `bin/` that only run on a Mac (Apple silicon):
+The Mac app (`macos/`) is built from the same server and web UI, by scripts in `bin/` that only run on a Mac (Apple silicon). The app is universal: it runs on Apple silicon and on Intel Macs. `--arch arm64` (or `x86_64`) on each script below builds for one of them only, which is quicker:
 
 | Script | What it does |
 | ------ | ------------ |
-| `bin/build-ffmpeg-macos` | Builds the LGPL-only `ffmpeg` and `ffprobe` the app carries |
-| `bin/publish-macos` | Builds the server for `osx-arm64` with the web UI, with the desktop's runtime settings (`-p:CratedigDesktop=true`), into `dist/macos` |
+| `bin/build-ffmpeg-macos` | Builds the LGPL-only `ffmpeg` and `ffprobe` the app carries, for each architecture, and joins them into one universal file each |
+| `bin/publish-macos` | Builds the server for `osx-arm64` and `osx-x64` with the web UI, with the desktop's runtime settings (`-p:CratedigDesktop=true`), into `dist/macos/server/<arch>`. A single-file .NET server cannot be made universal, so the app carries both and starts the one for the Mac it runs on |
 | `bin/build-macos` | Puts `dist/macos/cratedig.app` together from the shell, the server and ffmpeg, and signs it |
 | `bin/check-macos` | Runs the app's own checks (`macos/Checks`) |
 | `bin/dmg-macos` | Packs the app into a `.dmg` |

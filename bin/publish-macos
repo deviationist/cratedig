@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# Assembles what the Mac app carries, under dist/macos:
+# Assembles what the Mac app carries, under dist/macos, for both kinds of Mac (Apple Silicon and Intel) unless --arch
+# names one:
 #
-#   server/   the server for osx-arm64, with the web UI. Its native libraries (SQLite) sit beside the executable
-#             rather than inside it: a single file that carries them unpacks them into ~/.net at first run, which
-#             leaves a stray folder in the user's home and puts unsigned code outside the app
-#   ffmpeg/   ffmpeg and ffprobe, built by bin/build-ffmpeg-macos
-#   rbx/      rbx-analyze, the tempo helper, with its licences (bin/build-rbx-analyze; docs/tempo-helper.md). The
-#             Apple Silicon build only, as everything else here is. From a helper given with --rbx-analyze, else kept
-#             from the last build while the pin and that script are the same, else built from rbx-sdk's source.
-#             --no-tempo skips it
+#   server/<arch>/   the server for osx-arm64 (server/arm64) and osx-x64 (server/x86_64), each with the web UI. Two
+#             folders, not one universal file: a single-file .NET server cannot be joined with lipo, so the app starts
+#             the one for the Mac it runs on. Its native libraries (SQLite) sit beside the executable rather than
+#             inside it: a single file that carries them unpacks them into ~/.net at first run, which leaves a stray
+#             folder in the user's home and puts unsigned code outside the app
+#   ffmpeg/   ffmpeg and ffprobe, built by bin/build-ffmpeg-macos, one universal file each
+#   rbx/<target>/   rbx-analyze, the tempo helper, with its licences (bin/build-rbx-analyze; docs/tempo-helper.md),
+#             one folder per target (aarch64-apple-darwin, x86_64-apple-darwin), which bin/build-macos joins into one
+#             universal file. From helpers given with --rbx-analyze, else kept from the last build while the pin and
+#             that script are the same, else built from rbx-sdk's source. --no-tempo skips it
 #
 # The server is the same code the Docker image runs. This build opts in to the desktop's runtime settings
 # (-p:CratedigDesktop=true; see slskd.csproj): the garbage collector and the thread pool. No other build does. The
@@ -19,7 +22,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 prebuild=true
 ffmpeg=auto
 rbx=auto
-rbx_from=""
+rbx_given=()
+archs=(arm64 x86_64)
 out=$root/dist/macos
 
 while test $# -gt 0; do
@@ -30,7 +34,9 @@ while test $# -gt 0; do
       echo '--no-prebuild       skip bin/build (web UI, build and tests)'
       echo '--ffmpeg            always rebuild ffmpeg; by default it is built only when missing'
       echo '--rbx-analyze PATH  the tempo helper: a downloaded build (with its .sha256 beside it), or a folder'
-      echo '                    bin/build-rbx-analyze wrote. by default the one in dist/macos/rbx, else built from source'
+      echo '                    bin/build-rbx-analyze wrote; once per architecture, each told by its name or TARGET.'
+      echo '                    by default the ones in dist/macos/rbx, else built from source'
+      echo '--arch              arm64, x86_64 or universal (both, the default)'
       echo '--no-tempo          leave the tempo helper out'
       echo '--version           version for the binary. defaults to current git tag+SHA'
       echo '--output            defaults to dist/macos'
@@ -46,7 +52,15 @@ while test $# -gt 0; do
       ;;
     --rbx-analyze)
       rbx=given
-      rbx_from=${2:-}
+      rbx_given+=("${2:-}")
+      shift 2
+      ;;
+    --arch)
+      case "${2:-}" in
+        arm64|x86_64) archs=("$2") ;;
+        universal) archs=(arm64 x86_64) ;;
+        *) echo "error: --arch is arm64, x86_64 or universal"; exit 1 ;;
+      esac
       shift 2
       ;;
     --no-tempo)
@@ -82,60 +96,92 @@ if [ "$prebuild" == true ]; then
   bin/build --version "$version"
 fi
 
-printf '\n%s\n' "dotnet publish --runtime osx-arm64"
 rm -rf "$out/server"
-
-dotnet publish src/slskd/slskd.csproj \
-  --configuration Release \
-  -p:PublishSingleFile=true \
-  -p:ReadyToRun=true \
-  -p:IncludeNativeLibrariesForSelfExtract=false \
-  -p:CopyOutputSymbolsToPublishDirectory=false \
-  -p:CratedigDesktop=true \
-  -p:Version="$version" \
-  --self-contained \
-  --runtime osx-arm64 \
-  --output "$out/server"
+for arch in "${archs[@]}"; do
+  runtime=$([ "$arch" == arm64 ] && echo osx-arm64 || echo osx-x64)
+  printf '\n%s\n' "dotnet publish --runtime $runtime"
+  dotnet publish src/slskd/slskd.csproj \
+    --configuration Release \
+    -p:PublishSingleFile=true \
+    -p:ReadyToRun=true \
+    -p:IncludeNativeLibrariesForSelfExtract=false \
+    -p:CopyOutputSymbolsToPublishDirectory=false \
+    -p:CratedigDesktop=true \
+    -p:Version="$version" \
+    --self-contained \
+    --runtime "$runtime" \
+    --output "$out/server/$arch"
+done
 
 # again when bin/build-ffmpeg-macos has changed since the one there was built: an encoder added there is otherwise
 # missing from every local build until someone remembers --ffmpeg
-built_by=$(shasum -a 256 bin/build-ffmpeg-macos | cut -d' ' -f1)
+built_by="$(shasum -a 256 bin/build-ffmpeg-macos | cut -d' ' -f1) ${archs[*]}"
 if [ "$ffmpeg" == always ] || [ ! -x "$out/ffmpeg/ffmpeg" ] || [ ! -x "$out/ffmpeg/ffprobe" ] \
   || [ "$(cat "$out/ffmpeg.built-by" 2>/dev/null)" != "$built_by" ]; then
-  bin/build-ffmpeg-macos --output "$out/ffmpeg"
+  if [ ${#archs[@]} -eq 2 ]; then
+    bin/build-ffmpeg-macos --output "$out/ffmpeg" --arch universal
+  else
+    bin/build-ffmpeg-macos --output "$out/ffmpeg" --arch "${archs[0]}"
+  fi
 fi
 
-# the tempo helper. a given one is checked before it is used: a downloaded binary against its .sha256 and the pin, a
-# folder against what bin/build-rbx-analyze wrote into it
+# the tempo helper, one folder per target. a given one is checked before it is used: a downloaded binary against its
+# .sha256 and the pin, a folder against what bin/build-rbx-analyze wrote into it. Intel's is checked under Rosetta 2 on
+# Apple Silicon (bin/build-rbx-analyze runs it for its version line)
 rbx_built_by=$(cat rbx-sdk.env bin/build-rbx-analyze | shasum -a 256 | cut -d' ' -f1)
-case "$rbx" in
-  none)
-    # whatever is there is kept for the next build that wants it; bin/build-macos --no-tempo does not copy it
-    ;;
-  given)
-    if [ -d "$rbx_from" ]; then
-      bin/build-rbx-analyze --target aarch64-apple-darwin --verify "$rbx_from"
-      rm -rf "$out/rbx"
-      cp -R "$rbx_from" "$out/rbx"
-      echo "$rbx_built_by" > "$out/rbx.built-by"
+target_of() {
+  [ "$1" == arm64 ] && echo aarch64-apple-darwin || echo x86_64-apple-darwin
+}
+# the given helper for a target: a downloaded build is named for it, a folder says it in TARGET
+given_for() {
+  local path
+  for path in ${rbx_given[@]+"${rbx_given[@]}"}; do
+    if [ -d "$path" ]; then
+      [ "$(cat "$path/TARGET" 2>/dev/null)" == "$1" ] && { echo "$path"; return; }
     else
-      bin/build-rbx-analyze --target aarch64-apple-darwin --prebuilt "$rbx_from" --output "$out/rbx"
+      case "$(basename "$path")" in *"-$1") echo "$path"; return ;; esac
     fi
-    ;;
-  auto)
-    if [ ! -x "$out/rbx/rbx-analyze" ] || [ "$(cat "$out/rbx.built-by" 2>/dev/null)" != "$rbx_built_by" ]; then
-      bin/build-rbx-analyze --target aarch64-apple-darwin --output "$out/rbx"
+  done
+}
+if [ "$rbx" != none ]; then
+  # the single folder an earlier build left (one target, no folder per target)
+  if [ -f "$out/rbx/TARGET" ]; then
+    rm -rf "$out/rbx" "$out/rbx.built-by"
+  fi
+  for arch in "${archs[@]}"; do
+    target=$(target_of "$arch")
+    dir=$out/rbx/$target
+    from=""
+    if [ "$rbx" == given ]; then
+      from=$(given_for "$target")
+      if [ -z "$from" ]; then
+        echo "error: no --rbx-analyze for $target; give one per architecture (or --arch, or --no-tempo)"
+        exit 1
+      fi
+    fi
+    if [ -n "$from" ] && [ -d "$from" ]; then
+      bin/build-rbx-analyze --target "$target" --verify "$from"
+      rm -rf "$dir"
+      mkdir -p "$out/rbx"
+      cp -R "$from" "$dir"
+      echo "$rbx_built_by" > "$dir.built-by"
+    elif [ -n "$from" ]; then
+      bin/build-rbx-analyze --target "$target" --prebuilt "$from" --output "$dir"
+    elif [ ! -x "$dir/rbx-analyze" ] || [ "$(cat "$dir.built-by" 2>/dev/null)" != "$rbx_built_by" ]; then
+      bin/build-rbx-analyze --target "$target" --output "$dir"
     else
-      bin/build-rbx-analyze --target aarch64-apple-darwin --verify "$out/rbx"
+      bin/build-rbx-analyze --target "$target" --verify "$dir"
     fi
-    ;;
-esac
+  done
+fi
+# with --no-tempo: whatever is there is kept for the next build that wants it; bin/build-macos --no-tempo does
+# not copy it
 
 printf '\n%s\n' "$out"
-ls -la "$out/server" "$out/ffmpeg"
-du -sh "$out/server" "$out/ffmpeg"
+du -sh "$out/server"/* "$out/ffmpeg"
+lipo -archs "$out/ffmpeg/ffmpeg"
 if [ -d "$out/rbx" ]; then
-  ls -la "$out/rbx"
+  ls "$out/rbx"
 fi
 
 printf '\n%s\n' "publish succeeded"
