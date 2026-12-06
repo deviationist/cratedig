@@ -270,6 +270,15 @@ public class MediaTool : IMediaTool
     }
 
     /// <summary>
+    ///     Lowers <paramref name="process"/> below normal priority, where there is no <c>nice</c> to start it under.
+    /// </summary>
+    /// <param name="process">A started process.</param>
+    public static void LowerPriority(Process process)
+    {
+        process.PriorityClass = ProcessPriorityClass.BelowNormal;
+    }
+
+    /// <summary>
     ///     Runs ffmpeg or ffprobe (or another helper) to the end and returns what it wrote, or throws with the last thing
     ///     it said.
     /// </summary>
@@ -281,7 +290,7 @@ public class MediaTool : IMediaTool
     /// <param name="sink">Where its output goes when it is not captured; discarded when null.</param>
     /// <param name="lowPriority">
     ///     True to run it at the lowest CPU priority, for work nobody is waiting on: under <c>nice -n 19</c> where
-    ///     <c>nice</c> exists, so every thread ffmpeg starts inherits it, and otherwise lowered once started.
+    ///     <c>nice</c> exists, so every thread ffmpeg starts inherits it, and otherwise lowered to below normal once started (see <see cref="LowerPriority"/>).
     /// </param>
     /// <param name="check">
     ///     True to throw on a non-zero exit; false to return it, for a tool whose exit code is part of its answer. A
@@ -330,7 +339,7 @@ public class MediaTool : IMediaTool
             {
                 // Windows, or a system without nice: the whole process on Windows; on Linux only the threads started
                 // after this, which is most of them
-                process.PriorityClass = ProcessPriorityClass.Idle;
+                LowerPriority(process);
             }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or PlatformNotSupportedException)
             {

@@ -1974,6 +1974,14 @@ namespace slskd
                     public bool FinderNames { get; init; } = false;
 
                     /// <summary>
+                    ///     Gets a value indicating whether downloaded files and folders are named so that Windows accepts
+                    ///     them: a trailing dot or space, a reserved device name such as <c>CON</c> and the characters
+                    ///     <c>&lt;&gt;:"/\|?*</c> are replaced. See <see cref="slskd.Transfers.Downloads.WindowsNames"/>.
+                    /// </summary>
+                    [EnvironmentVariable("DOWNLOAD_WINDOWS_NAMES")]
+                    public bool WindowsNames { get; init; } = false;
+
+                    /// <summary>
                     ///     Gets the permissions to apply to downloaded files and directories.
                     /// </summary>
                     [Validate]
