@@ -445,6 +445,42 @@ public sealed class NotificationsTests
         Assert.True(scene.Notifier.SendForPage(new Note.ConversionsEnded(2, 0)));
     }
 
+    // ---- whether Windows lets them through ----
+
+    [Fact]
+    public void Missing_switches_mean_allowed_as_a_new_app_is()
+    {
+        Assert.Equal("Enabled", NotificationsAllowed.Decide(null, null, null));
+        Assert.Equal("Enabled", NotificationsAllowed.Decide(1, null, null));
+        Assert.Equal("Enabled", NotificationsAllowed.Decide(1, 1, string.Empty));
+        Assert.True(NotificationsAllowed.Allows(NotificationsAllowed.Decide(null, 1, null)));
+    }
+
+    [Fact]
+    public void Every_apps_toasts_switched_off_is_the_global_switch()
+    {
+        Assert.Equal("DisabledForApplication", NotificationsAllowed.Decide(0, null, null));
+        Assert.Equal("DisabledForApplication", NotificationsAllowed.Decide(0, 1, "Enabled"));
+        Assert.Equal("DisabledForApplication", NotificationsAllowed.Decide(0, 0, null));
+        Assert.False(NotificationsAllowed.Allows(NotificationsAllowed.Decide(0, 1, null)));
+    }
+
+    [Fact]
+    public void The_app_switched_off_is_the_users_own_switch()
+    {
+        Assert.Equal("DisabledForUser", NotificationsAllowed.Decide(null, 0, null));
+        Assert.Equal("DisabledForUser", NotificationsAllowed.Decide(1, 0, "Enabled"));
+        Assert.False(NotificationsAllowed.Allows(NotificationsAllowed.Decide(1, 0, null)));
+    }
+
+    [Fact]
+    public void A_notifier_that_can_be_read_and_says_no_is_believed()
+    {
+        Assert.Equal("DisabledByGroupPolicy", NotificationsAllowed.Decide(1, 1, "DisabledByGroupPolicy"));
+        Assert.False(NotificationsAllowed.Allows(NotificationsAllowed.Decide(null, null, "DisabledByGroupPolicy")));
+        Assert.Equal("Enabled", NotificationsAllowed.Decide(null, null, "Enabled"));
+    }
+
     // ---- the toast itself ----
 
     [Fact]

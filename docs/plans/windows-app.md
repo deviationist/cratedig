@@ -676,6 +676,15 @@ What the slice decided beyond the tables and the notes:
   the page's own limited to three a minute with one "More messages in
   cratedig". Windows asks no permission question, so the Mac's "asked once"
   has no counterpart. `Toasts.cs` holds the WinRT calls.
+- **Whether notifications are allowed** comes from the user's switches in
+  the registry, not from `ToastNotifier.Setting`: measured on the VM, reading
+  `Setting` fails for the app as it is registered, although its toasts show.
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\PushNotifications`,
+  `ToastEnabled` 0, is every app switched off (`DisabledForApplication`);
+  `...\Notifications\Settings\cratedig.desktop`, `Enabled` 0, is cratedig
+  switched off (`DisabledForUser`). A missing value means allowed. `Setting`
+  is a second opinion only where it can be read
+  (`NotificationsAllowed.Decide`, tested).
 - **A click** is heard in the process (`ToastNotification.Activated`), and
   the toasts of the same kind are then taken out of the notification centre.
   A toast that timed out stays remembered, in case Windows raises the click

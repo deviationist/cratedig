@@ -60,6 +60,7 @@ internal sealed class Toasts : IToasts
     private readonly Dictionary<string, Shown> shown = [];
     private ToastNotifier? notifier;
     private int next;
+    private bool settingUnreadable;
 
     /// <param name="dispatcher">The UI thread's: Windows raises a toast's events on threads of its own.</param>
     /// <param name="open">Opens what a clicked toast is about (<see cref="Note.Opens"/>).</param>
@@ -70,28 +71,56 @@ internal sealed class Toasts : IToasts
     }
 
     /// <summary>
-    ///     Windows' own word for whether the app's toasts show (<c>Enabled</c>, <c>DisabledForUser</c>, and so on), or
-    ///     <c>Unavailable</c> where it cannot be asked. Read each time: it changes in Windows' settings at any moment.
+    ///     Windows' word for whether the app's toasts show (<c>Enabled</c>, <c>DisabledForUser</c>,
+    ///     <c>DisabledForApplication</c>), from the user's switches in the registry (<see cref="NotificationsAllowed"/>).
+    ///     Read each time: it changes in Windows' settings at any moment.
     /// </summary>
     public string Setting
+        => NotificationsAllowed.Decide(
+            Switch(@"Software\Microsoft\Windows\CurrentVersion\PushNotifications", "ToastEnabled"),
+            Switch($@"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\{AppIdentity.AppUserModelId}", "Enabled"),
+            NotifierSetting());
+
+    /// <summary>Whether Windows lets the app's toasts through: only <c>Enabled</c> is yes.</summary>
+    public bool Allowed => NotificationsAllowed.Allows(Setting);
+
+    /// <summary>
+    ///     What the notifier itself says, or null where it cannot be asked: measured on Windows 11, it cannot for an
+    ///     app without a package identity, although its toasts show. The reason is logged once, not at every look.
+    /// </summary>
+    private string? NotifierSetting()
     {
-        get
+        if (settingUnreadable)
         {
-            try
-            {
-                return Notifier.Setting.ToString();
-            }
-            catch (Exception e)
-            {
-                // WinRT fails as COM does, with whatever HRESULT the notification platform has that day; whichever, no
-                ShellLog.Write($"notifications could not be asked about: {e.Message}");
-                return "Unavailable";
-            }
+            return null;
+        }
+
+        try
+        {
+            return Notifier.Setting.ToString();
+        }
+        catch (Exception e)
+        {
+            // WinRT fails as COM does, with whatever HRESULT the notification platform has
+            settingUnreadable = true;
+            ShellLog.Write($"the notifier does not say whether notifications are on (0x{e.HResult:X8} {e.Message}); the user's switches in the registry decide");
+            return null;
         }
     }
 
-    /// <summary>Whether Windows lets the app's toasts through: only <c>Enabled</c> is yes.</summary>
-    public bool Allowed => Setting == nameof(NotificationSetting.Enabled);
+    /// <summary>One of the user's switches: its number, or null where it is not there or cannot be read.</summary>
+    private static int? Switch(string key, string name)
+    {
+        try
+        {
+            using var opened = Registry.CurrentUser.OpenSubKey(key);
+            return opened?.GetValue(name) is int value ? value : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>How many toasts are remembered for a click, for the debug bridge.</summary>
     public int Remembered => shown.Count;
