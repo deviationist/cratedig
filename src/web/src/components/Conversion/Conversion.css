@@ -579,3 +579,39 @@
 .ui.button.conversion-progress-finder {
   flex: none;
 }
+
+/* Convert, in the menu (ConvertPage.jsx): the place to drop or choose files.
+   Semantic's placeholder segment keeps its own pale grey and pale header in
+   either theme; this one takes the page's segment colours, with a dashed
+   edge for a place things are dropped */
+/* the 15px every page keeps above its first card, as at its sides */
+.convert-page {
+  padding-top: 15px;
+}
+
+.convert-page .ui.placeholder.segment.convert-drop-zone {
+  background: var(--smui-segment-background, #f9fafb);
+  border: 2px dashed var(--slskd-divider-color, rgba(34, 36, 38, 0.15));
+  min-height: 16rem;
+}
+
+.convert-page .convert-drop-zone .ui.icon.header,
+.convert-page .convert-drop-zone .ui.icon.header > .icon {
+  color: var(--smui-site-body-text-color, rgba(0, 0, 0, 0.87));
+}
+
+.convert-page .convert-drop-zone .ui.icon.header .sub.header {
+  color: var(--slskd-color-subtle, rgba(0, 0, 0, 0.6));
+}
+
+.convert-list-head {
+  align-items: center;
+  display: flex;
+  gap: 0.5em;
+  margin-bottom: 0.5em;
+}
+
+.convert-list-head > .ui.header {
+  flex: 1 1 auto;
+  margin: 0;
+}

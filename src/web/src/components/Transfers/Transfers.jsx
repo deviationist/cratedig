@@ -97,7 +97,7 @@ const CARD_BATCH = 40;
 const convertFilesFor = ({ direction, options }) =>
   direction === 'download' &&
   desktopApp.inMacApp() &&
-  conversionLibrary.isEnabled(options)
+  conversionLibrary.convertsFiles(options)
     ? desktopApp.chooseFilesToConvert
     : undefined;
 

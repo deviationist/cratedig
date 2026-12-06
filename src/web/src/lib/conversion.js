@@ -29,6 +29,15 @@ export const MAXIMUM_PREVIEWS = 100;
 export const isEnabled = (options) => settings(options)?.enabled === true;
 
 /**
+ * Whether files that are not downloads can be converted: conversion on, and
+ * the server taking them (`transfers.conversion.files`, on in the Mac app).
+ * @param {object} [options] - The server's options.
+ * @returns {boolean} Whether they can.
+ */
+export const convertsFiles = (options) =>
+  isEnabled(options) && settings(options)?.files === true;
+
+/**
  * Whether a download can be converted: finished, its file recorded and not
  * known to be gone, and audio -- the file the server resolves, deciding again
  * for itself.

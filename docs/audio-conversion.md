@@ -910,6 +910,12 @@ converted files is planned.
 - **Or chooses them:** File > Convert Files (⌘O) or the convert button at the
   left of the Downloads header opens the macOS file picker. Both, and the drop,
   only while conversion is on.
+- **Or goes to Convert,** in the menu and the Go menu (`ConvertPage.jsx`): a
+  place to drop files or choose them. While it is open, each drop or choice
+  adds to its list instead of opening the dialog, so files can be gathered one
+  at a time, from several folders; each can be taken off again, and "Convert N
+  files" opens the dialog with the whole list. Below, what was converted since
+  the app started, each with Show in Finder.
 - Then everything is as it is for downloads: your rule, an exact format, or a
   device; never upwards; tags and cover carried over.
 - Dropping files on the Dock icon, or "Open With" cratedig in Finder

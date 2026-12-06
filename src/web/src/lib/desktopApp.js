@@ -52,6 +52,10 @@ export const sections = (options) => [
   { path: '/searches', title: 'Search' },
   { path: '/downloads', title: 'Downloads' },
   { path: '/uploads', title: 'Uploads' },
+  ...(options?.transfers?.conversion?.enabled &&
+  options?.transfers?.conversion?.files
+    ? [{ path: '/convert', title: 'Convert' }]
+    : []),
   ...(options?.transfers?.shareLinks?.enabled
     ? [{ path: '/shared', title: 'Shared' }]
     : []),
