@@ -115,7 +115,6 @@ jobs:
     env:
       CRATEDIG_DEBUG_PORT: '5099'
       CRATEDIG_DEVTOOLS_PORT: '5100'
-      CRATEDIG_SMOKE_HOME: ${{ runner.temp }}\appdata\cratedig
 
     steps:
       - uses: actions/checkout@v7
@@ -157,6 +156,7 @@ jobs:
           $app = Start-Process -FilePath (Resolve-Path 'app\cratedig.exe') -PassThru
           Write-Host "the app's process: $($app.Id)"
           "CRATEDIG_SHELL_PID=$($app.Id)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CRATEDIG_SMOKE_HOME=$(Join-Path $env:APPDATA 'cratedig')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: The page, logged in, in the Windows app
         run: node windows/Smoke/smoke.mjs check

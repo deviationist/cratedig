@@ -35,7 +35,6 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using System.Windows;
@@ -230,8 +229,10 @@ internal sealed class MainWindow : Window
         {
             ShowStatus("cratedig needs the Microsoft Edge WebView2 Runtime, which Windows 10 and 11 usually have. Install it from Microsoft, then open cratedig again.", busy: false);
         }
-        catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException)
+        catch (Exception e)
         {
+            // WebView2 fails in more ways than it documents (COM errors, a closed window, a busy data folder); whichever,
+            // the window says so rather than stay blank
             ShellLog.Write($"WebView2 did not start: {e}");
             if (mine == generation)
             {
