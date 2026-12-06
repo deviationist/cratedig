@@ -464,17 +464,27 @@ internal sealed class AppShell
             window.ShowStatus("Stopping cratedig…");
         }
 
-        if (server is not null)
+        try
         {
-            await server.StopAsync(TimeSpan.FromSeconds(10));
-            server.Dispose();
+            if (server is not null)
+            {
+                await server.StopAsync(TimeSpan.FromSeconds(10));
+            }
         }
-
-        bridge?.Dispose();
-        tray.Dispose();
-        window.Close();
-        ShellLog.Write("quit");
-        app.Shutdown();
+        catch (Exception e)
+        {
+            // whatever went wrong, the app still quits: closing the job below ends the server with it
+            ShellLog.Write($"stopping the server: {e}");
+        }
+        finally
+        {
+            server?.Dispose();
+            bridge?.Dispose();
+            tray.Dispose();
+            window.Close();
+            ShellLog.Write("quit");
+            app.Shutdown();
+        }
     }
 
     // ---- the debug bridge ----

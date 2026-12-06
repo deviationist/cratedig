@@ -259,10 +259,10 @@ internal sealed class ServerController : IDisposable
             return;
         }
 
+        // not disposed here: a stop may still be waiting on it (StopAsync), and it holds nothing but its handle
         process = null;
         TryDelete(paths.PidFile);
         var code = exited.ExitCode;
-        exited.Dispose();
         ShellLog.Write($"server exited with code {code}{(stopping ? ", as asked" : string.Empty)}");
 
         if (stopping)
@@ -314,19 +314,20 @@ internal sealed class ServerController : IDisposable
             return;
         }
 
+        bool asked;
         using (var asking = new CancellationTokenSource(TimeSpan.FromSeconds(3)))
         {
-            var asked = await Api.ShutDownAsync(asking.Token);
-            ShellLog.Write(asked ? "server asked to shut down" : "server did not take the shut down; ending its job");
+            asked = await Api.ShutDownAsync(asking.Token);
         }
 
-        using (var waiting = new CancellationTokenSource(timeout))
+        if (!asked)
         {
-            try
-            {
-                await running.WaitForExitAsync(waiting.Token);
-            }
-            catch (OperationCanceledException)
+            ShellLog.Write("server did not take the shut down; ending its job");
+        }
+        else
+        {
+            ShellLog.Write("server asked to shut down");
+            if (!await ExitsWithinAsync(running, timeout))
             {
                 ShellLog.Write($"server still running after {timeout.TotalSeconds:0} s; ending its job");
             }
@@ -348,15 +349,44 @@ internal sealed class ServerController : IDisposable
     }
 
     /// <summary>
+    ///     Whether <paramref name="running"/> exits within <paramref name="timeout"/>. It may have already, and been let
+    ///     go of (<see cref="Exited"/>): the server's own Shut Down is quick.
+    /// </summary>
+    private async Task<bool> ExitsWithinAsync(Process running, TimeSpan timeout)
+    {
+        if (process != running)
+        {
+            return true;
+        }
+
+        using var waiting = new CancellationTokenSource(timeout);
+        try
+        {
+            await running.WaitForExitAsync(waiting.Token);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+        catch (InvalidOperationException)
+        {
+            // it exited, and nothing is left to wait on
+            return true;
+        }
+    }
+
+    /// <summary>
     ///     Starts the server again with <paramref name="settings"/>: the account and the shares are read when it starts.
-    ///     The state is Starting from here on, not only once the old server has gone.
+    ///     The state is Starting from here on, not only once the old server has gone; the old one is stopped with the
+    ///     login and port it was started with.
     /// </summary>
     public async Task RestartAsync(DesktopSettings settings)
     {
-        Settings = settings;
-        Api = new ServerApi(Http, ServerApi.Address(settings.Port), settings.WebUsername, settings.WebPassword);
         State = ServerState.Starting;
         await StopAsync(TimeSpan.FromSeconds(10));
+        Settings = settings;
+        Api = new ServerApi(Http, ServerApi.Address(settings.Port), settings.WebUsername, settings.WebPassword);
         Start();
     }
 
