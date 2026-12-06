@@ -816,6 +816,86 @@ public sealed class ConnectivityTests
     }
 
     [Fact]
+    public void The_fix_also_removes_the_apps_own_rules_and_adds_none_for_it()
+    {
+        const string app = @"C:\Users\someone\AppData\Local\cratedig\current\cratedig.exe";
+
+        // the app listens for nothing; block rules an earlier question left for it are removed, with netsh's delete
+        Assert.Equal(["advfirewall", "firewall", "delete", "rule", "name=all", "dir=in", $"program={app}"], FirewallFix.Delete(app));
+    }
+
+    [Fact]
+    public void Block_rules_that_have_just_appeared_are_Windows_question_still_open()
+    {
+        // measured: Windows adds the block rules when it asks, before the answer
+        Assert.True(FirewallCheck.JustAsked(FirewallState.NotAsked, FirewallState.Blocked));
+        Assert.True(FirewallCheck.JustAsked(FirewallState.OtherNetworks, FirewallState.Blocked));
+
+        // rules that were there at the first reading are an answer given before; and anything but blocked is not a question
+        Assert.False(FirewallCheck.JustAsked(null, FirewallState.Blocked));
+        Assert.False(FirewallCheck.JustAsked(FirewallState.Blocked, FirewallState.Blocked));
+        Assert.False(FirewallCheck.JustAsked(FirewallState.Open, FirewallState.Blocked));
+        Assert.False(FirewallCheck.JustAsked(FirewallState.NotAsked, FirewallState.Open));
+        Assert.False(FirewallCheck.JustAsked(FirewallState.NotAsked, FirewallState.NotAsked));
+
+        var asking = FirewallCheck.Describe(FirewallState.Asking, false);
+        Assert.Equal("Windows Firewall: waiting for your answer to Windows", asking.Brief);
+        Assert.Contains("Choose Allow", asking.Text);
+        Assert.Null(asking.Fix);
+        Assert.Equal(TimeSpan.FromMinutes(1), FirewallCheck.AskingFor);
+    }
+
+    // ---- NAT-PMP's messages ----
+
+    [Fact]
+    public void NAT_PMP_requests_are_the_protocols_bytes()
+    {
+        Assert.Equal(5351, NatPmp.Port);
+        Assert.Equal(new byte[] { 0, 0 }, NatPmp.AddressRequest());
+
+        // version 0, map TCP, reserved, port 50342 (0xC4A6) inside and outside, 3600 seconds (0x0E10)
+        Assert.Equal(
+            new byte[] { 0, 2, 0, 0, 0xC4, 0xA6, 0xC4, 0xA6, 0, 0, 0x0E, 0x10 },
+            NatPmp.MapRequest(Port, Port, 3600));
+
+        // removal: lifetime 0, and 0 for the port outside
+        Assert.Equal(new byte[] { 0, 2, 0, 0, 0xC4, 0xA6, 0, 0, 0, 0, 0, 0 }, NatPmp.MapRequest(Port, 0, 0));
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => NatPmp.MapRequest(0, 0, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => NatPmp.MapRequest(70000, 1, 0));
+    }
+
+    [Fact]
+    public void NAT_PMP_answers_are_read_and_anything_else_is_not_one()
+    {
+        // the address: version 0, op 128, success, seconds since the router started, 203.0.113.7
+        byte[] address = [0, 128, 0, 0, 0, 0, 1, 0, 203, 0, 113, 7];
+        Assert.Equal(new NatPmp.Answer.Address("203.0.113.7"), NatPmp.Parse(address, NatPmp.AddressOp));
+
+        // a mapping: op 130, port 50342 here, 50399 (0xC4DF) given outside, 7200 seconds (0x1C20)
+        byte[] mapped = [0, 130, 0, 0, 0, 0, 1, 0, 0xC4, 0xA6, 0xC4, 0xDF, 0, 0, 0x1C, 0x20];
+        Assert.Equal(new NatPmp.Answer.Mapped(Port, 50399, 7200), NatPmp.Parse(mapped, NatPmp.MapTcpOp));
+
+        // not authorised: what a router with NAT-PMP switched off answers
+        byte[] refused = [0, 130, 0, 2, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        Assert.Equal(new NatPmp.Answer.Refused(2), NatPmp.Parse(refused, NatPmp.MapTcpOp));
+        Assert.Equal(RouterPort.NotAuthorised, ((NatPmp.Answer.Refused)NatPmp.Parse(refused, NatPmp.MapTcpOp)!).Code);
+
+        // an answer to another request, another version's, a short one, a request echoed back
+        Assert.Null(NatPmp.Parse(address, NatPmp.MapTcpOp));
+        Assert.Null(NatPmp.Parse(mapped, NatPmp.AddressOp));
+        Assert.Null(NatPmp.Parse([2, 128, 0, 0, 0, 0, 1, 0, 203, 0, 113, 7], NatPmp.AddressOp));
+        Assert.Null(NatPmp.Parse(address.AsSpan(0, 10), NatPmp.AddressOp));
+        Assert.Null(NatPmp.Parse(mapped.AsSpan(0, 12), NatPmp.MapTcpOp));
+        Assert.Null(NatPmp.Parse(NatPmp.AddressRequest(), NatPmp.AddressOp));
+        Assert.Null(NatPmp.Parse([], NatPmp.AddressOp));
+
+        // the waits double, about eight seconds in all: inside the ten a request is given
+        Assert.Equal([250, 500, 1000, 2000, 4000], NatPmp.Waits);
+        Assert.True(NatPmp.Waits.Sum() < RouterPort.CallLimit.TotalMilliseconds);
+    }
+
+    [Fact]
     public void After_the_fix_the_rules_say_what_came_of_it()
     {
         // open: nothing to add, whatever the copy answered

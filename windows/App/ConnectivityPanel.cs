@@ -56,6 +56,8 @@ internal sealed class Connectivity : IDisposable
     private Window? window;
     private int listenPort;
     private bool reading;
+    private FirewallState? lastState;
+    private DateTimeOffset askingUntil;
     private bool disposed;
 
     /// <param name="dispatcher">The app's thread.</param>
@@ -146,7 +148,17 @@ internal sealed class Connectivity : IDisposable
         {
             var server = paths.Server;
             var read = await Task.Run(() => Shell.Firewall.Read(server));
-            var view = FirewallCheck.Decide(read, server, listenPort, Environment.ExpandEnvironmentVariables);
+            var state = FirewallCheck.State(read, server, listenPort, Environment.ExpandEnvironmentVariables);
+
+            // block rules that were not there a moment ago are Windows' question, still open: not "blocked" yet
+            if (FirewallCheck.JustAsked(lastState, state))
+            {
+                askingUntil = DateTimeOffset.UtcNow + FirewallCheck.AskingFor;
+            }
+
+            lastState = state;
+            var asking = state == FirewallState.Blocked && DateTimeOffset.UtcNow < askingUntil;
+            var view = FirewallCheck.Describe(asking ? FirewallState.Asking : state, read is not null && (read.CurrentProfiles & FirewallCheck.Public) != 0);
             if (view != Firewall)
             {
                 if (view.State != Firewall?.State)
