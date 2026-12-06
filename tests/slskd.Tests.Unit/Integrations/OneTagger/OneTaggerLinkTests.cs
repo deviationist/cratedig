@@ -2,6 +2,7 @@ namespace slskd.Tests.Unit.Integrations.OneTagger;
 
 using System;
 using System.ComponentModel.DataAnnotations;
+using System.IO;
 using System.Linq;
 using slskd.Integrations.OneTagger;
 using Xunit;
@@ -31,7 +32,11 @@ public class OneTaggerLinkTests
 
         var url = OneTaggerLink.For(options, "/app/downloads/", "/app/downloads/one.mp3");
 
-        Assert.Equal("https://ot.example/#/tageditor?path=%2Fapp%2Fdownloads&file=%2Fapp%2Fdownloads%2Fone.mp3", url);
+        // the paths as the machine slskd runs on spells them: with a drive and backslashes on Windows
+        var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath("/app/downloads"));
+        var file = Path.GetFullPath("/app/downloads/one.mp3");
+
+        Assert.Equal($"https://ot.example/#/tageditor?path={Uri.EscapeDataString(folder)}&file={Uri.EscapeDataString(file)}", url);
     }
 
     [Fact]

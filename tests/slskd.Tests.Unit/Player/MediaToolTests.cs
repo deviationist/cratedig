@@ -52,7 +52,8 @@ namespace slskd.Tests.Unit.Player
 
             try
             {
-                Assert.Equal(ProcessPriorityClass.Normal, process.PriorityClass);
+                // started at whatever the runner runs at; Normal first, so that the change is what is read back
+                process.PriorityClass = ProcessPriorityClass.Normal;
 
                 MediaTool.LowerPriority(process);
 

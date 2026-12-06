@@ -221,8 +221,11 @@ public class ConversionFiles
             AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint,
         };
 
+        // a name that starts with a dot is hidden on Unix, where the enumeration skips it; Windows hides by attribute
+        // only, so a folder named for the dot is skipped here, not left to the enumeration
         return Directory.EnumerateFiles(folder, "*", options)
-            .Where(path => !Path.GetFileName(path).StartsWith('.') && Codecs.Playable.Contains(Path.GetExtension(path)))
+            .Where(path => !Path.GetRelativePath(folder, path).Split(Path.DirectorySeparatorChar).Any(segment => segment.StartsWith('.'))
+                && Codecs.Playable.Contains(Path.GetExtension(path)))
             .Order(StringComparer.Ordinal)
             .ToList();
     }
