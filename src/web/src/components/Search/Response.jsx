@@ -1,11 +1,11 @@
 import { errorMessage } from '../../lib/errors';
+import { toast } from '../../lib/toast';
 import * as transfers from '../../lib/transfers';
 import { getDirectoryContents } from '../../lib/users';
 import { formatBytes, getDirectoryName } from '../../lib/util';
 import { BrowseLink } from '../Shared';
 import FileList from '../Shared/FileList';
 import React, { Component } from 'react';
-import { toast } from 'react-toastify';
 import { Button, Card, Icon, Label, Popup } from 'semantic-ui-react';
 
 /**

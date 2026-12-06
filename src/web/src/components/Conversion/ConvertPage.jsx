@@ -2,6 +2,7 @@ import { urlBase } from '../../config';
 import * as conversion from '../../lib/conversion';
 import { chooseFilesToConvert, inMacApp } from '../../lib/desktopApp';
 import { errorMessage } from '../../lib/errors';
+import { toast } from '../../lib/toast';
 import { ConvertDialog } from './Conversion';
 import {
   BatchProgress,
@@ -12,7 +13,6 @@ import {
 } from './ConvertFiles';
 import React, { useEffect, useState } from 'react';
 import { useHistory } from 'react-router-dom';
-import { toast } from 'react-toastify';
 import {
   Button,
   Header,

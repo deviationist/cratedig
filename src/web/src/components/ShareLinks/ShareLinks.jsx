@@ -2,6 +2,7 @@ import './ShareLinks.css';
 import { errorMessage } from '../../lib/errors';
 import { usePullRefresh } from '../../lib/pullToRefresh';
 import * as shareLinks from '../../lib/shareLinks';
+import { toast } from '../../lib/toast';
 import { formatBytes, formatDate, formatDayMonth } from '../../lib/util';
 import AppContext from '../AppContext';
 import { LoaderSegment, PlaceholderSegment } from '../Shared';
@@ -12,7 +13,6 @@ import RecipientsInput, {
   RecipientProblems,
 } from './RecipientsInput';
 import React, { useCallback, useContext, useEffect, useState } from 'react';
-import { toast } from 'react-toastify';
 import {
   Button,
   Confirm,

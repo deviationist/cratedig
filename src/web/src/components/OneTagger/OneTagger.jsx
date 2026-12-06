@@ -1,6 +1,6 @@
 import * as oneTagger from '../../lib/oneTagger';
+import { toast } from '../../lib/toast';
 import React from 'react';
-import { toast } from 'react-toastify';
 import { Menu, Popup } from 'semantic-ui-react';
 
 /**

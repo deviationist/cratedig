@@ -4,6 +4,7 @@ import { createSearchHubConnection } from '../../lib/hubFactory';
 import { usePullRefresh } from '../../lib/pullToRefresh';
 import { createEnterToSearch } from '../../lib/searchEnter';
 import * as library from '../../lib/searches';
+import { toast } from '../../lib/toast';
 import * as watchLibrary from '../../lib/watches';
 import AppContext from '../AppContext';
 import ErrorSegment from '../Shared/ErrorSegment';
@@ -15,7 +16,6 @@ import SearchList from './List/SearchList';
 import WatchModal from './WatchModal';
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useHistory, useParams, useRouteMatch } from 'react-router-dom';
-import { toast } from 'react-toastify';
 import { Button, Icon, Input, Popup, Segment } from 'semantic-ui-react';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -133,7 +133,11 @@ const Searches = ({ server } = {}) => {
         onConnecting();
         await searchHub.start();
       } catch (connectionError) {
-        toast.error(connectionError?.message ?? 'Failed to connect');
+        // the page's own connection, also shown on the page: a toast only
+        // (lib/toast)
+        toast.error(connectionError?.message ?? 'Failed to connect', {
+          notify: false,
+        });
         onConnectionError(connectionError?.message ?? 'Failed to connect');
       }
     };

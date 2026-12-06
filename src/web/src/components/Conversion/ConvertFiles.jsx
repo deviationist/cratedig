@@ -2,15 +2,15 @@ import * as conversion from '../../lib/conversion';
 import * as watch from '../../lib/conversionWatch';
 import {
   canShowInFinder,
+  conversionsEndedNote,
   inMacApp,
   listenForFilesToConvert,
-  reportConversionsEnded,
   showInFinder,
 } from '../../lib/desktopApp';
+import { toast } from '../../lib/toast';
 import { getFileName } from '../../lib/util';
 import { ConvertDialog } from './Conversion';
 import React, { useEffect, useState } from 'react';
-import { toast } from 'react-toastify';
 import { Button, Icon, Modal, Progress } from 'semantic-ui-react';
 
 // the Convert page, while it is open: files dropped or chosen go on its list,
@@ -196,12 +196,14 @@ const ConvertFiles = ({ options }) => {
       onOver: setOver,
     });
 
+    // the app's own notification ("4 files converted") says it while the
+    // window is not in focus, in place of the toast (lib/toast)
     const stopEnding = watch.onEnded((summary) => {
-      reportConversionsEnded(summary);
       const words = conversion.describeBatch(summary);
+      const said = { notification: conversionsEndedNote(summary) };
 
-      if (summary.failed > 0) toast.warning(words);
-      else toast.success(words);
+      if (summary.failed > 0) toast.warning(words, said);
+      else toast.success(words, said);
     });
 
     return () => {

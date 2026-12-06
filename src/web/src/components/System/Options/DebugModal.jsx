@@ -1,8 +1,8 @@
 import { errorMessage } from '../../../lib/errors';
 import { getCurrentDebugView } from '../../../lib/options';
+import { toast } from '../../../lib/toast';
 import { CodeEditor, PlaceholderSegment, Switch } from '../../Shared';
 import React, { useEffect, useState } from 'react';
-import { toast } from 'react-toastify';
 import { Button, Icon, Modal } from 'semantic-ui-react';
 
 const DebugModal = ({ onClose, open, theme }) => {

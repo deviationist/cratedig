@@ -517,12 +517,123 @@ export const listenForFilesToConvert = ({ onFiles, onOver }) => {
 };
 
 /**
- * Tells the app that a batch of conversions has ended, for its notification:
- * shown unless the window is being looked at.
+ * The app's own notification for a batch of conversions that has ended ("4
+ * files converted"), for the batch's toast to send (lib/toast.js): shown
+ * unless the window is being looked at.
  * @param {object} params
  * @param {number} params.converted - The copies made.
  * @param {number} params.failed - The files that failed.
+ * @returns {object} The message for the app.
  */
-export const reportConversionsEnded = ({ converted, failed }) => {
-  channel()?.postMessage({ action: 'conversionsEnded', converted, failed });
+export const conversionsEndedNote = ({ converted, failed }) => ({
+  action: 'conversionsEnded',
+  converted,
+  failed,
+});
+
+/*
+ * The page's toasts as the Mac's notifications (lib/toast.js). The page knows
+ * whether it is in focus; the app knows whether the Mac allows its
+ * notifications, and tells the page whenever it asks the Mac
+ * (`window.cratedigNotifications(allowed)`), so the page can choose at once
+ * between a toast and a notification. A message sent in place of a toast
+ * carries an id, and the app answers whether it went out
+ * (`window.cratedigNotified(id, sent)`): when it did not (the window came
+ * into focus meanwhile, notifications were turned off, too many at once), or
+ * the app does not answer, the page shows the toast after all, so nothing is
+ * lost.
+ */
+let allowed = false;
+let nextNote = 1;
+const waiting = new Map();
+// how long, in milliseconds, the app has to answer before the toast shows
+const ANSWER_WAIT = 5_000;
+
+const answered = (id, sent) => {
+  const note = waiting.get(id);
+  if (!note) {
+    return;
+  }
+
+  waiting.delete(id);
+  clearTimeout(note.timer);
+  if (!sent) {
+    note.show();
+  }
+};
+
+/**
+ * Whether the app said the Mac allows its notifications: never asked, or
+ * turned off, is no.
+ * @returns {boolean} True where a toast may go to Notification Center.
+ */
+export const notificationsAllowed = () => allowed;
+
+/**
+ * Whether the page is in focus, so a toast is seen as it shows: the app in
+ * front, and this window the one taking keys.
+ * @returns {boolean} True while the page is in focus.
+ */
+export const inFocus = () =>
+  document.visibilityState !== 'hidden' && document.hasFocus();
+
+/**
+ * Hears from the app whether the Mac allows its notifications, and asks it
+ * now. Returns what stops listening, and forgets the answer.
+ * @returns {Function} What stops it.
+ */
+export const listenForNotifications = () => {
+  window.cratedigNotifications = (value) => {
+    allowed = value === true;
+  };
+
+  window.cratedigNotified = (id, sent) => answered(id, sent === true);
+  channel()?.postMessage({ action: 'notifications' });
+
+  return () => {
+    delete window.cratedigNotifications;
+    delete window.cratedigNotified;
+    allowed = false;
+  };
+};
+
+/**
+ * A new id for a toast sent as a notification, unless it has one.
+ * @returns {string} The id.
+ */
+export const noteId = () => `note-${nextNote++}`;
+
+/**
+ * Forgets a toast waiting on the app's answer: it was dismissed, so it is
+ * not shown whatever the answer.
+ * @param {string} id - The toast's id.
+ */
+export const forgetNotification = (id) => {
+  const note = waiting.get(id);
+  if (note) {
+    clearTimeout(note.timer);
+    waiting.delete(id);
+  }
+};
+
+/**
+ * Asks the app for a notification in place of a toast.
+ * @param {string} id - The toast's id, which the app answers with.
+ * @param {object} message - What the app is sent: `{ action: 'notify', kind, text }`, or a notification of its own.
+ * @param {Function} show - Shows the toast, should the notification not go out.
+ */
+export const notifyInstead = (id, message, show) => {
+  forgetNotification(id);
+  const timer = setTimeout(() => answered(id, false), ANSWER_WAIT);
+  waiting.set(id, { show, timer });
+  channel()?.postMessage({ ...message, id });
+};
+
+/**
+ * Sends the app a notification of its own (`conversionsEndedNote`), for it
+ * to show or not: it shows none while the window is looked at.
+ * @param {object} message - The message.
+ */
+export const tellApp = (message) => {
+  channel()?.postMessage(message);
 };

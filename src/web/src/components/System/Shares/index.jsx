@@ -1,11 +1,11 @@
 import { errorMessage } from '../../../lib/errors';
 import * as sharesLibrary from '../../../lib/shares';
+import { toast } from '../../../lib/toast';
 import { LoaderSegment, ShrinkableButton, Switch } from '../../Shared';
 import ContentsModal from './ContentsModal';
 import ExclusionTable from './ExclusionTable';
 import ShareTable from './ShareTable';
 import React, { useEffect, useState } from 'react';
-import { toast } from 'react-toastify';
 import { Divider } from 'semantic-ui-react';
 
 const ScanButton = ({ rescan, scanPending, working }) => (

@@ -2,6 +2,7 @@ import { currentNameOf } from '../../lib/conversionHistory';
 import * as desktopApp from '../../lib/desktopApp';
 import { byFileName } from '../../lib/player/queue';
 import * as shareLinks from '../../lib/shareLinks';
+import { toast } from '../../lib/toast';
 import * as transfers from '../../lib/transfers';
 import { formatBytes, formatBytesAsUnit } from '../../lib/util';
 import { ConvertRowButton } from '../Conversion/Conversion';
@@ -13,7 +14,6 @@ import MissingFileMark from './MissingFileMark';
 import { ShowInFinderCell } from './ShowInFinderButton';
 import TransferDetails from './TransferDetails';
 import React, { Component, useEffect } from 'react';
-import { toast } from 'react-toastify';
 import {
   Button,
   Checkbox,

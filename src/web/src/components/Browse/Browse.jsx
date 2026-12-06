@@ -1,12 +1,12 @@
 import './Browse.css';
 import { urlBase } from '../../config';
+import { toast } from '../../lib/toast';
 import * as users from '../../lib/users';
 import PlaceholderSegment from '../Shared/PlaceholderSegment';
 import DirectoryTree from './DirectoryTree';
 import Selection from './Selection';
 import React, { Component } from 'react';
 import { Link, withRouter } from 'react-router-dom';
-import { toast } from 'react-toastify';
 import { Card, Icon, Input, Loader, Segment } from 'semantic-ui-react';
 
 const openBrowseDb = () =>

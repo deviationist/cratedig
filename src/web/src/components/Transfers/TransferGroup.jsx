@@ -1,5 +1,6 @@
 import * as conversion from '../../lib/conversion';
 import * as shareLinks from '../../lib/shareLinks';
+import { toast } from '../../lib/toast';
 import * as transfers from '../../lib/transfers';
 import { getFileName } from '../../lib/util';
 import CompareButton from '../Compare/CompareButton';
@@ -7,7 +8,6 @@ import { ConvertButton } from '../Conversion/Conversion';
 import TransferList, { ConfirmRemovalModal } from './TransferList';
 import withDividers from './withDividers';
 import React, { Component } from 'react';
-import { toast } from 'react-toastify';
 import {
   Button,
   Card,

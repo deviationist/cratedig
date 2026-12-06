@@ -83,6 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.onNowPlaying = { [weak self] state in self?.nowPlaying.update(state) }
         notifier.isLooking = { [weak self] in self?.window.isOnScreen == true && NSApp.isActive }
         notifier.open = { [weak self] target in self?.openFromNotification(target) }
+        notifier.onAllowed = { [weak self] allowed in self?.window.tellPageNotificationsAllowed(allowed) }
         window.downloadsFolder = { [weak self] in self?.server?.downloads }
         window.takesFiles = { [weak self] in
             guard let self, let server = self.server, case .running = server.state else { return false }
@@ -435,8 +436,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .restartServer:
             window.showStatus("Restarting cratedig\u{2026}")
             server?.restart(with: settings)
-        case let .conversionsEnded(converted, failed):
+        case let .conversionsEnded(converted, failed, nil):
             notifier.send(.conversionsEnded(converted: converted, failed: failed))
+        case let .conversionsEnded(converted, failed, id?):
+            notifier.sendForPage(.conversionsEnded(converted: converted, failed: failed)) { [weak self] sent in
+                self?.window.tellPageNotified(id, sent: sent)
+            }
+        case let .notify(id, note):
+            notifier.sendForPage(note) { [weak self] sent in self?.window.tellPageNotified(id, sent: sent) }
+        case .notificationsAsked:
+            notifier.refresh()
         }
     }
 
@@ -529,6 +538,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { showMainWindow(nil) }
         return true
+    }
+
+    /// Notifications may have been allowed or turned off in System Settings meanwhile: the page is told, coming
+    /// back and going away, so it knows where its toasts go while the window is not in focus.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        notifier.refresh()
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        notifier.refresh()
     }
 
     // MARK: - Quitting

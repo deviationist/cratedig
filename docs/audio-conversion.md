@@ -981,7 +981,9 @@ and the paths are inside a container anyway.
 - **When the batch ends:** the page says so ("Converted 9 of 10, 1 failed"),
   and the Mac app sends a notification unless its window is being looked at
   ("4 files converted", or "3 converted, 1 failed" with "Open Convert to see
-  why one failed"); clicking it opens Convert.
+  why one failed"); clicking it opens Convert. When the notification goes out,
+  the page shows no toast as well (`docs/desktop-app-plan.md`, "The page's
+  toasts as notifications").
 - **Afterwards:** each conversion is recorded as a step, as copies of downloads
   are, with no download. A "Converted files" list shows them, with both files'
   readings and Show in Finder, and the same "moved or deleted" mark when a copy
