@@ -1,27 +1,146 @@
 import { isFileMissing } from './transfers';
 
 /**
- * What the page can ask of the Mac app it runs in.
+ * What the page can ask of the desktop app it runs in: the Mac app
+ * (macos/Sources/cratedig/MainWindow.swift) or the Windows app
+ * (docs/plans/windows-app.md, "The page's contract").
  *
- * The Mac app's window gives the page a message channel to the app
- * (macos/Sources/cratedig/MainWindow.swift); a browser has none. So these are
- * offered only where they can work: inside the app, on the computer that holds
- * the downloads. Nothing here is a server setting, and nothing changes for the
+ * Either app's window gives the page a message channel to the app; a browser
+ * has none. The app also says what it is and which of the page's requests it
+ * takes (`window.cratedigShell`), so each feature is offered only where it
+ * can work: inside an app that takes it, on the computer that holds the
+ * downloads. Nothing here is a server setting, and nothing changes for the
  * web UI anywhere else.
  */
 
-const channel = () => window.webkit?.messageHandlers?.cratedig;
+// the Mac app's channel: WebKit's message handler
+const webKitChannel = () => window.webkit?.messageHandlers?.cratedig;
 
 /**
- * Whether the page is in the Mac app: a window with no browser around it, so
- * no back button of the browser's, on the computer that holds the downloads.
+ * The channel to the app: the Mac app's WebKit message handler, or the
+ * Windows app's WebView2 (`window.chrome.webview`). Both take an object with
+ * `postMessage`; WebView2 hands it to the app as JSON. A plain browser has
+ * neither (an Edge or Chrome tab has no `chrome.webview`).
+ * @returns {object|undefined} The channel, or undefined in a browser.
  */
-export const inMacApp = () => Boolean(channel());
+export const channel = () => webKitChannel() ?? window.chrome?.webview;
 
 /**
- * Whether the page can show files in Finder: in the Mac app only.
+ * Sends the app a message, `{ action, ... }`; in a browser, nothing.
+ * @param {object} message - The message.
  */
-export const canShowInFinder = inMacApp;
+export const post = (message) => {
+  channel()?.postMessage(message);
+};
+
+// what the Mac app took before it said so itself: every request its page
+// handler knows (MainWindow.swift, `PageMessages`), and its player (`audio`)
+// where it set `window.cratedigNativeAudio`
+const OLD_MAC_OFFERS = [
+  'showInFinder',
+  'dragFile',
+  'sections',
+  'nowPlaying',
+  'window',
+  'chooseFiles',
+  'chooseFolder',
+  'conversionsEnded',
+  'notify',
+  'notifications',
+  'openSettings',
+  'logOut',
+  'restartServer',
+];
+
+/**
+ * The app the page is in, as it says at document start
+ * (`window.cratedigShell = { platform, offers }`): `platform` 'mac' or
+ * 'windows', `offers` the requests it takes, by their `action`. A Mac app
+ * older than that says nothing; its channel alone means the Mac, with what it
+ * took then. Nothing in a browser, and nothing where a declaration comes with
+ * no channel to send on.
+ * @returns {{platform: string, offers: string[]}|null} The app, or null in a browser.
+ */
+export const shell = () => {
+  if (!channel()) {
+    return null;
+  }
+
+  const declared = window.cratedigShell;
+  if (declared && typeof declared === 'object') {
+    return {
+      offers: Array.isArray(declared.offers)
+        ? declared.offers.filter((name) => typeof name === 'string')
+        : [],
+      platform:
+        typeof declared.platform === 'string' ? declared.platform : 'unknown',
+    };
+  }
+
+  if (webKitChannel()) {
+    return {
+      offers:
+        window.cratedigNativeAudio === true
+          ? [...OLD_MAC_OFFERS, 'audio']
+          : OLD_MAC_OFFERS,
+      platform: 'mac',
+    };
+  }
+
+  return null;
+};
+
+/**
+ * Whether the page is in a desktop app, either one: a window with no browser
+ * around it, so no back button of the browser's, on the computer that holds
+ * the downloads.
+ * @returns {boolean} True inside an app.
+ */
+export const inDesktopApp = () => Boolean(shell());
+
+/**
+ * Whether the app the page is in takes a request (`showInFinder`,
+ * `sections`, `dropFiles`, ...): false in a browser.
+ * @param {string} name - The request's `action`.
+ * @returns {boolean} True where the app takes it.
+ */
+export const offers = (name) => shell()?.offers.includes(name) ?? false;
+
+/**
+ * The app's platform: 'mac', 'windows', or null in a browser.
+ * @returns {string|null} The platform.
+ */
+export const platform = () => shell()?.platform ?? null;
+
+/**
+ * The words for the app's file manager, for buttons and tooltips:
+ * `showFile`, a button's words ("Show in Finder"); `inFileManager`, for a
+ * sentence ("Show the copy in Finder"); `computer`, the computer the app runs
+ * on ("from this Mac"). Windows' own browsers say "Show in folder".
+ * @returns {{showFile: string, inFileManager: string, computer: string}} The words.
+ */
+export const shellWords = () => {
+  switch (platform()) {
+    case 'mac':
+      return {
+        computer: 'this Mac',
+        inFileManager: 'in Finder',
+        showFile: 'Show in Finder',
+      };
+    case 'windows':
+      return {
+        computer: 'this computer',
+        inFileManager: 'in Explorer',
+        showFile: 'Show in folder',
+      };
+    default:
+      return {
+        computer: 'this computer',
+        inFileManager: 'in its folder',
+        showFile: 'Show in folder',
+      };
+  }
+};
 
 /**
  * Whether a transfer has a file to show: a finished download whose file the
@@ -34,10 +153,20 @@ export const hasFileToShow = (file) =>
   Boolean(file.localFilename);
 
 /**
- * Asks the app to show a file in Finder, selected in its folder.
+ * Whether the app takes files that are not downloads, to convert: chosen in
+ * its picker, or dropped on its window.
+ * @returns {boolean} True where it takes either.
+ */
+export const takesFilesToConvert = () =>
+  offers('chooseFiles') || offers('dropFiles');
+
+/**
+ * Asks the app to show a file in its file manager (Finder, Explorer),
+ * selected in its folder. The message keeps the Mac's name: it is the
+ * contract, not words anyone reads.
  */
 export const showInFinder = (path) => {
-  channel()?.postMessage({ action: 'showInFinder', path });
+  post({ action: 'showInFinder', path });
 };
 
 /**
@@ -70,7 +199,7 @@ export const sections = (options) => [
  * Tells the app the menu's sections, for its Go menu.
  */
 export const offerSections = (items) => {
-  channel()?.postMessage({ action: 'sections', items });
+  post({ action: 'sections', items });
 };
 
 /**
@@ -96,7 +225,7 @@ export const listenForSections = (go) => {
  * System page is reached from there, as Advanced.
  */
 export const openSettings = () => {
-  channel()?.postMessage({ action: 'openSettings' });
+  post({ action: 'openSettings' });
 };
 
 /**
@@ -105,7 +234,7 @@ export const openSettings = () => {
  * would stop a server the app runs (quitting the app stops it).
  */
 export const logOut = () => {
-  channel()?.postMessage({ action: 'logOut' });
+  post({ action: 'logOut' });
 };
 
 /**
@@ -113,14 +242,17 @@ export const logOut = () => {
  * server's own restart, which starts a new server the app does not know of.
  */
 export const restartServer = () => {
-  channel()?.postMessage({ action: 'restartServer' });
+  post({ action: 'restartServer' });
 };
 
 /*
  * Now Playing, through the app. The Mac app's web view shows the track to
  * macOS but hands the commands that come back (the play/pause key, Control
  * Center) to nobody, so the app takes them and passes them here, and reports
- * the track to macOS itself.
+ * the track to macOS itself. Only where the app takes `nowPlaying`;
+ * elsewhere (the Windows app, whose WebView2 passes the media keys to the
+ * page, and a browser) the page keeps its own Media Session
+ * (components/Player/PlayerBar.jsx).
  */
 const MEDIA_COMMANDS = ['play', 'pause', 'toggle', 'seek', 'next', 'previous'];
 
@@ -128,7 +260,7 @@ const MEDIA_COMMANDS = ['play', 'pause', 'toggle', 'seek', 'next', 'previous'];
  * Tells the app what is playing, for macOS's Now Playing: null when nothing.
  */
 export const reportNowPlaying = (state) => {
-  channel()?.postMessage({ action: 'nowPlaying', state });
+  post({ action: 'nowPlaying', state });
 };
 
 /**
@@ -172,8 +304,7 @@ const FIELDS = 'input, select, textarea, [contenteditable], .dropdown';
 // not a click
 const MOVE_THRESHOLD = 4;
 
-const post = (message) =>
-  channel()?.postMessage({ action: 'window', ...message });
+const postWindow = (message) => post({ action: 'window', ...message });
 
 /**
  * Whether the app has the page's menu as its title bar now.
@@ -237,7 +368,7 @@ const dragStart = (event) => {
  */
 export const listenForWindowHeader = (header) => {
   const report = () =>
-    post({ height: header.getBoundingClientRect().height, op: 'header' });
+    postWindow({ height: header.getBoundingClientRect().height, op: 'header' });
   const onSpace = (event) =>
     ownsWindowHeader() && isHeaderSpace(event.target, header);
 
@@ -271,7 +402,7 @@ export const listenForWindowHeader = (header) => {
 
     letGo();
     moved = true;
-    post({ op: 'drag' });
+    postWindow({ op: 'drag' });
   };
 
   const pressItem = (event) => {
@@ -299,7 +430,7 @@ export const listenForWindowHeader = (header) => {
 
     // nothing selected, no focus moved: the press is the window's
     event.preventDefault();
-    post({ op: 'drag' });
+    postWindow({ op: 'drag' });
   };
 
   // the press moved the window: its release is not a click on the item
@@ -313,7 +444,7 @@ export const listenForWindowHeader = (header) => {
 
   const doubleClick = (event) => {
     if (onSpace(event)) {
-      post({ op: 'doubleClick' });
+      postWindow({ op: 'doubleClick' });
     }
   };
 
@@ -376,7 +507,7 @@ export const focusWhenThere = (selector, frames = 30) => {
 };
 
 /*
- * Dragging a finished download out of the Mac app to Finder
+ * Dragging a finished download out of the app to Finder or Explorer
  * (macos/Sources/cratedig/FileDrag.swift). A drag has to begin on a real
  * mouse event in the app, so the page only says which file a press is on,
  * and the app starts the drag if the mouse moves while still down. The app
@@ -384,13 +515,14 @@ export const focusWhenThere = (selector, frames = 30) => {
  */
 
 /**
- * What marks a download's name as draggable to Finder: its file's path, in
- * the Mac app, for a finished download whose file is there.
+ * What marks a download's name as draggable out of the app: its file's
+ * path, where the app takes `dragFile`, for a finished download whose file is
+ * there.
  * @param {object} file - The transfer.
  * @returns {object} Attributes for the element holding the name.
  */
 export const fileDragProps = (file) =>
-  inMacApp() && hasFileToShow(file) && !isFileMissing(file)
+  offers('dragFile') && hasFileToShow(file) && !isFileMissing(file)
     ? { 'data-drag-file': file.localFilename }
     : {};
 
@@ -444,7 +576,7 @@ const pressOnFileName = (event) => {
   // no selection of the page's own starts: the press may become the app's
   // drag of the file
   event.preventDefault();
-  channel()?.postMessage({
+  post({
     action: 'dragFile',
     path: name.dataset.dragFile,
   });
@@ -471,7 +603,7 @@ export const listenForFileDrags = () => {
  * Asks the app for its file picker, to choose files and folders to convert.
  */
 export const chooseFilesToConvert = () => {
-  channel()?.postMessage({ action: 'chooseFiles' });
+  post({ action: 'chooseFiles' });
 };
 
 /**
@@ -480,7 +612,7 @@ export const chooseFilesToConvert = () => {
  */
 export const chooseFolder = () =>
   new Promise((resolve) => {
-    if (!channel()) {
+    if (!offers('chooseFolder')) {
       resolve(null);
       return;
     }
@@ -490,7 +622,7 @@ export const chooseFolder = () =>
       resolve(typeof path === 'string' && path ? path : null);
     };
 
-    channel()?.postMessage({ action: 'chooseFolder' });
+    post({ action: 'chooseFolder' });
   });
 
 /**
@@ -513,6 +645,85 @@ export const listenForFilesToConvert = ({ onFiles, onOver }) => {
   return () => {
     delete window.cratedigConvertFiles;
     delete window.cratedigFilesOver;
+  };
+};
+
+// whether a drag carries files from outside the page, rather than text or a
+// link of the page's own
+const carriesFiles = (event) =>
+  Array.from(event.dataTransfer?.types ?? []).includes('Files');
+
+// a drag of files held over the window: without this the drop is the web
+// view's own, which opens the file
+const overWithFiles = (event) => {
+  if (!carriesFiles(event)) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+};
+
+/**
+ * Files dropped on the window, where the page takes the drop itself and the
+ * app reads each file's path: the Windows app (WebView2 gives the app a
+ * dropped `File`'s path, and the page none). The page drives its own drop
+ * target, as the Mac app does with `cratedigFilesOver`, and sends the files
+ * with `chrome.webview.postMessageWithAdditionalObjects({ action: 'dropFiles'
+ * }, files)`; the app answers through `window.cratedigConvertFiles`, as for
+ * a drop on the Mac. Only where the app takes `dropFiles` and its channel can
+ * carry files: the Mac app takes drops in its own view, and a browser has no
+ * one to hand them to. Returns what stops listening.
+ * @param {object} handlers
+ * @param {Function} handlers.onOver - Called with true as a drag of files comes over the window, false as it leaves or drops.
+ * @returns {Function} What stops listening.
+ */
+export const listenForDroppedFiles = ({ onOver }) => {
+  const webview = window.chrome?.webview;
+  if (
+    !offers('dropFiles') ||
+    typeof webview?.postMessageWithAdditionalObjects !== 'function'
+  ) {
+    return () => {};
+  }
+
+  // dragenter and dragleave come for every element the drag crosses: the
+  // drag is over the window until as many have left as entered
+  let depth = 0;
+
+  const enter = (event) => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    depth += 1;
+    if (depth === 1) onOver(true);
+  };
+
+  const leave = (event) => {
+    if (!carriesFiles(event) || depth === 0) return;
+    depth -= 1;
+    if (depth === 0) onOver(false);
+  };
+
+  const drop = (event) => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    depth = 0;
+    onOver(false);
+
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    if (files.length > 0) {
+      webview.postMessageWithAdditionalObjects({ action: 'dropFiles' }, files);
+    }
+  };
+
+  document.addEventListener('dragenter', enter);
+  document.addEventListener('dragover', overWithFiles);
+  document.addEventListener('dragleave', leave);
+  document.addEventListener('drop', drop);
+
+  return () => {
+    document.removeEventListener('dragenter', enter);
+    document.removeEventListener('dragover', overWithFiles);
+    document.removeEventListener('dragleave', leave);
+    document.removeEventListener('drop', drop);
+    if (depth > 0) onOver(false);
   };
 };
 
@@ -588,7 +799,7 @@ export const listenForNotifications = () => {
   };
 
   window.cratedigNotified = (id, sent) => answered(id, sent === true);
-  channel()?.postMessage({ action: 'notifications' });
+  post({ action: 'notifications' });
 
   return () => {
     delete window.cratedigNotifications;
@@ -626,7 +837,7 @@ export const notifyInstead = (id, message, show) => {
   forgetNotification(id);
   const timer = setTimeout(() => answered(id, false), ANSWER_WAIT);
   waiting.set(id, { show, timer });
-  channel()?.postMessage({ ...message, id });
+  post({ ...message, id });
 };
 
 /**
@@ -635,5 +846,5 @@ export const notifyInstead = (id, message, show) => {
  * @param {object} message - The message.
  */
 export const tellApp = (message) => {
-  channel()?.postMessage(message);
+  post(message);
 };

@@ -306,9 +306,15 @@ goes is found and mostly fixed (see *Phase 0* → *Where the idle CPU goes*).
 - **What the page can ask of the app:** a message channel
   (`window.webkit.messageHandlers.cratedig`, `PageMessages` in
   `MainWindow.swift`), listened to only from the window's own page: the main
-  frame, at the server's scheme, host and port. A browser has no such channel,
-  which is how the page knows it is in the app (`src/web/src/lib/desktopApp.js`):
-  what follows is offered there only, with no server setting.
+  frame, at the server's scheme, host and port. A browser has no such channel.
+  The app also says, at document start, what it is and which of these requests
+  it takes (`window.cratedigShell = { platform: 'mac', offers: [...] }`, the
+  list in `PageMessages.offers`), and the page asks per request
+  (`offers('showInFinder')`, `src/web/src/lib/desktopApp.js`). A page in a Mac
+  app from before that declaration takes the channel alone as the Mac with
+  every request. What follows is offered there only, with no server setting.
+  The Windows app keeps the same messages and callbacks
+  (`docs/plans/windows-app.md`, *The page's contract*).
   - **Show in Finder** on each finished download whose file the server recorded
     (`localFilename`), in both downloads views: the file selected in its folder,
     or, should it have gone, the folder it was in (`ShowInFinder.swift`, checked
@@ -891,8 +897,9 @@ install.
   written against an `<audio>`, and in the app it is given a stand-in that sends
   the app what it is asked (`lib/player/nativeAudio.js`: load a track, play,
   pause, seek, volume, tempo) and hears back the position, length, levels and
-  events, each tagged with its load. The app offers it by setting
-  `window.cratedigNativeAudio` before the page loads. A `load` names the
+  events, each tagged with its load. The app offers it by listing `audio` in
+  `window.cratedigShell.offers` (and still sets `window.cratedigNativeAudio`,
+  which a page from before the declaration reads). A `load` names the
   server's address and, when the file as it is is asked for, the download itself
   (`file`, the row's `localFilename`): the app reads that in place where it is a
   file inside the downloads folder (`FileDrag`'s rule), and otherwise fetches

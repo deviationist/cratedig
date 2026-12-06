@@ -1,11 +1,11 @@
-import { inMacApp } from '../../lib/desktopApp';
+import { inDesktopApp } from '../../lib/desktopApp';
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from 'semantic-ui-react';
 
 /**
  * Back to the page a sub-page belongs to, such as from one search to the list
- * of them. Only in the Mac app (lib/desktopApp): its window has no back button,
+ * of them. Only in a desktop app (lib/desktopApp): its window has no back button,
  * where a browser has its own.
  *
  * A link to that page rather than to the previous one, so it goes to the same
@@ -15,7 +15,7 @@ import { Icon } from 'semantic-ui-react';
  * its tooltip and its label for a screen reader.
  */
 const BackLink = ({ label, to }) => {
-  if (!inMacApp()) {
+  if (!inDesktopApp()) {
     return null;
   }
 

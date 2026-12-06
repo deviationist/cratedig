@@ -68,6 +68,25 @@ describe('the Mac app player', () => {
     expect(nativeAudio()).toBe(nativeAudio());
   });
 
+  it('follows what the app declares, not its platform', () => {
+    expect.hasAssertions();
+
+    window.webkit = { messageHandlers: { cratedig: { postMessage() {} } } };
+    window.cratedigShell = { offers: ['audio'], platform: 'mac' };
+    expect(hasNativeAudio()).toBe(true);
+
+    window.cratedigShell = { offers: ['showInFinder'], platform: 'mac' };
+    expect(hasNativeAudio()).toBe(false);
+
+    delete window.webkit;
+    window.chrome = { webview: { postMessage() {} } };
+    window.cratedigShell = { offers: ['showInFinder'], platform: 'windows' };
+    expect(hasNativeAudio()).toBe(false);
+
+    delete window.chrome;
+    delete window.cratedigShell;
+  });
+
   it('loads the address in full, and nothing for no source', () => {
     expect.hasAssertions();
     const { audio, sent } = make();

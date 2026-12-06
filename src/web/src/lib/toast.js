@@ -1,10 +1,10 @@
 import {
   forgetNotification,
   inFocus,
-  inMacApp,
   noteId,
   notificationsAllowed,
   notifyInstead,
+  offers,
   tellApp,
 } from './desktopApp';
 import { toast as shown } from 'react-toastify';
@@ -13,10 +13,11 @@ import { toast as shown } from 'react-toastify';
  * The page's toasts: react-toastify's `toast`, the same to call (`toast(…)`,
  * `toast.error(…)`, `toast.dismiss(id)`), which every toast goes through.
  *
- * In the Mac app, while the window is not in focus and the Mac allows the
- * app's notifications, a toast is sent to Notification Center in its place,
- * where it is seen (lib/desktopApp.js); in focus, with notifications not
- * allowed, and in a browser it is a toast, as ever. Only words go: a toast
+ * In a desktop app that takes `notify`, while the window is not in focus and
+ * the system allows the app's notifications, a toast is sent as a
+ * notification in its place (Notification Center on the Mac), where it is
+ * seen (lib/desktopApp.js); in focus, with notifications not allowed, and in
+ * a browser it is a toast, as ever. Only words go: a toast
  * made of more (a link, a button) stays a toast. Two options, taken off
  * before react-toastify sees them:
  * - `notify: false` keeps it a toast: for one that says what the app already
@@ -36,7 +37,7 @@ const show = (kind, content, options) => {
 
 // what goes to the app in place of the toast, if anything does
 const messageFor = (kind, content, { notification, notify }) => {
-  if (!inMacApp() || notify === false) {
+  if (!offers('notify') || notify === false) {
     return null;
   }
 

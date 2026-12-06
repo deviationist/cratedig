@@ -1,20 +1,29 @@
 import {
-  canShowInFinder,
+  channel,
+  chooseFolder,
   fileDragProps,
   focusWhenThere,
   hasFileToShow,
+  inDesktopApp,
   isHeaderItem,
   isHeaderSpace,
+  listenForDroppedFiles,
   listenForFileDrags,
   listenForFind,
   listenForSections,
   listenForWindowHeader,
   logOut,
+  offers,
   offerSections,
   openSettings,
+  platform,
+  post,
   restartServer,
   sections,
+  shell,
+  shellWords,
   showInFinder,
+  takesFilesToConvert,
 } from './desktopApp';
 
 const finished = {
@@ -48,18 +57,28 @@ const press = (target, detail = 1) =>
 
 const paths = (options) => sections(options).map(({ path }) => path);
 
+// a drag of files from outside the page, as WebView2 gives it
+const dragFiles = (type, files = []) => {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'dataTransfer', {
+    value: { dropEffect: 'none', files, types: ['Files'] },
+  });
+  document.body.dispatchEvent(event);
+  return event;
+};
+
 describe('desktopApp', () => {
   afterEach(() => {
     delete window.webkit;
   });
 
   it('offers Show in Finder only inside the Mac app', () => {
-    expect(canShowInFinder()).toBe(false);
+    expect(offers('showInFinder')).toBe(false);
 
     window.webkit = {
       messageHandlers: { cratedig: { postMessage: jest.fn() } },
     };
-    expect(canShowInFinder()).toBe(true);
+    expect(offers('showInFinder')).toBe(true);
   });
 
   it('asks the app to show the file', () => {
@@ -146,6 +165,314 @@ describe('desktopApp', () => {
 
   it('calls the System page Advanced in the Go menu', () => {
     expect(sections({}).at(-1)).toEqual({ path: '/system', title: 'Advanced' });
+  });
+});
+
+describe("the page's contract with its app", () => {
+  // what MainWindow.swift declares
+  const MAC = [
+    'showInFinder',
+    'dragFile',
+    'sections',
+    'nowPlaying',
+    'audio',
+    'window',
+    'chooseFiles',
+    'chooseFolder',
+    'conversionsEnded',
+    'notify',
+    'notifications',
+    'openSettings',
+    'logOut',
+    'restartServer',
+  ];
+  // what the Windows app is to declare (docs/plans/windows-app.md)
+  const WINDOWS = [
+    'showInFinder',
+    'dragFile',
+    'sections',
+    'chooseFiles',
+    'chooseFolder',
+    'dropFiles',
+    'conversionsEnded',
+    'notify',
+    'notifications',
+    'openSettings',
+    'logOut',
+    'restartServer',
+  ];
+
+  afterEach(() => {
+    delete window.webkit;
+    delete window.chrome;
+    delete window.cratedigShell;
+    delete window.cratedigNativeAudio;
+    delete window.cratedigFolderChosen;
+  });
+
+  describe('in the Mac app', () => {
+    let postMessage;
+
+    beforeEach(() => {
+      postMessage = jest.fn();
+      window.webkit = { messageHandlers: { cratedig: { postMessage } } };
+      window.cratedigShell = { offers: MAC, platform: 'mac' };
+    });
+
+    it('sends through WebKit', () => {
+      expect(channel()).toBe(window.webkit.messageHandlers.cratedig);
+
+      post({ action: 'logOut' });
+      showInFinder('/Users/me/Downloads/a.flac');
+
+      expect(postMessage.mock.calls).toEqual([
+        [{ action: 'logOut' }],
+        [{ action: 'showInFinder', path: '/Users/me/Downloads/a.flac' }],
+      ]);
+    });
+
+    it('is the Mac, and offers what it declares', () => {
+      expect(inDesktopApp()).toBe(true);
+      expect(platform()).toBe('mac');
+      expect(shell().offers).toEqual(MAC);
+      expect(offers('nowPlaying')).toBe(true);
+      expect(offers('audio')).toBe(true);
+      expect(offers('window')).toBe(true);
+      expect(offers('dropFiles')).toBe(false);
+      expect(takesFilesToConvert()).toBe(true);
+    });
+
+    it('says Finder', () => {
+      expect(shellWords()).toEqual({
+        computer: 'this Mac',
+        inFileManager: 'in Finder',
+        showFile: 'Show in Finder',
+      });
+    });
+
+    it('takes no drop itself: the app takes it in its own view', () => {
+      const onOver = jest.fn();
+      const stop = listenForDroppedFiles({ onOver });
+
+      expect(dragFiles('dragenter').defaultPrevented).toBe(false);
+      expect(
+        dragFiles('drop', [new File(['x'], 'a.flac')]).defaultPrevented,
+      ).toBe(false);
+      expect(onOver).not.toHaveBeenCalled();
+
+      stop();
+    });
+
+    it('takes only what it declares, a request it leaves out included', () => {
+      window.cratedigShell = { offers: ['showInFinder'], platform: 'mac' };
+
+      expect(offers('showInFinder')).toBe(true);
+      expect(offers('sections')).toBe(false);
+      expect(fileDragProps(finished)).toEqual({});
+    });
+  });
+
+  describe('in a Mac app from before it declared itself', () => {
+    beforeEach(() => {
+      window.webkit = {
+        messageHandlers: { cratedig: { postMessage: jest.fn() } },
+      };
+    });
+
+    it('is the Mac, with every request it took then', () => {
+      expect(inDesktopApp()).toBe(true);
+      expect(platform()).toBe('mac');
+      for (const name of MAC.filter((each) => each !== 'audio')) {
+        expect(offers(name)).toBe(true);
+      }
+
+      expect(offers('dropFiles')).toBe(false);
+      expect(shellWords().showFile).toBe('Show in Finder');
+    });
+
+    it('plays the tracks only where it said so', () => {
+      expect(offers('audio')).toBe(false);
+
+      window.cratedigNativeAudio = true;
+
+      expect(offers('audio')).toBe(true);
+    });
+  });
+
+  describe('in the Windows app', () => {
+    let postMessage;
+    let postMessageWithAdditionalObjects;
+
+    beforeEach(() => {
+      postMessage = jest.fn();
+      postMessageWithAdditionalObjects = jest.fn();
+      window.chrome = {
+        webview: { postMessage, postMessageWithAdditionalObjects },
+      };
+      window.cratedigShell = { offers: WINDOWS, platform: 'windows' };
+    });
+
+    it('sends through WebView2', () => {
+      expect(channel()).toBe(window.chrome.webview);
+
+      showInFinder('C:\\Users\\me\\Downloads\\cratedig\\a.flac');
+      offerSections([{ path: '/downloads', title: 'Downloads' }]);
+
+      expect(postMessage.mock.calls).toEqual([
+        [
+          {
+            action: 'showInFinder',
+            path: 'C:\\Users\\me\\Downloads\\cratedig\\a.flac',
+          },
+        ],
+        [
+          {
+            action: 'sections',
+            items: [{ path: '/downloads', title: 'Downloads' }],
+          },
+        ],
+      ]);
+    });
+
+    it('is Windows, and offers what it declares: no player, Now Playing or title bar', () => {
+      expect(inDesktopApp()).toBe(true);
+      expect(platform()).toBe('windows');
+      expect(offers('showInFinder')).toBe(true);
+      expect(offers('dropFiles')).toBe(true);
+      expect(offers('audio')).toBe(false);
+      expect(offers('nowPlaying')).toBe(false);
+      expect(offers('window')).toBe(false);
+      expect(takesFilesToConvert()).toBe(true);
+    });
+
+    it('says Show in folder and Explorer', () => {
+      expect(shellWords()).toEqual({
+        computer: 'this computer',
+        inFileManager: 'in Explorer',
+        showFile: 'Show in folder',
+      });
+    });
+
+    it('asks for a folder, and hears the answer', async () => {
+      expect.hasAssertions();
+      const chosen = chooseFolder();
+
+      expect(postMessage).toHaveBeenCalledWith({ action: 'chooseFolder' });
+
+      window.cratedigFolderChosen('D:\\Copies');
+
+      await expect(chosen).resolves.toBe('D:\\Copies');
+    });
+
+    it('takes a drop of files itself and sends them to the app', () => {
+      const onOver = jest.fn();
+      const stop = listenForDroppedFiles({ onOver });
+      const files = [new File(['x'], 'a.flac'), new File(['y'], 'b.flac')];
+
+      expect(dragFiles('dragenter').defaultPrevented).toBe(true);
+      // over a child: entered again before the first is left
+      dragFiles('dragenter');
+      dragFiles('dragleave');
+
+      const over = dragFiles('dragover');
+      expect(over.defaultPrevented).toBe(true);
+      expect(over.dataTransfer.dropEffect).toBe('copy');
+      expect(dragFiles('drop', files).defaultPrevented).toBe(true);
+
+      expect(onOver.mock.calls).toEqual([[true], [false]]);
+      expect(postMessageWithAdditionalObjects).toHaveBeenCalledWith(
+        { action: 'dropFiles' },
+        files,
+      );
+      expect(postMessage).not.toHaveBeenCalled();
+
+      stop();
+      dragFiles('drop', files);
+
+      expect(postMessageWithAdditionalObjects).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets go of the target as the drag leaves the window, sending nothing', () => {
+      const onOver = jest.fn();
+      const stop = listenForDroppedFiles({ onOver });
+
+      dragFiles('dragenter');
+      dragFiles('dragleave');
+
+      expect(onOver.mock.calls).toEqual([[true], [false]]);
+      expect(postMessageWithAdditionalObjects).not.toHaveBeenCalled();
+
+      stop();
+    });
+
+    it('leaves a drag of the page own text or links alone', () => {
+      const onOver = jest.fn();
+      const stop = listenForDroppedFiles({ onOver });
+      const event = new Event('dragenter', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', {
+        value: { files: [], types: ['text/plain'] },
+      });
+      document.body.dispatchEvent(event);
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(onOver).not.toHaveBeenCalled();
+
+      stop();
+    });
+
+    it('takes no drop where it does not declare dropFiles', () => {
+      window.cratedigShell = { offers: ['showInFinder'], platform: 'windows' };
+      const onOver = jest.fn();
+      const stop = listenForDroppedFiles({ onOver });
+
+      expect(dragFiles('dragenter').defaultPrevented).toBe(false);
+
+      stop();
+    });
+  });
+
+  describe('in a browser', () => {
+    it('has no channel, and sending does nothing', () => {
+      expect(channel()).toBeUndefined();
+      expect(() => post({ action: 'logOut' })).not.toThrow();
+    });
+
+    it('is no app and offers nothing', () => {
+      expect(shell()).toBeNull();
+      expect(inDesktopApp()).toBe(false);
+      expect(platform()).toBeNull();
+      expect(offers('showInFinder')).toBe(false);
+      expect(takesFilesToConvert()).toBe(false);
+      expect(fileDragProps(finished)).toEqual({});
+    });
+
+    it('chooses no folder', async () => {
+      expect.hasAssertions();
+      await expect(chooseFolder()).resolves.toBeNull();
+    });
+
+    it('takes no drop', () => {
+      const onOver = jest.fn();
+      const stop = listenForDroppedFiles({ onOver });
+
+      expect(dragFiles('dragenter').defaultPrevented).toBe(false);
+
+      stop();
+    });
+
+    it('takes a declaration with no channel to send on as none', () => {
+      window.cratedigShell = { offers: WINDOWS, platform: 'windows' };
+
+      expect(inDesktopApp()).toBe(false);
+      expect(offers('showInFinder')).toBe(false);
+    });
+
+    it('takes a WebView2 that declares nothing as a browser', () => {
+      window.chrome = { webview: { postMessage: jest.fn() } };
+
+      expect(inDesktopApp()).toBe(false);
+      expect(offers('showInFinder')).toBe(false);
+    });
   });
 });
 

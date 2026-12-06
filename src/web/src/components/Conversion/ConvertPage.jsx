@@ -1,6 +1,12 @@
 import { urlBase } from '../../config';
 import * as conversion from '../../lib/conversion';
-import { chooseFilesToConvert, inMacApp } from '../../lib/desktopApp';
+import {
+  chooseFilesToConvert,
+  inDesktopApp,
+  offers,
+  shellWords,
+  takesFilesToConvert,
+} from '../../lib/desktopApp';
 import { errorMessage } from '../../lib/errors';
 import { toast } from '../../lib/toast';
 import { ConvertDialog } from './Conversion';
@@ -83,12 +89,14 @@ const FilesTab = ({ options }) => {
             the list below. The originals are kept.
           </Header.Subheader>
         </Header>
-        <Button
-          content="Choose Files…"
-          icon="folder open"
-          onClick={() => chooseFilesToConvert()}
-          primary={list.length === 0}
-        />
+        {offers('chooseFiles') && (
+          <Button
+            content="Choose Files…"
+            icon="folder open"
+            onClick={() => chooseFilesToConvert()}
+            primary={list.length === 0}
+          />
+        )}
       </Segment>
       {list.length > 0 && (
         <Segment
@@ -253,8 +261,7 @@ const HistoryTab = () => {
           <Icon name="history" />
           Nothing converted yet
           <Header.Subheader>
-            Files converted from this Mac show here until the app quits, or
-            until you clear them.
+            {`Files converted from ${shellWords().computer} show here until the app quits, or until you clear them.`}
           </Header.Subheader>
         </Header>
       </Segment>
@@ -290,7 +297,7 @@ const HistoryTab = () => {
 };
 
 /**
- * Convert, in the menu: files on the Mac that are not downloads
+ * Convert, in the menu: files on the computer that are not downloads
  * (docs/audio-conversion.md, "Files that are not downloads"), in two tabs:
  * Convert, to gather files and convert them, with the batch running now; and
  * History, what was converted since the app started, clearable.
@@ -304,15 +311,15 @@ const ConvertPage = ({ match, options }) => {
   const tab = TABS.some(({ key }) => key === match?.params?.tab)
     ? match.params.tab
     : 'files';
-  const offered = inMacApp() && conversion.convertsFiles(options);
+  const offered = takesFilesToConvert() && conversion.convertsFiles(options);
 
   if (!offered) {
     return (
       <div className="convert-page">
         <Message info>
-          {inMacApp()
+          {inDesktopApp()
             ? 'Converting files needs conversion turned on, in Settings, under Conversion.'
-            : 'Converting files from this computer works in the cratedig Mac app.'}
+            : 'Converting files from this computer works in the cratedig app.'}
         </Message>
       </div>
     );

@@ -1,3 +1,4 @@
+import { shellWords } from '../../lib/desktopApp';
 import {
   isStateCancellable,
   isStateRetryable,
@@ -137,7 +138,7 @@ const TransfersHeader = ({
         />
       </div>
       {/*
-       * In the Mac app: to the Convert page, for files on the Mac that are
+       * In an app: to the Convert page, for files on the computer that are
        * not downloads. Shown with no downloads too.
        */}
       <Div
@@ -145,11 +146,11 @@ const TransfersHeader = ({
         hidden={!onConvertFiles}
       >
         <Button
-          aria-label="Convert files from this Mac"
+          aria-label={`Convert files from ${shellWords().computer}`}
           basic
           icon="exchange"
           onClick={() => onConvertFiles()}
-          title="Convert files from this Mac"
+          title={`Convert files from ${shellWords().computer}`}
           type="button"
         />
       </Div>

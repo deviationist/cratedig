@@ -207,7 +207,7 @@ describe('ConvertPage', () => {
     await render();
 
     expect(document.body.textContent).toContain(
-      'Converting files from this computer works in the cratedig Mac app.',
+      'Converting files from this computer works in the cratedig app.',
     );
   });
 });

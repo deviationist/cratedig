@@ -332,7 +332,7 @@ class TransferList extends Component {
     } = this.props;
     const { confirming, isFolded, removing, retrieving, unavailable } =
       this.state;
-    const showInFinderEnabled = desktopApp.canShowInFinder();
+    const showInFinderEnabled = desktopApp.offers('showInFinder');
 
     return (
       <div>

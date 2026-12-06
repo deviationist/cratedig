@@ -1,7 +1,7 @@
 import './Player.css';
 import {
-  inMacApp,
   listenForMediaCommands,
+  offers,
   reportNowPlaying,
 } from '../../lib/desktopApp';
 import { getPeaks } from '../../lib/player/api';
@@ -136,15 +136,17 @@ const useMediaSession = (player) => {
   const latest = useRef(player);
   latest.current = player;
   const { art, current, playing } = player;
-  // not in the Mac app, which lists the track in Now Playing itself and takes
-  // its commands (below; macos/Sources/cratedig/NowPlaying.swift): WebKit calls
-  // no Media Session handlers from an app's web view. The app plays the track
-  // as well (lib/player/nativeAudio), so WebKit lists nothing there
+  // not where the app takes `nowPlaying` (the Mac app), which lists the track
+  // in Now Playing itself and takes its commands (below;
+  // macos/Sources/cratedig/NowPlaying.swift): WebKit calls no Media Session
+  // handlers from an app's web view. The app plays the track as well
+  // (lib/player/nativeAudio), so WebKit lists nothing there. The Windows app
+  // leaves it to the page: WebView2 passes the media keys to its Media Session
   const around = player.around?.() ?? {};
   const hasNext = Boolean(around.next);
   const hasPrevious = Boolean(around.previous);
   const session =
-    typeof navigator !== 'undefined' && !inMacApp()
+    typeof navigator !== 'undefined' && !offers('nowPlaying')
       ? navigator.mediaSession
       : undefined;
 
@@ -320,10 +322,11 @@ const useMediaSession = (player) => {
     };
   }, [audio, current, session]);
 
-  // in the Mac app, the same handlers again, for the commands macOS sends the
-  // app (lib/desktopApp: its web view passes them on to nobody)
+  // where the app takes `nowPlaying`, the same handlers again, for the
+  // commands macOS sends the app (lib/desktopApp: its web view passes them on
+  // to nobody)
   useEffect(() => {
-    if (!inMacApp() || !active) {
+    if (!offers('nowPlaying') || !active) {
       return undefined;
     }
 
@@ -350,7 +353,7 @@ const useMediaSession = (player) => {
   // pauses, seeks, learns its length or changes tempo; macOS moves the clock
   // on between them, at the rate it is given
   useEffect(() => {
-    if (!inMacApp()) {
+    if (!offers('nowPlaying')) {
       return undefined;
     }
 
@@ -402,7 +405,7 @@ const useMediaSession = (player) => {
   // and nothing, once the bar goes
   useEffect(
     () => () => {
-      if (inMacApp()) {
+      if (offers('nowPlaying')) {
         reportNowPlaying(null);
       }
     },

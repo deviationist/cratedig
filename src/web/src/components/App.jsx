@@ -3,7 +3,12 @@ import './App.css';
 import { urlBase } from '../config';
 import { applyUpdate, watchForUpdate } from '../lib/clientUpdate';
 import { convertsFiles } from '../lib/conversion';
-import { inMacApp, openSettings } from '../lib/desktopApp';
+import {
+  inDesktopApp,
+  offers,
+  openSettings,
+  takesFilesToConvert,
+} from '../lib/desktopApp';
 import {
   createApplicationHubConnection,
   createMetricsHubConnection,
@@ -77,9 +82,9 @@ const savedWide = () => {
 };
 
 const savedTheme = () => {
-  // in the Mac app the theme is the app's appearance (its Settings): the page
-  // follows it as the system's, whatever was saved here before
-  if (inMacApp()) {
+  // in a desktop app the theme is the app's appearance (its Settings): the
+  // page follows it as the system's, whatever was saved here before
+  if (inDesktopApp()) {
     return null;
   }
 
@@ -687,15 +692,16 @@ class App extends Component {
                       Uploads
                     </Menu.Item>
                   </NavLink>
-                  {/* the Mac app's files that are not downloads */}
-                  {inMacApp() && convertsFiles(applicationOptions) && (
-                    <NavLink to={`${urlBase}/convert`}>
-                      <Menu.Item>
-                        <Icon name="exchange" />
-                        Convert
-                      </Menu.Item>
-                    </NavLink>
-                  )}
+                  {/* the app's files that are not downloads */}
+                  {takesFilesToConvert() &&
+                    convertsFiles(applicationOptions) && (
+                      <NavLink to={`${urlBase}/convert`}>
+                        <Menu.Item>
+                          <Icon name="exchange" />
+                          Convert
+                        </Menu.Item>
+                      </NavLink>
+                    )}
                   {applicationOptions?.transfers?.shareLinks?.enabled && (
                     <NavLink to={`${urlBase}/shared`}>
                       <Menu.Item>
@@ -736,7 +742,7 @@ class App extends Component {
                 className="right"
                 inverted
               >
-                {!inMacApp() && (
+                {!inDesktopApp() && (
                   <Menu.Item onClick={() => this.toggleTheme()}>
                     <Icon name="theme" />
                     Theme
@@ -818,7 +824,7 @@ class App extends Component {
                   </Menu.Item>
                 )}
                 <OneTaggerMenuItem options={applicationOptions} />
-                {inMacApp() ? (
+                {offers('openSettings') ? (
                   // the app's own Settings, which leads on to this System page
                   // as Advanced
                   <Menu.Item onClick={openSettings}>
@@ -842,9 +848,9 @@ class App extends Component {
             {/* the desktop menu, closer together or icons alone when its
                 items do not fit the window: see lib/navFit */}
             <NavFit />
-            {/* the Mac app's Go menu: the sections, and opening one */}
+            {/* the desktop app's Go menu: the sections, and opening one */}
             <MacAppBridge options={applicationOptions} />
-            {/* the Mac app's files that are not downloads, to convert */}
+            {/* the desktop app's files that are not downloads, to convert */}
             <ConvertFiles options={applicationOptions} />
             <Sidebar.Pusher className="app-content">
               <div className="app-content-body">
