@@ -15,7 +15,24 @@ const folderOf = (filename) => {
 };
 
 /**
- * One row of the answer: the file, where it came from, what sets it apart.
+ * What the server's analysis said of a copy, where the downloads list carries
+ * it: the same words and colour as the badge on its row. Text only here; the
+ * findings open from the row, not from inside another dialog.
+ */
+const Quality = ({ verdict }) =>
+  verdict?.headline ? (
+    <span
+      className={`player-badge player-badge-${verdict.level} compare-member-quality`}
+      title={`Analysis: ${verdict.headline}`}
+    >
+      {verdict.headline}
+    </span>
+  ) : null;
+
+/**
+ * One row of the answer: the file, where it came from, what sets it apart,
+ * and what it is -- its quality, format and size -- for choosing which copy
+ * of one track to keep.
  */
 const Member = ({ file, musicSeconds, note }) => (
   <li className="compare-member">
@@ -28,6 +45,8 @@ const Member = ({ file, musicSeconds, note }) => (
           .join(' · ')}
       </div>
     </div>
+    <Quality verdict={file?.analysis} />
+    <span className="compare-member-facts">{compareLibrary.factsOf(file)}</span>
     <span className="compare-member-length">
       {compareLibrary.clock(musicSeconds)}
     </span>

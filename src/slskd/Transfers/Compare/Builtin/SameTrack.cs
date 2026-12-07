@@ -60,6 +60,20 @@ public record Features(float[][] Bands, double LeadSeconds, double TailSeconds, 
 public record PairMatch(string Verdict, double Score, double Share, double OffsetSeconds, int DriftMs, double GainDb);
 
 /// <summary>
+///     A file with less audio than one section: read, and too short to compare.
+/// </summary>
+public class TooShortException : InvalidOperationException
+{
+    /// <summary>
+    ///     Initializes a new instance of the <see cref="TooShortException"/> class.
+    /// </summary>
+    public TooShortException()
+        : base("too short to compare")
+    {
+    }
+}
+
+/// <summary>
 ///     Are these files the same track, whatever they are called?
 /// </summary>
 /// <remarks>
@@ -381,14 +395,14 @@ public static class SameTrack
         ///     The features, once every sample is in.
         /// </summary>
         /// <returns>The features.</returns>
-        /// <exception cref="InvalidOperationException">Thrown when the file is too short to compare.</exception>
+        /// <exception cref="TooShortException">Thrown when the file is too short to compare.</exception>
         public Features Finish()
         {
             var n = totals.Count;
 
             if (n < (int)(SectionSeconds * Fps))
             {
-                throw new InvalidOperationException("too short to compare");
+                throw new TooShortException();
             }
 
             var level = totals.Select(t => 10.0 * Math.Log10(t + 1e-12)).ToArray();

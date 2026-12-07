@@ -40,6 +40,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Caching.Memory;
 using Serilog;
 using slskd.Player;
 
@@ -57,10 +58,23 @@ public class BuiltinCompare
     /// </summary>
     /// <remarks>
     ///     <b>Bump it whenever any answer could differ for the same files</b> -- a new threshold, a feature computed
-    ///     differently, a change of wording. Nothing about a comparison is stored -- an answer is held
-    ///     only minutes, for the dialog to collect -- so a new version takes effect with the restart that deploys it.
+    ///     differently, a change of wording. Nothing about a comparison is stored -- an answer, and what each file
+    ///     was reduced to, are held only minutes, in memory -- so a new version takes effect with the restart that
+    ///     deploys it.
     /// </remarks>
-    public const string Version = "slskd-compare-v1";
+    public const string Version = "slskd-compare-v2";
+
+    /// <summary>
+    ///     The most frames of features held between comparisons: ten ten-minute tracks, about 40 MB. A file that
+    ///     would not fit is decoded again the next time instead.
+    /// </summary>
+    public const long HeldFrames = 10 * 600 * 100;
+
+    /// <summary>
+    ///     How long a file's features are held after they were last used. Ticking one more copy and pressing Compare
+    ///     again is the ordinary second question, and it should decode the new copy only.
+    /// </summary>
+    public static readonly TimeSpan HeldFor = TimeSpan.FromMinutes(5);
 
     /// <summary>
     ///     Initializes a new instance of the <see cref="BuiltinCompare"/> class.
@@ -72,6 +86,9 @@ public class BuiltinCompare
     }
 
     private IMediaTool MediaTool { get; }
+
+    // by path, size and time, as the answers are: a file written again is a different file
+    private IMemoryCache Held { get; } = new MemoryCache(new MemoryCacheOptions { SizeLimit = HeldFrames });
     private ILogger Log { get; } = Serilog.Log.ForContext<BuiltinCompare>();
 
     /// <summary>
@@ -143,6 +160,12 @@ public class BuiltinCompare
             {
                 compared.Add(new ComparedFile(await FeaturesAsync(file, cancellationToken)));
             }
+            catch (TooShortException)
+            {
+                // said apart from the rest, because it is not a fault: nothing is wrong with the file, and asking
+                // again will not help. slskd resolved the file itself, so saying this gives nothing away
+                compared.Add(new ComparedFile(null, CompareDocument.TooShort));
+            }
             catch (Exception ex) when (ex is MediaToolException or InvalidOperationException or IOException or UnauthorizedAccessException)
             {
                 Log.Debug("Cannot compare {File}: {Message}", file.Name, ex.Message);
@@ -155,6 +178,15 @@ public class BuiltinCompare
 
     private async Task<Features> FeaturesAsync(FileInfo file, CancellationToken cancellationToken)
     {
+        file.Refresh();
+
+        var key = $"{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}";
+
+        if (Held.TryGetValue(key, out Features held))
+        {
+            return held;
+        }
+
         var builder = new SameTrack.Builder();
 
         using (var sink = new MonoSink(builder))
@@ -162,7 +194,13 @@ public class BuiltinCompare
             await MediaTool.DecodeToAsync(file.FullName, SameTrack.Rate, 1, "f32le", sink, cancellationToken);
         }
 
-        return builder.Finish();
+        var features = builder.Finish();
+
+        // sized by its frames, so a long mix cannot crowd out more than its share; one too big for the hold is
+        // simply not kept
+        Held.Set(key, features, new MemoryCacheEntryOptions { Size = Math.Max(1, features.Bands.Length), SlidingExpiration = HeldFor });
+
+        return features;
     }
 
     /// <summary>

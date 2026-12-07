@@ -1692,6 +1692,9 @@ namespace slskd
                 ///     the external service under <see cref="Provider"/>. Unset, <see cref="Enabled"/> decides, as it
                 ///     did before there was a choice.
                 /// </summary>
+                [Argument(default, "compare-source")]
+                [EnvironmentVariable("COMPARE_SOURCE")]
+                [Description("what judges Compare on finished downloads: off, builtin (slskd's own comparer) or provider")]
                 public string Source { get; init; } = null;
 
                 /// <summary>

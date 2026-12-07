@@ -1,6 +1,8 @@
 import api from './api';
+import { currentExtensionOf } from './conversionHistory';
 import { extensionOf, PLAYABLE } from './player/rows';
 import * as transfers from './transfers';
+import { formatBytes } from './util';
 
 /**
  * Compare: which of several finished downloads are the same track, as the
@@ -202,6 +204,23 @@ export const arrange = (document, picks) => {
     },
   };
 };
+
+/**
+ * What a copy is, beside what the comparison says of it: "FLAC · 48.9 MB".
+ * Copies of one track are told apart by this when one is to be kept, and the
+ * comparison itself says nothing of it -- format and size are not the track.
+ * @param {object} file - The download's row.
+ * @returns {string} The words, or '' for a row that says neither.
+ */
+export const factsOf = (file) =>
+  [
+    currentExtensionOf(file).toUpperCase(),
+    Number.isFinite(file?.size) && file.size > 0
+      ? formatBytes(file.size, 1)
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
 /**
  * "9:36", or nothing for a length the provider did not give.

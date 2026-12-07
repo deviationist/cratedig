@@ -200,6 +200,7 @@ default.
 | `transfers.download.destination.exists` (exists, new value `number`) | `rename`: `Track_638712345678901234.flac` | `number`: `Track (2).flac` | See *Phase 2*. |
 | `transfers.download.destination.finder_names` (new) | off | on | See *Phase 2*. |
 | `web.default_table_view` (new) | off: cards, and grouped results | on | Results and transfers start in the Table View. A default, not an instruction: a browser where the toggle has been used keeps its own choice, as with transfers' default sort. |
+| `transfers.compare.source` (exists) | unset: no Compare button | `builtin` | Which finished downloads are the same recording, judged from the audio by slskd's own comparer with the app's ffmpeg. Only when asked. See [config.md](config.md#compare). |
 | `searches.search_again` (exists) | `new`: a second row with the same search, beside the old one | `rerun`: the same search run again, in place | One row per search, its counts brought up to date. Search Again from a search or from the list of searches. |
 | Thread pool spinning (runtime setting, not an option): `System.Threading.ThreadPool.UnfairSemaphoreSpinLimit=0` | workers spin before they sleep | built into the Mac server (`-p:CratedigDesktop=true`) | Measured: idle CPU 3.2% → 1.9% (see *Where the idle CPU goes*). |
 | Garbage collector (runtime settings, not options) | the Web SDK turns on server GC; the Docker image switches it off with environment variables | workstation GC with `ConserveMemory=9`, built into the Mac server (`-p:CratedigDesktop=true`) | Measured: a native build left on server GC grows to 677 MB after one search and stays there. See *Phase 0*. |
@@ -1001,8 +1002,18 @@ install.
   app's ffmpeg. It runs when asked, one file at a time (`concurrency: 1`): the
   playing track, and each row the downloads list draws, each analysed once and
   kept with its download. Measured in the app: a 279 MB FLAC in 2.8 s, AIFF, MP3
-  and FLAC all read, all "clean". The built-in comparison (`transfers.compare`)
-  stays off: not asked for.
+  and FLAC all read, all "clean".
+- ~~**Compare on in the Mac app.**~~ Done: the desktop preset sets
+  `transfers.compare.source: builtin`, slskd's own comparer, which needs only
+  the app's ffmpeg and reads the downloads where they are. Tick two or more
+  finished downloads and press Compare: the dialog says which are the same
+  recording and, beside each copy, its format, size, length and analysis
+  verdict. Nothing is compared until asked, and nothing is stored: what each
+  file was reduced to is held in memory for five minutes. It is a preset, so
+  `transfers.compare.source: off` in the configuration file turns it off. A
+  server (the Docker image) is unchanged: off unless `source` is set, now also
+  by `SLSKD_COMPARE_SOURCE`. Before this, comparisons came from an external
+  comparison provider; none is needed now.
 - ~~**Search Again from the list of searches.**~~ Done, in `main` (pull request
   205): a Search Again icon left of the delete icon on each finished search,
   following `searches.search_again`.

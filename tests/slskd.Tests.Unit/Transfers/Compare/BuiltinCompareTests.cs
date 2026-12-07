@@ -77,7 +77,7 @@ namespace slskd.Tests.Unit.Transfers.Compare
                 builder.Add(sample);
             }
 
-            Assert.Throws<InvalidOperationException>(() => builder.Finish());
+            Assert.Throws<TooShortException>(() => builder.Finish());
         }
 
         [Fact]
@@ -149,6 +149,78 @@ namespace slskd.Tests.Unit.Transfers.Compare
                 a.Delete();
                 b.Delete();
             }
+        }
+
+        [Fact]
+        public async Task A_file_too_short_to_compare_is_said_to_be_too_short_rather_than_unreadable()
+        {
+            var pcm = Track(5, seed: 1).SelectMany(BitConverter.GetBytes).ToArray();
+            var a = new FileInfo(Path.GetTempFileName());
+            var b = new FileInfo(Path.GetTempFileName());
+
+            try
+            {
+                var document = await new BuiltinCompare(new FakeMediaTool { DecodedPcm = pcm }).CompareAsync([a, b]);
+
+                Assert.Equal("unknown", document.GetProperty("verdict").GetProperty("level").GetString());
+                Assert.All(document.GetProperty("files").EnumerateArray(), file =>
+                {
+                    Assert.False(file.GetProperty("readable").GetBoolean());
+                    Assert.Equal(CompareDocument.TooShort, file.GetProperty("note").GetString());
+                });
+            }
+            finally
+            {
+                a.Delete();
+                b.Delete();
+            }
+        }
+
+        [Fact]
+        public async Task A_file_compared_a_moment_ago_is_not_decoded_again_unless_it_changed()
+        {
+            var pcm = Track(30, seed: 1).SelectMany(BitConverter.GetBytes).ToArray();
+            var tool = new FakeMediaTool { DecodedPcm = pcm };
+            var compare = new BuiltinCompare(tool);
+            var a = new FileInfo(Path.GetTempFileName());
+            var b = new FileInfo(Path.GetTempFileName());
+            var c = new FileInfo(Path.GetTempFileName());
+
+            int Decodes() => tool.Calls.Count(call => call.StartsWith("decode:"));
+
+            try
+            {
+                await compare.CompareAsync([a, b]);
+                Assert.Equal(2, Decodes());
+
+                // one more copy ticked, and Compare pressed again: only the new one is decoded
+                var document = await compare.CompareAsync([a, b, c]);
+                Assert.Equal(3, Decodes());
+                Assert.Equal("same", document.GetProperty("verdict").GetProperty("level").GetString());
+                Assert.Equal("All 3 are the same track", document.GetProperty("verdict").GetProperty("headline").GetString());
+
+                // written again, it is a different file as far as anything held goes
+                File.WriteAllBytes(a.FullName, [1, 2, 3]);
+                await compare.CompareAsync([a, b]);
+                Assert.Equal(4, Decodes());
+            }
+            finally
+            {
+                a.Delete();
+                b.Delete();
+                c.Delete();
+            }
+        }
+
+        [Fact]
+        public void The_source_can_be_set_from_the_environment_and_the_command_line()
+        {
+            var source = typeof(slskd.Options.TransfersOptions.CompareOptions).GetProperty(nameof(slskd.Options.TransfersOptions.CompareOptions.Source));
+            var variable = (Utility.EnvironmentVariables.EnvironmentVariableAttribute)Attribute.GetCustomAttribute(source, typeof(Utility.EnvironmentVariables.EnvironmentVariableAttribute));
+            var argument = (Utility.CommandLine.ArgumentAttribute)Attribute.GetCustomAttribute(source, typeof(Utility.CommandLine.ArgumentAttribute));
+
+            Assert.Equal("COMPARE_SOURCE", variable.Name);
+            Assert.Equal("compare-source", argument.LongName);
         }
 
         [Theory]

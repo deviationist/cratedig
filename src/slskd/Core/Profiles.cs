@@ -146,6 +146,12 @@ public static class Profiles
         // server writes nothing to anyone's files unless asked; on the desktop the files are the user's own
         ["player:analysis:builtin:writebpm"] = "true",
 
+        // which of several finished downloads are the same recording, from the audio rather than the names: the same
+        // track from three peers is the ordinary case, and one is kept. slskd's own comparer, which needs nothing but
+        // the ffmpeg the app carries and reads the files where they are. Only when asked, by ticking rows and
+        // pressing Compare; nothing is compared by itself
+        ["transfers:compare:source"] = "builtin",
+
         // the app is for DJs: Convert on a finished download or a selection, to a format or to what a DJ player takes
         // (docs/audio-conversion.md), with the encoders the app's ffmpeg carries. Only when asked; nothing converts by
         // itself as a download finishes. The app's Settings can turn it off (SLSKD_CONVERSION=false, above this)

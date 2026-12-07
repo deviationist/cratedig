@@ -8,6 +8,28 @@ it, or two different things. The feature is **off by default**;
 or an external **provider** (`provider`), asked over HTTP. See
 [config.md](config.md#compare).
 
+## Built-in or provider
+
+**The built-in comparer is the one to use.** It needs nothing but ffmpeg, reads
+the files where they are, and answers in the document below. The `desktop`
+profile turns it on; a server turns it on with one line
+(`SLSKD_COMPARE_SOURCE=builtin`, or `source: builtin`).
+
+| | Built-in (`builtin`) | Provider (`provider`) |
+|---|---|---|
+| Needs | ffmpeg, which slskd already uses | A second service, a URL, a token and `roots` |
+| Reads the files | Where slskd has them | Through its own mounts of the same folders |
+| A file's size and time must agree on both sides | Does not apply | Yes, or the answer is a 409 |
+| Keeps between comparisons | Nothing on disk; what each file was reduced to, in memory, for five minutes | Whatever it chooses; it may keep each file's features for good |
+| A file too short to compare | Says so | Reads as any other unreadable file |
+| Method and thresholds | slskd's, versioned in the document's `provider.version` | Its own |
+
+A provider is for a deployment that already runs a service which decodes these
+files and keeps what it learned, or that wants comparing done on another
+machine. Nothing the dialog shows depends on which one answered.
+
+The rest of this page is for whoever writes a provider.
+
 **This contract is slskd's.** slskd defines it here, along with its schema, and
 its own comparer answers in exactly this shape. A provider is any service that
 implements it as written; one that keeps a copy of the schema keeps it in step
@@ -82,7 +104,9 @@ the browser polls slskd, and slskd waits for the provider up to `timeout`.
 **A file the provider will not or cannot read does not fail the request.** In a
 search's worth of copies, one broken download is the ordinary case. Such a file
 comes back as `readable: false` with a `note`, in the same words whether it was
-refused, missing or undecodable.
+refused, missing or undecodable. slskd's own comparer, which resolved each file
+itself and so gives nothing away, also says when a file was read and is too
+short to compare.
 
 ## Body
 

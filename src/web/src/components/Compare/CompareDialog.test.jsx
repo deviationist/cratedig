@@ -77,6 +77,29 @@ describe('CompareAnswer', () => {
     expect(html).toContain('8:38');
   });
 
+  it('says what each copy is: its format, its size, and its analysis where the list carries one', () => {
+    const html = renderToStaticMarkup(
+      <CompareAnswer
+        document={document}
+        picks={[
+          {
+            ...picks[0],
+            analysis: { headline: 'Clean', level: 'ok' },
+            size: 51_234_567,
+          },
+          { ...picks[1], size: 11_893_221 },
+          picks[2],
+          picks[3],
+        ]}
+      />,
+    );
+
+    expect(html).toContain('FLAC · 48.9 MB');
+    expect(html).toContain('MP3 · 11.3 MB');
+    expect(html).toMatch(/player-badge-ok[^>]*>Clean</u);
+    expect(html.match(/compare-member-quality/gu)).toHaveLength(1);
+  });
+
   it('keeps the odd one, the partly shared pair and the unreadable file apart', () => {
     const html = render();
 

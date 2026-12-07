@@ -249,7 +249,9 @@ recording, judged from the audio rather than the names. `transfers.compare.sourc
 picks who judges: `off`, `builtin` (the fork's own comparer) or `provider` (a
 service answering the contract in `docs/transfers-compare-provider.md`). Unset,
 `transfers.compare.enabled` decides as it always did, `true` meaning `provider`.
-Off, the button is not drawn.
+Off, the button is not drawn. A server leaves it off unless asked
+(`SLSKD_COMPARE_SOURCE=builtin` is the one line that asks); the `desktop`
+profile's preset sets `builtin`.
 
 | Branch | What it does | Upstream |
 |---|---|---|
@@ -257,6 +259,7 @@ Off, the button is not drawn.
 | `fix/compare-says-what-it-left-out` | A ticked download with no file yet -- still queued, say -- was left out in silence, and the request that remained was the same as the last one, so it was answered from the cache and looked exactly like Compare ignoring the new tick. The dialog now names what it left out and why. | Ours. |
 | `feature/builtin-compare` | The built-in comparer: whole-track lag by FFT cross-correlation, then section by section, ported from the provider and then independent. Nothing about a file is kept between comparisons; an answer is held five minutes for the dialog that polls for it. | Ours. |
 | `fix/compare-provider-busy` | At most three comparisons in flight; a fourth new set is told it is busy rather than queued without bound. A provider that answers 429 is waited for, as `pending`, instead of shown as an error. | Ours. |
+| `feat/compare-builtin` | The built-in comparer made the one to use, so that no external comparison provider is needed. On in the `desktop` preset (`transfers.compare.source: builtin`); on a server it stays off by default, and `--compare-source` / `SLSKD_COMPARE_SOURCE` turn it on in one line, where before `source` could only be set in the YAML. What each file was reduced to is now held in memory for five minutes after its last use (bounded, about 40 MB), so ticking one more copy and comparing again decodes only the new one; this replaces "nothing about a file is kept between comparisons", and nothing is stored on disk still. A file with under 10 seconds of audio is said to be too short to compare rather than unreadable. The dialog shows each copy's format, size and analysis verdict beside its length, for choosing which copy of one track to keep. The comparer's version is `slskd-compare-v2`. | Ours. |
 | `fix/compare-error-handling`, `fix/player-input-hardening` | From a security pass over Compare: a body that does not bind is a 400, refusals are fixed words that reveal nothing, ffmpeg opens only the file it is asked to play, and symlinks are followed all the way before containment is judged. | Ours. |
 
 ### Audio conversion
