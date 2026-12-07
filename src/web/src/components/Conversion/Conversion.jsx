@@ -31,6 +31,8 @@ const NO_CHANGES = Object.freeze({});
  * its depth or bitrate and rate. Parts marked as changed stand out, so a copy
  * shows at a glance what converting does to it.
  * @param {object} params
+ * @param {string} [params.bytes] - The file's size in words, shown last:
+ * "31.42 MB", or "about 9.8 MB" for a copy not made yet.
  * @param {object} [params.changes] - Which parts differ from the source's, as
  * `conversion.changesOf` gives them.
  * @param {object} [params.summary] - The server's summary of the audio.
@@ -38,7 +40,12 @@ const NO_CHANGES = Object.freeze({});
  * has worked it out; the summary's own otherwise.
  * @returns {object} The line, or nothing for no audio.
  */
-export const AudioLine = ({ changes = NO_CHANGES, quality, summary }) => {
+export const AudioLine = ({
+  bytes,
+  changes = NO_CHANGES,
+  quality,
+  summary,
+}) => {
   const parts = conversion.audioParts(summary, quality);
 
   if (!parts) return null;
@@ -73,6 +80,7 @@ export const AudioLine = ({ changes = NO_CHANGES, quality, summary }) => {
           )}
         </span>
       )}
+      {bytes && <span className="conversion-bytes">{bytes}</span>}
     </span>
   );
 };
@@ -83,11 +91,15 @@ export const AudioLine = ({ changes = NO_CHANGES, quality, summary }) => {
  * @param {object} params
  * @param {object} [params.copy] - The copy's summary, if there is one.
  * @param {object} [params.source] - The source's summary.
- * @returns {object} The pair.
+ * @returns {object} The pair, each with its size: the copy's real one once
+ * it is made, an estimate until then.
  */
 export const SourceAndCopy = ({ copy, source }) => (
   <span className="conversion-pair">
-    <AudioLine summary={source} />
+    <AudioLine
+      bytes={conversion.sourceSizeWords(source)}
+      summary={source}
+    />
     {copy && (
       <>
         <Icon
@@ -96,6 +108,7 @@ export const SourceAndCopy = ({ copy, source }) => (
           name="long arrow alternate right"
         />
         <AudioLine
+          bytes={conversion.copySizeOf({ copy, source })?.words}
           changes={conversion.changesOf({ copy, source })}
           quality={conversion.copyQualityOf({ copy, source })}
           summary={copy}
@@ -193,6 +206,12 @@ export const ConvertButton = ({
 // and the original download is no longer there to make a better one from
 const CONVERTED_BEFORE = 'Converted before; the original download is gone';
 
+// a file's size, on its own line of a before or after box
+const SideSize = ({ words }) =>
+  words ? (
+    <div className="conversion-bytes conversion-side-bytes">{words}</div>
+  ) : null;
+
 // what a file that is not converted shows where its copy would be
 const OUTCOME_ICONS = {
   leave: { name: 'minus circle' },
@@ -202,7 +221,9 @@ const OUTCOME_ICONS = {
 
 /**
  * One download in the dialog: its name, then what it is before and what it
- * becomes after, side by side, and why. A file not converted shows, in the
+ * becomes after, side by side, and why. Each side ends with its size, on a
+ * line of its own so the two are read against each other: the source's own,
+ * and an estimate of the copy's ("about 9.8 MB"). A file not converted shows, in the
  * copy's place, that it is left or refused, with the reason beneath. A screen
  * reader is given the pair as one sentence, before then after.
  * @param {object} params
@@ -248,6 +269,7 @@ export const PreviewRow = ({
           ) : (
             <span className="conversion-outcome">Not readable</span>
           )}
+          <SideSize words={conversion.sourceSizeWords(answer.source)} />
           {replaced && (
             <span className="conversion-converted-before">
               {CONVERTED_BEFORE}
@@ -284,6 +306,7 @@ export const PreviewRow = ({
               {skipped ? 'Skipped' : verdict.title ?? 'Converted'}
             </span>
           )}
+          {copy && <SideSize words={conversion.copySizeOf(answer)?.words} />}
         </div>
       </div>
       {verdict.reason && !skipped && (

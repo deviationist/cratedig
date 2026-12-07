@@ -178,6 +178,15 @@ public class ConversionServiceTests : IDisposable
         Assert.Equal(ConversionStates.Done, status.State);
         Assert.Equal(preview.CopyName, Path.GetFileName(status.Output));
 
+        // what a size is estimated from, before; and the copy's real size, once it is made
+        Assert.Equal(new FileInfo(source).Length, preview.Source.Size);
+        Assert.True(preview.Source.Duration > 0);
+        Assert.Equal(preview.Source.Duration, preview.Copy.Duration);
+        Assert.Equal(preview.Source.Channels, preview.Copy.Channels);
+        Assert.Null(preview.Copy.Size);
+        Assert.Equal(new FileInfo(status.Output).Length, status.Copy.Size);
+        Assert.Equal(preview.Source.Size, status.Source.Size);
+
         // asked again, that name is taken: the next copy's name says so
         Assert.Equal("05 Tone (converted).aiff", Assert.Single(await service.PreviewAsync([download.Id])).CopyName);
 

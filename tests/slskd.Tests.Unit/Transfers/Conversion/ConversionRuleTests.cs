@@ -438,6 +438,37 @@ public class ConversionRuleTests
         }
     }
 
+    [Fact]
+    public void A_summary_carries_what_a_size_is_estimated_from()
+    {
+        var source = Flac(96000, 24) with { Size = 115_000_000, Artwork = new Artwork(1, "mjpeg", 600, 600) };
+        var plan = ConversionRule.Decide(source, XdjRx2);
+
+        var before = AudioSummary.Of(source);
+        var after = plan.CopyOf(source);
+
+        // the source: its own size, length, channels, and that it has a cover
+        Assert.Equal(115_000_000, before.Size);
+        Assert.Equal(300, before.Duration);
+        Assert.Equal(2, before.Channels);
+        Assert.True(before.Artwork);
+
+        // the copy planned: no size yet, the source's length, its own channels, and the cover an AIFF carries
+        Assert.Null(after.Size);
+        Assert.Equal(300, after.Duration);
+        Assert.Equal(2, after.Channels);
+        Assert.True(after.Artwork);
+        Assert.Equal(plan.Copy.Description, after.Description);
+
+        // a WAV holds no cover, and a source without one carries none
+        var wav = ConversionRule.Decide(source, new ConversionTarget { Format = AudioFormats.Wav });
+        Assert.False(wav.CopyOf(source).Artwork);
+        Assert.False(plan.CopyOf(source with { Artwork = null }).Artwork);
+
+        // a file left as it is has no copy
+        Assert.Null(ConversionRule.Decide(Mp3(44100, 320), XdjRx2).CopyOf(Mp3(44100, 320)));
+    }
+
     private static SourceAudio Flac(int rate, int depth) => Source(AudioFormats.Flac, "flac", rate, depth);
 
     private static SourceAudio Mp3(int rate, int? kbps) => Lossy(AudioFormats.Mp3, "mp3", rate, kbps);

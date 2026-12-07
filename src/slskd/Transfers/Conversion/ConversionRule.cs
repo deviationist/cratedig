@@ -327,6 +327,28 @@ public record ConversionTarget
 public record AudioSummary(string Format, bool Lossless, int SampleRate, int? BitDepth, int? Bitrate, string Description)
 {
     /// <summary>
+    ///     Gets the file's size in bytes: a source's as it was probed, and a copy's once it is made. Null for a copy
+    ///     only planned, whose size the page estimates from the rest.
+    /// </summary>
+    public long? Size { get; init; }
+
+    /// <summary>
+    ///     Gets the length in seconds, where the file says; a planned copy's is its source's.
+    /// </summary>
+    public double? Duration { get; init; }
+
+    /// <summary>
+    ///     Gets the number of channels.
+    /// </summary>
+    public int? Channels { get; init; }
+
+    /// <summary>
+    ///     Gets a value indicating whether it carries a cover: a source's own, and for a copy whether the source's is
+    ///     carried over.
+    /// </summary>
+    public bool Artwork { get; init; }
+
+    /// <summary>
     ///     The summary of a probed file.
     /// </summary>
     /// <param name="source">The file.</param>
@@ -342,7 +364,13 @@ public record AudioSummary(string Format, bool Lossless, int SampleRate, int? Bi
         int? depth = source.Lossless ? source.BitDepth : null;
         int? bitrate = source.Lossless ? null : source.Bitrate;
 
-        return new AudioSummary(format, source.Lossless, source.SampleRate, depth, bitrate, ConversionRule.Describe(format, source.Lossless, depth, bitrate, source.SampleRate, source.FloatingPoint));
+        return new AudioSummary(format, source.Lossless, source.SampleRate, depth, bitrate, ConversionRule.Describe(format, source.Lossless, depth, bitrate, source.SampleRate, source.FloatingPoint))
+        {
+            Size = source.Size,
+            Duration = source.Duration,
+            Channels = source.Channels > 0 ? source.Channels : null,
+            Artwork = source.Artwork is not null,
+        };
     }
 }
 
@@ -446,6 +474,31 @@ public record ConversionPlan
     public AudioSummary Copy => Convert
         ? new AudioSummary(Format, AudioFormats.HasDepth(Format), SampleRate, BitDepth, Bitrate, ConversionRule.Describe(Format, AudioFormats.HasDepth(Format), BitDepth, Bitrate, SampleRate))
         : null;
+
+    /// <summary>
+    ///     The copy planned for a source, with what the page estimates its size from: the source's length, the copy's
+    ///     channels, and whether the source's cover goes with it.
+    /// </summary>
+    /// <param name="source">The source, as probed.</param>
+    /// <returns>The copy, or null when there is to be none.</returns>
+    public AudioSummary CopyOf(SourceAudio source)
+        => Copy is null
+            ? null
+            : Copy with
+            {
+                Duration = source?.Duration,
+                Channels = Channels > 0 ? Channels : null,
+                Artwork = CarriesCover(source),
+            };
+
+    /// <summary>
+    ///     Whether the copy carries the source's cover: the plan carries covers, the source has one, and the copy's
+    ///     format holds one.
+    /// </summary>
+    /// <param name="source">The source, as probed.</param>
+    /// <returns>Whether it does.</returns>
+    public bool CarriesCover(SourceAudio source)
+        => Convert && Artwork && source?.Artwork is not null && AudioFormats.HoldsArtwork(Format);
 
     /// <summary>
     ///     A plan to leave the file as it is.
@@ -573,7 +626,7 @@ public static class ConversionRule
         var arguments = new List<string> { "-map", "0:a:0" };
 
         // the cover by its own index: the first video stream is not always the attached picture
-        var cover = plan.Artwork && source.Artwork is not null && AudioFormats.HoldsArtwork(plan.Format) ? source.Artwork : null;
+        var cover = plan.CarriesCover(source) ? source.Artwork : null;
 
         if (cover is not null)
         {

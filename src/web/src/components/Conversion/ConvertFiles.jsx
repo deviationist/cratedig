@@ -135,9 +135,47 @@ const FinderButton = ({
 };
 
 /**
+ * A file's size and its copy's, under its line: the copy's is an estimate
+ * ("about 9.8 MB") until it is made, and its real size after. A copy that
+ * will not be made (the file was left, refused or failed) shows none.
+ * @param {object} params
+ * @param {number} [params.known] - The file's size as it was registered, for
+ * while its conversion has not read it yet.
+ * @param {object} [params.status] - Where its conversion stands.
+ * @returns {object|null} The sizes, or nothing where no size is known.
+ */
+const FileSizes = ({ known, status }) => {
+  const source = conversion.sourceSizeWords(status?.source, known);
+
+  if (!source) return null;
+
+  const copy =
+    isWaiting(status?.state) || status?.state === 'done'
+      ? conversion.copySizeOf(status)
+      : null;
+
+  return (
+    <div className="conversion-progress-state conversion-progress-sizes">
+      {source}
+      {copy && (
+        <>
+          <Icon
+            aria-label="becomes"
+            className="conversion-arrow"
+            name="long arrow alternate right"
+          />
+          {copy.words}
+        </>
+      )}
+    </div>
+  );
+};
+
+/**
  * One file's line: its name, where its conversion stands with a bar while it
  * converts, the reason where it failed, and Show in Finder (or folder) for the
- * copy.
+ * copy. Under it, the sizes: the source's, then the copy's, an estimate
+ * ("about 9.8 MB") until the copy is made and its real size after.
  * A file that has just finished keeps its full bar for `HOLD_MS` before the
  * line shows it done; a failure shows at once.
  * @param {object} params
@@ -191,6 +229,10 @@ export const ProgressRow = ({ file, timing = false }) => {
             {shown.tip}
           </div>
         )}
+        <FileSizes
+          known={file.size}
+          status={status}
+        />
         {when && (
           <div
             className="conversion-progress-state conversion-progress-timing"

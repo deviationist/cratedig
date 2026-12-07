@@ -62,6 +62,19 @@ public class ConversionFilesTests : ConversionTestBase
     }
 
     [Fact]
+    public void A_registered_file_says_its_size_and_the_list_carries_it()
+    {
+        Touch("sized.wav");
+        var path = Path.Combine(Library, "sized.wav");
+        File.WriteAllBytes(path, new byte[1234]);
+
+        var file = new ConversionFiles().Register([path], 1000).Files.Single();
+
+        Assert.Equal(1234, file.Size);
+        Assert.Equal(1234, ConversionFileResponse.Of(file, null).Size);
+    }
+
+    [Fact]
     public void A_path_that_is_not_an_absolute_one_to_audio_or_a_folder_with_some_is_refused_with_why()
     {
         Touch("notes.txt", "empty/cover.jpg");

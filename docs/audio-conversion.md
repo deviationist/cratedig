@@ -460,6 +460,76 @@ whatever it is sent. A lossy line shows a bitrate, never a depth.
   done, left, refused, failed), and its tooltip carries the same source and copy
   lines with their labels.
 
+## Sizes
+
+Wherever the page lists a file to convert or being converted, it shows the
+file's size, and beside it the copy's: an estimate, marked as one ("about 9.8
+MB"), until the copy is made, and its real size after.
+
+- **The Convert dialog**: each before box ends with the source's size, each
+  after box with the estimate for the choice made. It is worked out again
+  whenever the choice changes, with the preview. A screen reader hears both
+  ("..., 31.42 MB, becomes ..., about 11.4 MB").
+- **The Convert page's list**: each file's size, at the right of its line.
+- **A batch's progress and History**: under each file, its size, an arrow, and
+  the copy's: the estimate while it waits or converts, the real size once it is
+  done. A file left, refused or failed shows its own size only.
+- **A download's Convert control**: its tooltip's source and copy lines end
+  with the same sizes. The details popup's history and copies already list
+  each file's real size.
+
+The server sends what this needs on the summaries it already sent (see *API*):
+a source's `size`, `duration`, `channels` and whether it has a cover
+(`artwork`); a planned copy's `duration`, `channels` and whether the cover is
+carried (`artwork`); and a finished copy's real `size`, from the probe that
+checked it. A registered file carries its `size` from when it was registered.
+No new route, and no probe that was not already made.
+
+The page estimates (`lib/conversionSize.js`), following what the server's
+ffmpeg arguments do (`ConversionRule.Arguments`):
+
+| Copy | Estimate |
+|---|---|
+| MP3, AAC | Length x bitrate. Both are written at a set bitrate (`-b:a`), never by a quality setting, so there is no variable-bitrate case. An AAC adds the M4A's index, 4 bytes for each frame of 1024 samples. |
+| WAV, AIFF | Length x sample rate x channels x bit depth: plain PCM (`pcm_s16le`, `pcm_s24be` ...), 16 bits where the plan names no depth. |
+| FLAC, ALAC from a FLAC or an ALAC | The source's own size, scaled by the sample rate; where the depth comes down, the bits dropped come off each sample whole (they are mostly noise, which does not pack), and the copy is taken to be no less than 0.4 of its PCM size. The source's size already holds its tags and cover. An ALAC adds its index, 4 bytes for each frame of 4096 samples. |
+| FLAC, ALAC from a WAV or an AIFF | 0.6 of the copy's PCM size at 16 bits, 0.7 at 24: typical music. ffmpeg's FLAC and ALAC encoders came out within half a percent of each other, so they share the figures. |
+
+To each but a copy sized from a packed source: 2 KB for a header and tags,
+and 150 KB where a cover is carried, a typical one, since a cover's size is
+not known before the copy is made. No estimate is shown where the length is
+not known.
+
+Measured on 2026-12-07 with three minutes of generated stereo (pink noise
+under a tone, swelling, each channel its own), converted with the server's
+arguments, tags carried and no cover:
+
+| Source | Copy | Estimated | Real | Error |
+|---|---|---|---|---|
+| FLAC 16-bit 44.1 kHz | MP3 320 kbps | 6.87 MB | 6.87 MB | 0.0% |
+| FLAC 16-bit 44.1 kHz | MP3 192 kbps | 4.12 MB | 4.12 MB | 0.0% |
+| AAC 256 kbps 44.1 kHz | MP3 256 kbps | 5.50 MB | 5.50 MB | 0.0% |
+| FLAC 16-bit 44.1 kHz | AAC 256 kbps | 5.52 MB | 5.52 MB | 0.1% |
+| FLAC 16-bit 44.1 kHz | AAC 128 kbps | 2.78 MB | 2.78 MB | 0.0% |
+| FLAC 16-bit 44.1 kHz | WAV 16-bit 44.1 kHz | 30.28 MB | 30.28 MB | 0.0% |
+| FLAC 16-bit 44.1 kHz | AIFF 16-bit 44.1 kHz | 30.28 MB | 30.28 MB | 0.0% |
+| FLAC 24-bit 96 kHz | AIFF 24-bit 48 kHz | 49.44 MB | 49.44 MB | 0.0% |
+| FLAC 24-bit 96 kHz | WAV 24-bit 96 kHz | 98.88 MB | 98.88 MB | 0.0% |
+| WAV 16-bit 44.1 kHz | FLAC 16-bit 44.1 kHz | 18.17 MB | 19.38 MB | -6.2% |
+| AIFF 24-bit 96 kHz | FLAC 24-bit 96 kHz | 69.22 MB | 76.46 MB | -9.5% |
+| AIFF 24-bit 96 kHz | ALAC 24-bit 48 kHz | 34.62 MB | 37.63 MB | -8.0% |
+| ALAC 16-bit 44.1 kHz | FLAC 16-bit 44.1 kHz | 19.44 MB | 19.38 MB | 0.3% |
+| FLAC 24-bit 96 kHz | FLAC 24-bit 48 kHz | 38.01 MB | 38.35 MB | -0.9% |
+| FLAC 24-bit 96 kHz | FLAC 16-bit 44.1 kHz | 19.78 MB | 20.18 MB | -2.0% |
+| WAV 16-bit 44.1 kHz | ALAC 16-bit 44.1 kHz | 18.18 MB | 19.44 MB | -6.5% |
+| FLAC 16-bit 44.1 kHz | ALAC 16-bit 44.1 kHz | 19.39 MB | 19.44 MB | -0.3% |
+| FLAC 24-bit 96 kHz | ALAC 24-bit 96 kHz | 76.03 MB | 75.64 MB | 0.5% |
+
+A FLAC or an ALAC made from plain PCM is the one guess: how well music packs
+varies from about half to three quarters of its PCM size, and noise, as here,
+packs worse than most music. A cover much larger or smaller than 150 KB moves
+a small lossy copy's estimate by a few percent.
+
 ## Tests
 
 Conversion is covered at every layer, and CI (`.github/workflows/ci.yml`) runs
@@ -477,6 +547,7 @@ conversion comes with tests for what it changes, in the file for its layer:
 | Server | `.../ConversionOptionsTests.cs`, `ConversionTargetRequestTests.cs`, `SourceAudioTests.cs` | Validation of the options, of a target asked for per request, and reading ffprobe's answer |
 | Server | `.../ConversionHistoryTests.cs` | A replace's step on real files (a profile's target, both files' readings), FLAC to ALAC to AIFF as two steps in order listed by the API, then removed with its file, record and history; a kept copy recorded with its path and readings, its `exists` as the file comes and goes; a copy in the conversion folder served by its entry and refused for anything else (another download, a replacement, a path outside, a gone file, retrieval off); removing a download keeps its copies' files; remove records nothing; the migration; the list's histories in one query; removing and pruning drop a download's history and no other |
 | Web | `src/web/src/lib/conversion.test.js` | Words and parts shown: before and after, what changed, the sentence a screen reader hears |
+| Web | `src/web/src/lib/conversionSize.test.js` | The copy's estimated size, for each kind of copy: MP3, AAC, WAV, AIFF, FLAC and ALAC from plain PCM and from a packed source, a lower rate or depth, a cover, too little to go on |
 | Web | `src/web/src/lib/conversionChoices.test.js` | Where each group starts (rule, saved choice, leave), what is offered (no lossless for lossy files, nothing above the files' own), saving and forgetting a choice |
 | Web | `src/web/src/components/Conversion/Conversion.test.jsx` | The dialog's parts, and the dialog mounted with the API mocked |
 | Web | `src/web/src/components/Conversion/ConvertDialog.test.jsx` | The dialog driven as a user would: where each group starts, switching ways, the selects' limits, Skip, Choose for each file, saving choices, what Convert sends, errors |
@@ -495,9 +566,9 @@ always run there.
 | Route | Role | What it does |
 |---|---|---|
 | `POST /api/v0/conversions` `{ "ids": [...], "target": {...}, "directory": "..." }` | read/write | Queue downloads, and registered files that are not downloads, by id (`directory`: see *Files that are not downloads*), for `target` or, without one, the configured target. 202 with `queued` (queued now, or already queued or converting) and `refused` (`id`, `reason`: no such download, not finished, file gone, not an audio file in the downloads directory). 400 for a body that is not ids, more than 1000, or a target that cannot be met (below). 404 while conversion is off. |
-| `POST /api/v0/conversions/preview` `{ "ids": [...], "target": {...} }` | read/write | What converting each would do for `target` (or the configured one), without converting: `outcome` (`convert`, `leave`, `refuse`, or null where it cannot be converted at all), `reason`, `source` and `copy` summaries. A probe per file, so at most 100 per request. 400 as above. |
+| `POST /api/v0/conversions/preview` `{ "ids": [...], "target": {...} }` | read/write | What converting each would do for `target` (or the configured one), without converting: `outcome` (`convert`, `leave`, `refuse`, or null where it cannot be converted at all), `reason`, `source` and `copy` summaries (each with what a size is estimated from: see *Sizes*). A probe per file, so at most 100 per request. 400 as above. |
 | `POST /api/v0/conversions/files` `{ "paths": [...] }` | administrator | Register files that are not downloads, and the audio files under folders, to convert by id. 200 with `files` (`id`, `path`, `name`; a folder's in name order, at most 1000 in all) and `refused` (`path`, `reason`: not an absolute path, no such file or folder, not an audio file conversion reads, no audio files in it, more than 1000 files). 400 for a body with no paths. 404 unless `enabled` and `files` are on. |
-| `GET /api/v0/conversions/files` | read/write | The registered files, each with `conversion`, where its conversion stands (null before one is asked for), with `progress` (0 to 1) while it converts, and `startedAt` (when it began converting) and `endedAt` (when it became done or failed), both UTC and null until they happen, kept through later changes. Each file also says whether it is still there, checked with `File.Exists` when the list is answered: `originalExists` for the file at `path`, and `copyExists` for the copy at `conversion.output` (null while there is no copy). The same `startedAt` and `endedAt` are on the `conversion` of a download's row. 404 as above. |
+| `GET /api/v0/conversions/files` | read/write | The registered files, each with `conversion`, where its conversion stands (null before one is asked for), with `progress` (0 to 1) while it converts, and `startedAt` (when it began converting) and `endedAt` (when it became done or failed), both UTC and null until they happen, kept through later changes. Each file carries its `size` in bytes, as it was when it was registered. Each file also says whether it is still there, checked with `File.Exists` when the list is answered: `originalExists` for the file at `path`, and `copyExists` for the copy at `conversion.output` (null while there is no copy). The same `startedAt` and `endedAt` are on the `conversion` of a download's row. 404 as above. |
 | `DELETE /api/v0/conversions/files` | read/write | Forget the registered files whose conversion has ended, and their statuses: Convert's History, cleared. Those waiting or converting stay; the copies are never touched. 200 with how many. 404 as above. |
 | `GET /api/v0/conversions/profiles` | any | The device profiles, sorted by label (case ignored), each in full (shape below). Answered whether conversion is on or not. |
 
@@ -608,7 +679,12 @@ for another download's step, a replacement, or a copy since moved or deleted;
 Where a download's conversion stands travels with the downloads list, as each
 row's `conversion`: `state` (`queued`, `converting`, `done`, `left`,
 `refused`, `failed`), `message`, `output` (the copy's path), `automatic`, `at`,
-`source` and `copy`. Null for a row nothing has been asked of. A download is
+`source` and `copy`. Null for a row nothing has been asked of. A summary
+(`source` or `copy`, here and in a preview) holds `format`, `lossless`,
+`sampleRate`, `bitDepth` or `bitrate`, `description`, and for sizes: `size`
+(bytes; a source's own, and a copy's once it is made, null while it is only
+planned), `duration` (seconds; a planned copy's is its source's), `channels`,
+and `artwork` (a source has a cover; a copy carries it). A download is
 named by its id and its file is the one it recorded, resolved and contained the
 way the player resolves it (`PlayableFile`), so no caller ever names a path.
 

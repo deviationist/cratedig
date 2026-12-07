@@ -30,6 +30,27 @@
   white-space: nowrap;
 }
 
+/* a file's size, after its readings: quieter, and never broken in two */
+.conversion-bytes {
+  color: var(--slskd-color-subtle, rgba(0, 0, 0, 0.6));
+  white-space: nowrap;
+}
+
+.conversion-bytes::before {
+  content: '\00b7';
+  margin-right: 0.35em;
+}
+
+/* in a before or after box: on a line of its own, so the two sizes line up */
+.conversion-side-bytes {
+  font-size: 0.92em;
+  margin-top: 0.15em;
+}
+
+.conversion-side-bytes::before {
+  content: none;
+}
+
 /* what a copy changes from its source: full strength and marked, where what
    it keeps is quieter */
 .conversion-after .conversion-detail > span:not(.conversion-changed),
@@ -574,6 +595,17 @@
   color: var(--slskd-color-subtle, rgba(0, 0, 0, 0.6));
   font-size: 0.88em;
   overflow-wrap: anywhere;
+}
+
+/* a file's size and its copy's, under its state */
+.conversion-progress-sizes .conversion-arrow.icon {
+  margin: 0 0.4em;
+}
+
+/* a listed file's size, at the right of its line */
+.convert-list-size {
+  flex: none;
+  white-space: nowrap;
 }
 
 .ui.button.conversion-progress-finder {

@@ -126,6 +126,11 @@ const FilesTab = ({ options }) => {
                   </div>
                   <div className="conversion-progress-state">{file.path}</div>
                 </div>
+                {conversion.sizeWords(file.size) && (
+                  <span className="conversion-progress-state convert-list-size">
+                    {conversion.sizeWords(file.size)}
+                  </span>
+                )}
                 <Button
                   aria-label={`Remove ${file.name} from the list`}
                   basic
