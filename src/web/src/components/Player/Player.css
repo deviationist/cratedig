@@ -1064,9 +1064,14 @@ button.player-cover {
   border-color: var(--player-bad);
 }
 
+/* seven characters, as the field above, and what the row has left over. A
+   width of its own, not `auto`: an <input> without one is as wide as its
+   `size`, twenty characters, whatever its flex-basis, and Fixed's column is
+   never narrower than its content -- so the column took the twenty, MT and
+   Reset were left a sliver each and Reset's word stood out past the panel */
 .player-tempo-fixed.player-tempo-typing .player-tempo-field {
   flex: 1 0 7ch;
-  width: auto;
+  width: 7ch;
   min-width: 7ch;
   padding: 0;
   border: 0;
