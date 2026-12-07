@@ -82,7 +82,7 @@ private final class PageMessages: NSObject, WKScriptMessageHandler {
     /// src/web/src/lib/desktopApp.js) and checks one by one. `console` is the debug bridge's own, not offered.
     static let offers = [
         "showInFinder", "dragFile", "sections", "nowPlaying", "audio", "window", "chooseFiles", "chooseFolder",
-        "conversionsEnded", "notify", "notifications", "openSettings", "logOut", "restartServer",
+        "conversionsEnded", "notify", "notifications", "openSettings", "logOut", "restartServer", "login",
     ]
 
     private weak var window: MainWindow?
@@ -135,6 +135,8 @@ private final class PageMessages: NSObject, WKScriptMessageHandler {
             window.onRequest?(.logOut)
         case "restartServer":
             window.onRequest?(.restartServer)
+        case "login":
+            window.onRequest?(.logIn)
         default:
             break
         }
@@ -175,6 +177,9 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         case notify(id: String, note: Notifier.Note)
         /// The page asks whether the Mac allows the app's notifications (`tellPageNotificationsAllowed`).
         case notificationsAsked
+        /// The server refused the page's login (it expired, or the Mac's clock moved): the page asks for a new one,
+        /// which the app answers with (`loggedInAgain`, `PageLoginGuard`). The page shows no login form of its own.
+        case logIn
     }
 
     var onRequest: ((PageRequest) -> Void)?
@@ -257,6 +262,63 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
             arguments: ["id": id, "sent": sent],
             in: nil,
             in: .page)
+    }
+
+    /// The page asked for a new login and the app has one: the page is handed `token` and carries on where it was, and
+    /// the script that logs the page in before it loads is replaced, so that loading the page again starts with this
+    /// token and not the one the server refused. WebKit takes user scripts away only all at once, so the others are
+    /// put back with it.
+    func loggedInAgain(token: String) {
+        guard let webView else { return }
+
+        tellPageLogin(token)
+
+        let controller = webView.configuration.userContentController
+        controller.removeAllUserScripts()
+        userScripts(token: token).forEach(controller.addUserScript)
+    }
+
+    /// The page asked for a new login and the app has none to give: the page is told, and waits.
+    func notLoggedInAgain() {
+        tellPageLogin(nil)
+    }
+
+    /// The answer to the page's `login`: the new token, or nil. Only to the server's page, as the token is the
+    /// server's login.
+    private func tellPageLogin(_ token: String?) {
+        guard let webView, let url = webView.url, isOwnPage(url) else { return }
+
+        webView.callAsyncJavaScript(
+            "window.cratedigLogin && window.cratedigLogin(token)",
+            arguments: ["token": token ?? NSNull()],
+            in: nil,
+            in: .page)
+    }
+
+    /// What runs in the page before any of its own script, in the main frame only.
+    private func userScripts(token: String) -> [WKUserScript] {
+        // the page keeps its login under this key (src/web/src/config.js); session storage, as a login that is not
+        // remembered is, so it goes with the web view. And the app plays the page's tracks
+        // (src/web/src/lib/player/nativeAudio.js; `cratedigNativeAudio` for a page from before `cratedigShell`). And
+        // what the app is and takes (src/web/src/lib/desktopApp.js)
+        let offers = PageMessages.offers.map { javaScriptString($0) }.joined(separator: ", ")
+        let inject = "sessionStorage.setItem('slskd-token', \(javaScriptString(token))); window.cratedigNativeAudio = true; "
+            + "window.cratedigShell = { platform: 'mac', offers: [\(offers)] };"
+
+        // the page's menu as the window's title bar (WindowHeader): marked on <html> before the page draws, so the
+        // menu never shows without its room for the window's buttons
+        let ownHeader = """
+            window.cratedigHeader = (on, inset) => {
+              const root = document.documentElement;
+              root.classList.toggle('cratedig-header', on);
+              root.style.setProperty('--cratedig-header-inset', `${inset}px`);
+            };
+            window.cratedigHeader(\(banner == nil), \(Int(header.inset)));
+            """
+
+        return ([inject, ownHeader] + (debugging ? [Self.consoleForwarding] : [])).map {
+            WKUserScript(source: $0, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+        }
     }
 
     /// The page's drop target, shown while files are dragged over the window.
@@ -395,28 +457,8 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
 
         let configuration = WKWebViewConfiguration()
 
-        // the page keeps its login under this key (src/web/src/config.js); session storage, as a login that is not
-        // remembered is, so it goes with the web view. And the app plays the page's tracks
-        // (src/web/src/lib/player/nativeAudio.js; `cratedigNativeAudio` for a page from before `cratedigShell`). And
-        // what the app is and takes (src/web/src/lib/desktopApp.js)
-        let offers = PageMessages.offers.map { javaScriptString($0) }.joined(separator: ", ")
-        let inject = "sessionStorage.setItem('slskd-token', \(javaScriptString(token))); window.cratedigNativeAudio = true; "
-            + "window.cratedigShell = { platform: 'mac', offers: [\(offers)] };"
-        configuration.userContentController.addUserScript(
-            WKUserScript(source: inject, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-
-        // the page's menu as the window's title bar (WindowHeader): marked on <html> before the page draws, so the
-        // menu never shows without its room for the window's buttons
-        let ownHeader = """
-            window.cratedigHeader = (on, inset) => {
-              const root = document.documentElement;
-              root.classList.toggle('cratedig-header', on);
-              root.style.setProperty('--cratedig-header-inset', `${inset}px`);
-            };
-            window.cratedigHeader(\(banner == nil), \(Int(header.inset)));
-            """
-        configuration.userContentController.addUserScript(
-            WKUserScript(source: ownHeader, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        // the page's login, what the app is and takes, and its menu as the title bar (`userScripts`)
+        userScripts(token: token).forEach(configuration.userContentController.addUserScript)
 
         // the player starts a track on a click, and that click is the user's: nothing to ask again
         configuration.mediaTypesRequiringUserActionForPlayback = []
@@ -424,11 +466,6 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         // what the page can ask of the app (src/web/src/lib/desktopApp.js); a browser has no such channel, which is how
         // the page knows to offer these only here. Held weakly, as the web view would otherwise keep the window alive
         configuration.userContentController.add(PageMessages(self), name: PageMessages.name)
-
-        if debugging {
-            configuration.userContentController.addUserScript(
-                WKUserScript(source: Self.consoleForwarding, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        }
 
         let webView = PageWebView(frame: .zero, configuration: configuration)
         webView.takesFiles = { [weak self] in self?.takesFiles() ?? false }

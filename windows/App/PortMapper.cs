@@ -117,7 +117,11 @@ internal sealed class PortMapper : IRouter, IDisposable
     /// <summary>The port held open, or asked for; null when off.</summary>
     public int? Port => machine.Port;
 
-    private static DateTimeOffset Now => DateTimeOffset.UtcNow;
+    /// <summary>
+    ///     The time the schedule runs on: the time that has passed, not Windows' clock, which is set while the app runs.
+    ///     A clock put back eight hours would otherwise hold every retry and renewal for eight hours.
+    /// </summary>
+    private static DateTimeOffset Now => SteadyClock.App.Now;
 
     /// <summary>Holds a mapping of TCP <paramref name="port"/> on this computer, asking the router for the same port outside.</summary>
     public void Start(int port)

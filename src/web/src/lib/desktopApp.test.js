@@ -185,6 +185,7 @@ describe("the page's contract with its app", () => {
     'openSettings',
     'logOut',
     'restartServer',
+    'login',
   ];
   // what the Windows app is to declare (docs/plans/windows-app.md)
   const WINDOWS = [
@@ -200,6 +201,7 @@ describe("the page's contract with its app", () => {
     'openSettings',
     'logOut',
     'restartServer',
+    'login',
   ];
 
   afterEach(() => {
@@ -282,9 +284,14 @@ describe("the page's contract with its app", () => {
     it('is the Mac, with every request it took then', () => {
       expect(inDesktopApp()).toBe(true);
       expect(platform()).toBe('mac');
-      for (const name of MAC.filter((each) => each !== 'audio')) {
+      for (const name of MAC.filter(
+        (each) => !['audio', 'login'].includes(each),
+      )) {
         expect(offers(name)).toBe(true);
       }
+
+      // it logs the page in once, and would not answer a request for more
+      expect(offers('login')).toBe(false);
 
       expect(offers('dropFiles')).toBe(false);
       expect(shellWords().showFile).toBe('Show in Finder');

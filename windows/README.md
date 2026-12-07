@@ -53,6 +53,13 @@ installed; WebView2's runtime comes with Windows 10 and 11. The app keeps:
 - `%LOCALAPPDATA%\cratedig\WebView2\`: the window's browser data.
 - `Downloads\cratedig\`: finished downloads.
 
+The window is logged in to the server by the app, and stays so: when the
+server stops accepting the window's login (it lasts seven days, and a clock
+that is set can end it early), the page asks the app, which logs it in again
+without loading the page again. The server's own login form is never shown.
+`cratedig-shell.log` says when that happens ("the page asked for a new
+login").
+
 The first run opens the setup: sign in to Soulseek or create an account, then
 choose what to share. Settings (Ctrl+comma, the page's menu, or the
 notification area icon's menu) changes any of it later, and the rest: where

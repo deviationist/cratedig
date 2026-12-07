@@ -211,9 +211,10 @@ internal sealed class ServerController : IDisposable
 
     private async Task WaitUntilHealthyAsync(Process started)
     {
-        var deadline = DateTime.UtcNow.AddMinutes(2);
+        // by the time that has passed, not Windows' clock, which may be set meanwhile (SteadyClock)
+        var deadline = SteadyClock.App.Now.AddMinutes(2);
 
-        while (DateTime.UtcNow < deadline && !started.HasExited)
+        while (SteadyClock.App.Now < deadline && !started.HasExited)
         {
             if (await Api.IsHealthyAsync().ConfigureAwait(false))
             {
@@ -274,7 +275,7 @@ internal sealed class ServerController : IDisposable
         if (State == ServerState.Running)
         {
             // it ran, then stopped: start it again, a few times, then say so rather than loop
-            if (restarts.Next(DateTimeOffset.UtcNow) is TimeSpan delay)
+            if (restarts.Next(SteadyClock.App.Now) is TimeSpan delay)
             {
                 State = ServerState.Starting;
                 var timer = new DispatcherTimer(delay, DispatcherPriority.Normal, (sender, _) =>

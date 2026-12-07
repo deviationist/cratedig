@@ -1,6 +1,7 @@
 import 'react-toastify/dist/ReactToastify.css';
 import './App.css';
 import { urlBase } from '../config';
+import { logInAgain } from '../lib/appLogin';
 import { applyUpdate, watchForUpdate } from '../lib/clientUpdate';
 import { convertsFiles } from '../lib/conversion';
 import {
@@ -24,6 +25,7 @@ import { isPassthroughEnabled } from '../lib/token';
 import { setLocale } from '../lib/util';
 import AppContext from './AppContext';
 import AppFooter from './AppFooter';
+import AppLogin from './AppLogin';
 import Browse from './Browse/Browse';
 import Chat from './Chat/Chat';
 import UnreadBadge from './Chat/UnreadBadge';
@@ -421,20 +423,28 @@ class App extends Component {
             optionsArrived();
           });
 
-          appHub.onreconnecting(() =>
-            this.setState({ error: true, retriesExhausted: false }),
-          );
-          appHub.onclose(() =>
-            this.setState({ error: true, retriesExhausted: true }),
-          );
+          appHub.onreconnecting(() => {
+            this.setState({ error: true, retriesExhausted: false });
+            // in an app that logs the page in: should the server refuse the
+            // page's login, a new one is there for the hub's next try
+            this.renewLoginInApp();
+          });
+          appHub.onclose(() => {
+            this.setState({ error: true, retriesExhausted: true });
+            // not for a hub this page stopped itself, to start another
+            if (this.hubConnections.appHub === appHub) {
+              this.reconnectInApp();
+            }
+          });
           appHub.onreconnected(() => {
             this.setState({ error: false, retriesExhausted: false });
             // a deploy restarts slskd, so coming back is when to look
             this.updateWatch?.check();
           });
 
-          await this.hubConnections.appHub?.stop();
+          const previous = this.hubConnections.appHub;
           this.hubConnections.appHub = appHub;
+          await previous?.stop();
           await appHub.start();
 
           await Promise.race([
@@ -526,14 +536,73 @@ class App extends Component {
     );
   };
 
+  // in an app that logs the page in (lib/appLogin): asks the server whether
+  // the page's login still holds, which gets a new one from the app if not
+  renewLoginInApp = async () => {
+    if (!offers('login')) {
+      return;
+    }
+
+    try {
+      await session.check();
+    } catch {
+      // the server does not answer: the hub keeps trying
+    }
+  };
+
+  /*
+   * In an app that logs the page in (lib/appLogin): the hub gave up, which
+   * it also does when the server refuses the page's login. If the server
+   * answers, with the login the page has or a new one from the app, the hubs
+   * are started again; if it does not, the page stays as it is, and the app
+   * shows its own message for a server that has stopped.
+   */
+  reconnectInApp = async () => {
+    if (!offers('login')) {
+      return;
+    }
+
+    try {
+      if (await session.check()) {
+        this.init();
+      } else {
+        // no login: "Connecting…" asks the app for one
+        this.setState({ error: false });
+      }
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
   logout = () => {
     session.logout();
 
-    this.hubConnections?.appHub?.stop();
-    this.hubConnections?.metricsHub?.stop();
+    const { appHub, metricsHub } = this.hubConnections ?? {};
+    this.hubConnections = {};
+    appHub?.stop();
+    metricsHub?.stop();
 
     this.setState({ login: { ...initialState.login } });
   };
+
+  handleLoggedIn = () => this.init();
+
+  // in an app that logs the page in, the login is the app's to give: never
+  // the form, whose username and password the user was never told
+  renderLogin = (login) =>
+    offers('login') ? (
+      <AppLogin
+        logIn={logInAgain}
+        onLoggedIn={this.handleLoggedIn}
+      />
+    ) : (
+      <LoginForm
+        error={login.error}
+        initialized={login.initialized}
+        loading={login.pending}
+        onLoginAttempt={this.handleLogin}
+      />
+    );
 
   withTokenCheck = (component) => {
     session.check(); // async, runs in the background
@@ -597,14 +666,7 @@ class App extends Component {
     }
 
     if (!session.isLoggedIn() && !isPassthroughEnabled()) {
-      return (
-        <LoginForm
-          error={login.error}
-          initialized={login.initialized}
-          loading={login.pending}
-          onLoginAttempt={this.handleLogin}
-        />
-      );
+      return this.renderLogin(login);
     }
 
     const isAgent = mode === 'Agent';

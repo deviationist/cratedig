@@ -84,6 +84,7 @@ public sealed class PageTests
         Assert.IsType<PageRequest.RestartServer>(PageMessages.Parse("""{"action": "restartServer"}"""));
         Assert.IsType<PageRequest.DropFiles>(PageMessages.Parse("""{"action": "dropFiles"}"""));
         Assert.IsType<PageRequest.OpenSettings>(PageMessages.Parse("""{"action": "openSettings"}"""));
+        Assert.IsType<PageRequest.Login>(PageMessages.Parse("""{"action": "login"}"""));
     }
 
     [Theory]
@@ -105,7 +106,7 @@ public sealed class PageTests
         Assert.Equal(
             [
                 "sections", "showInFinder", "logOut", "restartServer", "dropFiles", "openSettings",
-                "dragFile", "chooseFiles", "chooseFolder", "conversionsEnded", "notify", "notifications",
+                "dragFile", "chooseFiles", "chooseFolder", "conversionsEnded", "notify", "notifications", "login",
             ],
             PageMessages.Offers);
 
@@ -166,5 +167,71 @@ public sealed class PageTests
         // the token cannot end its string, nor the script
         Assert.DoesNotContain("tok'en\"", script);
         Assert.DoesNotContain("</script>", script);
+    }
+
+    [Fact]
+    public void A_page_that_asks_for_a_login_is_answered()
+    {
+        var guard = new PageLoginGuard();
+        var start = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+
+        Assert.Equal(PageLoginVerdict.Answer, guard.Asked(start));
+        Assert.Equal(PageLoginVerdict.Answer, guard.Asked(start.AddSeconds(59)));
+    }
+
+    [Fact]
+    public void A_page_that_asks_a_third_time_within_a_minute_is_shown_afresh()
+    {
+        var guard = new PageLoginGuard();
+        var start = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+
+        Assert.Equal(PageLoginVerdict.Answer, guard.Asked(start));
+        Assert.Equal(PageLoginVerdict.Answer, guard.Asked(start.AddSeconds(1)));
+        Assert.Equal(PageLoginVerdict.ShowAfresh, guard.Asked(start.AddSeconds(59)));
+
+        // the count starts again with the new page
+        Assert.Equal(PageLoginVerdict.Answer, guard.Asked(start.AddSeconds(60)));
+        Assert.Equal(PageLoginVerdict.Answer, guard.Asked(start.AddSeconds(61)));
+        Assert.Equal(PageLoginVerdict.ShowAfresh, guard.Asked(start.AddSeconds(62)));
+    }
+
+    [Fact]
+    public void Requests_a_minute_apart_are_each_answered()
+    {
+        var guard = new PageLoginGuard();
+        var start = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+
+        // the page asks every half minute while the app has no login to give: never three within a minute
+        for (var asked = 0; asked < 20; asked++)
+        {
+            Assert.Equal(PageLoginVerdict.Answer, guard.Asked(start.AddSeconds(30 * asked)));
+        }
+    }
+
+    [Fact]
+    public void The_answer_to_the_page_is_the_token_on_the_servers_page_only()
+    {
+        var script = PageLoginGuard.Answer("tok'en\"</script>", Server);
+
+        Assert.StartsWith("location.origin === \"http://127.0.0.1:5030\" && window.cratedigLogin && window.cratedigLogin(", script);
+        Assert.DoesNotContain("tok'en\"", script);
+        Assert.DoesNotContain("</script>", script);
+
+        Assert.EndsWith("window.cratedigLogin(null);", PageLoginGuard.Answer(null, Server));
+    }
+
+    [Fact]
+    public void The_shells_clock_counts_the_time_passed_and_never_jumps()
+    {
+        var ticks = 5_000L;
+        var start = new DateTimeOffset(2026, 1, 1, 20, 0, 0, TimeSpan.Zero);
+        var clock = new SteadyClock(() => ticks, start);
+
+        Assert.Equal(start, clock.Now);
+
+        // two minutes pass, during which Windows sets its own clock back eight hours: this one does not follow
+        ticks += 120_000;
+
+        Assert.Equal(start.AddMinutes(2), clock.Now);
     }
 }

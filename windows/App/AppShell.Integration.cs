@@ -58,7 +58,7 @@ internal sealed partial class AppShell
     {
         Toasts.Register(Path.Combine(paths.Home, "cratedig.png"));
         toasts = new Toasts(Dispatcher, OpenFromNotification);
-        notifier = new Notifier(toasts, () => window.IsLookedAt, () => DateTimeOffset.UtcNow);
+        notifier = new Notifier(toasts, () => window.IsLookedAt, () => SteadyClock.App.Now);
     }
 
     /// <summary>On Quit: the PC may sleep again, and no toast is left behind that nothing would answer.</summary>
@@ -137,7 +137,7 @@ internal sealed partial class AppShell
     /// <summary>Whether files dropped on the page are a download's own drag coming back, which is not a drop to convert.</summary>
     private bool IsOwnDrag(System.Collections.Generic.IReadOnlyList<string> files)
     {
-        if (!dragGuard.Refuses(files, DateTimeOffset.UtcNow))
+        if (!dragGuard.Refuses(files, SteadyClock.App.Now))
         {
             return false;
         }

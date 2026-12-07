@@ -153,11 +153,11 @@ internal sealed class Connectivity : IDisposable
             // block rules that were not there a moment ago are Windows' question, still open: not "blocked" yet
             if (FirewallCheck.JustAsked(lastState, state))
             {
-                askingUntil = DateTimeOffset.UtcNow + FirewallCheck.AskingFor;
+                askingUntil = SteadyClock.App.Now + FirewallCheck.AskingFor;
             }
 
             lastState = state;
-            var asking = state == FirewallState.Blocked && DateTimeOffset.UtcNow < askingUntil;
+            var asking = state == FirewallState.Blocked && SteadyClock.App.Now < askingUntil;
             var view = FirewallCheck.Describe(asking ? FirewallState.Asking : state, read is not null && (read.CurrentProfiles & FirewallCheck.Public) != 0);
             if (view != Firewall)
             {

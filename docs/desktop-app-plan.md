@@ -273,7 +273,11 @@ goes is found and mostly fixed (see *Phase 0* → *Where the idle CPU goes*).
   only by the user: the port (5030 when free, kept across launches so the UI's own
   settings survive), the web login and the JWT key.
 - **The window** shows the UI logged in: the shell logs in and puts the token
-  where the page keeps it before any of the page's script runs. No login page.
+  where the page keeps it before any of the page's script runs. No login page:
+  when the server stops accepting the token (after seven days, or when the
+  Mac's clock is set forward), the page asks the app for a new one and
+  carries on (`login`, in `docs/plans/windows-app.md`, "The page's
+  contract").
   Links to other sites open in the browser. Closing the window destroys the web
   view; reopening it (Dock, menu bar, Window menu, ⌘0) makes a new one.
 - **The page's menu is the window's title bar** (`WindowHeader.swift`): over
@@ -592,7 +596,9 @@ nothing else, not even the other folders' names.
   each through the same checks. Read, never written.
 - **The window opens only the UI:** other sites go to the browser, and
   `data:`, `blob:` and `file:` addresses are not opened at all, so nothing but
-  the UI ever runs beside its login. The page has no way to call the app.
+  the UI ever runs beside its login. The page calls the app only through the
+  messages the app offers it (`docs/plans/windows-app.md`, "The page's
+  contract").
 - **`bin/check-macos`** (run by `bin/build-macos`): the folder rules, the
   downloads rules, the share aliases and the Nicotine+ reader, compiled with the
   app's sources, since the Command Line Tools have no XCTest. It found `/tmp`

@@ -81,6 +81,7 @@ internal sealed class MainWindow : Window
     private Uri? server;
     private Banner? banner;
     private string? pendingSection;
+    private string? shellScript;
     private int generation;
 
     public MainWindow(Paths paths)
@@ -233,7 +234,8 @@ internal sealed class MainWindow : Window
             // the page follows the appearance chosen in Settings as the system's light or dark
             core.Profile.PreferredColorScheme = SettingsTheme.PageScheme;
 
-            await core.AddScriptToExecuteOnDocumentCreatedAsync(ShellScript.Inject(token, address, PageMessages.Offers));
+            // kept by its id: replaced when the page is logged in again (LoggedInAgainAsync)
+            shellScript = await core.AddScriptToExecuteOnDocumentCreatedAsync(ShellScript.Inject(token, address, PageMessages.Offers));
 
             core.NavigationStarting += OnNavigationStarting;
             core.FrameNavigationStarting += OnFrameNavigationStarting;
@@ -273,6 +275,7 @@ internal sealed class MainWindow : Window
 
         var view = webView;
         webView = null;
+        shellScript = null;
         if (view.CoreWebView2 is { } core)
         {
             core.NavigationStarting -= OnNavigationStarting;
@@ -370,6 +373,54 @@ internal sealed class MainWindow : Window
     /// <summary>The folder chosen for the copies, or null where none was, answered to the page's Convert dialog.</summary>
     public void FolderChosen(string? path)
         => Run($"window.cratedigFolderChosen && window.cratedigFolderChosen({(path is null ? "null" : ShellScript.Quote(path))});");
+
+    /// <summary>
+    ///     The page asked for a new login and the app has one: the page is handed <paramref name="token"/> and carries
+    ///     on where it was, and the script that logs the page in before it loads is replaced, so that loading the page
+    ///     again starts with this token and not the one the server refused.
+    /// </summary>
+    public async Task LoggedInAgainAsync(string token)
+    {
+        if (server is not { } address || webView?.CoreWebView2 is not { } core)
+        {
+            return;
+        }
+
+        var mine = generation;
+        Run(PageLoginGuard.Answer(token, address));
+
+        try
+        {
+            // the new one first, so the page is never without: of two, the later added runs last and its token stays
+            var added = await core.AddScriptToExecuteOnDocumentCreatedAsync(ShellScript.Inject(token, address, PageMessages.Offers));
+            if (mine != generation)
+            {
+                return;
+            }
+
+            if (shellScript is { } replaced)
+            {
+                core.RemoveScriptToExecuteOnDocumentCreated(replaced);
+            }
+
+            shellScript = added;
+        }
+        catch (Exception e)
+        {
+            // the web view went away meanwhile, or WebView2 failed in one of its own ways: the page has its token
+            // either way, and the next page is logged in anew
+            ShellLog.Write($"the page's login script was not replaced: {e.Message}");
+        }
+    }
+
+    /// <summary>The page asked for a new login and the app has none to give: the page is told, and waits.</summary>
+    public void NotLoggedInAgain()
+    {
+        if (server is { } address)
+        {
+            Run(PageLoginGuard.Answer(null, address));
+        }
+    }
 
     /// <summary>Drags a download's file out of the window, from the page (<see cref="DragOut"/>).</summary>
     public void DragFileOut(string file, string asked, DragGuard guard)
