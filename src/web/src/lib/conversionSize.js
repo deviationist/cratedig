@@ -2,27 +2,25 @@
  * How large a converted copy will be, worked out before it is made, from what
  * the server says of the source and of the copy it plans (the summaries of a
  * preview or a status: docs/audio-conversion.md, "Sizes"). An estimate, and
- * shown as one ("about 9.8 MB"). Each kind follows what the server's ffmpeg
+ * shown as one ("about 9.8 MB"), and given only where the summaries hold
+ * enough to work one out. Each kind follows what the server's ffmpeg
  * arguments do (`ConversionRule.Arguments`):
  *
  * - MP3 and AAC are written at a set bitrate (`-b:a`), never by a quality
  *   setting, so the audio is the length times the bitrate.
  * - WAV and AIFF are plain PCM: length, sample rate, channels and bit depth
  *   multiplied out.
- * - FLAC and ALAC are a share of that PCM size. Where the source is itself a
- *   FLAC or an ALAC and its size is known, the share is the source's own: how
- *   well it packs says more about this music than any typical figure.
+ * - FLAC and ALAC are a share of that PCM size, and the share depends on the
+ *   music. Where the source is itself a FLAC or an ALAC and its size is
+ *   known, the share is the source's own, so the copy is estimated from it.
+ * - FLAC and ALAC from anything else (a WAV, an AIFF, a lossy file, or a
+ *   packed source whose size or figures are missing) get no estimate: nothing
+ *   in a summary says how well the music packs, and a fixed typical share was
+ *   out by about a tenth on real tracks and by up to 41%. Such a copy shows
+ *   its size once it is made.
  *
  * No imports, so a script can run it as it is.
  */
-
-/**
- * The share of its PCM size a FLAC or an ALAC of typical music takes, by bit
- * depth. ffmpeg's two encoders come out within half a percent of each other,
- * so they share the figures. A 24-bit file packs less well: its lowest bits
- * are mostly noise.
- */
-export const PACKED_RATIO = { 16: 0.6, 24: 0.7 };
 
 /**
  * The least share of its PCM size a packed copy is taken to have, where its
@@ -58,19 +56,15 @@ const pcmBytes = ({ bitDepth, channels, duration, sampleRate }) =>
     ? (duration * sampleRate * channels * bitDepth) / 8
     : null;
 
-// the share of its PCM size a packed copy takes: the source's own where the
-// source is packed too and its size is known, else the typical one
+// the share of its PCM size a packed copy takes, from the source's own: null
+// unless the source is packed too and its size and PCM figures are known,
+// since nothing else says how well this music packs
 const packing = (source, depth) => {
-  const typical = {
-    own: false,
-    ratio: PACKED_RATIO[depth] ?? PACKED_RATIO[16],
-  };
-
-  if (!PACKED.has(source?.format) || !positive(source.size)) return typical;
+  if (!PACKED.has(source?.format) || !positive(source.size)) return null;
 
   const pcm = pcmBytes(source);
 
-  if (!pcm) return typical;
+  if (!pcm) return null;
 
   // in bits a sample: the bits a lower depth drops are mostly noise, which
   // does not pack, so they come off whole
@@ -79,7 +73,7 @@ const packing = (source, depth) => {
   const ratio = Math.max((bits - dropped) / depth, LEAST_RATIO);
 
   // never above plain PCM
-  return { own: true, ratio: Math.min(1, ratio) };
+  return Math.min(1, ratio);
 };
 
 /**
@@ -89,7 +83,8 @@ const packing = (source, depth) => {
  * bitDepth or bitrate, channels, duration, artwork.
  * @param {object} [params.source] - The source's summary: the same, and size.
  * @returns {number|null} The bytes, or null where there is too little to
- * estimate from (no length, or a format a copy is not written in).
+ * estimate from: no length, a format a copy is not written in, or a FLAC or
+ * an ALAC whose source is not a FLAC or an ALAC of a known size.
  */
 export const estimateCopySize = ({ copy, source } = {}) => {
   if (!copy) return null;
@@ -133,14 +128,16 @@ export const estimateCopySize = ({ copy, source } = {}) => {
   }
 
   if (format === 'flac' || format === 'alac') {
-    const { own, ratio } = packing(source, copy.bitDepth ?? 16);
+    const ratio = packing(source, copy.bitDepth ?? 16);
+
+    // how well the music packs is not known: no estimate
+    if (ratio === null) return null;
+
     const frames =
       format === 'alac' ? (duration * sampleRate) / FRAME_SAMPLES.alac : 0;
 
-    // a packed source's size already holds its tags and cover
-    const extras = own ? 0 : TAGS_ALLOWANCE + cover;
-
-    return Math.round(pcm * ratio + frames * INDEX_BYTES_PER_FRAME + extras);
+    // the source's size already holds its tags and cover, so none are added
+    return Math.round(pcm * ratio + frames * INDEX_BYTES_PER_FRAME);
   }
 
   return null;

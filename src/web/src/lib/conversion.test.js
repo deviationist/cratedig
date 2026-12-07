@@ -313,6 +313,32 @@ describe('sizes', () => {
     ).toBeNull();
   });
 
+  it('says no size for a packed copy of a plain PCM source until it is made', () => {
+    expect.hasAssertions();
+
+    const aiff = { ...source, format: 'aiff', size: 52_920_054 };
+    const packed = {
+      bitDepth: 16,
+      channels: 2,
+      duration: 300,
+      format: 'flac',
+      lossless: true,
+      sampleRate: 44_100,
+    };
+
+    // how well the music packs is not known: no estimate, no "about"
+    expect(copySizeOf({ copy: packed, source: aiff })).toBeNull();
+    expect(
+      spokenPreview({ copy: packed, outcome: 'convert', source: aiff }),
+    ).toBe(
+      'AIFF, lossless, 16-bit, 44.1 kHz, 50.47 MB, becomes FLAC, lossless, 16-bit, 44.1 kHz',
+    );
+    // once made: its real size
+    expect(
+      copySizeOf({ copy: { ...packed, size: 30_000_000 }, source: aiff }),
+    ).toStrictEqual({ bytes: 30_000_000, estimated: false, words: '28.61 MB' });
+  });
+
   it('says both sizes to a screen reader, each after its audio', () => {
     expect.hasAssertions();
 

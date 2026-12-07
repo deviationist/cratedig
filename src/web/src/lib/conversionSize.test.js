@@ -2,7 +2,6 @@ import {
   COVER_ALLOWANCE,
   estimateCopySize,
   LEAST_RATIO,
-  PACKED_RATIO,
   TAGS_ALLOWANCE,
 } from './conversionSize';
 
@@ -95,21 +94,52 @@ describe('estimateCopySize', () => {
     ).toBe(pcm(48_000, 16) + TAGS_ALLOWANCE);
   });
 
-  it('takes a FLAC of a plain PCM source as the typical share of its PCM size', () => {
+  it('gives no estimate for a FLAC or an ALAC of a plain PCM source', () => {
+    expect.hasAssertions();
+
+    const aiff = { ...wav, format: 'aiff' };
+
+    // how well the music packs is in no summary
+    for (const source of [wav, aiff]) {
+      for (const format of ['flac', 'alac']) {
+        const copy = plan({ bitDepth: 16, format, sampleRate: 44_100 });
+
+        expect(estimateCopySize({ copy, source })).toBeNull();
+        expect(
+          estimateCopySize({
+            copy: { ...copy, bitDepth: 24 },
+            source: { ...source, bitDepth: 24 },
+          }),
+        ).toBeNull();
+      }
+    }
+  });
+
+  it('gives no estimate for a packed copy of a source it cannot be sized from', () => {
     expect.hasAssertions();
 
     const copy = plan({ bitDepth: 16, format: 'flac', sampleRate: 44_100 });
 
-    expect(estimateCopySize({ copy, source: wav })).toBe(
-      Math.round(pcm(44_100, 16) * PACKED_RATIO[16] + TAGS_ALLOWANCE),
-    );
-    // a 24-bit copy packs less well
+    // a lossy source
+    expect(estimateCopySize({ copy, source: aac })).toBeNull();
+    // a packed source with no size, or without its PCM figures
     expect(
-      estimateCopySize({
-        copy: { ...copy, bitDepth: 24 },
-        source: { ...wav, bitDepth: 24 },
-      }),
-    ).toBe(Math.round(pcm(44_100, 24) * PACKED_RATIO[24] + TAGS_ALLOWANCE));
+      estimateCopySize({ copy, source: { ...flac, size: undefined } }),
+    ).toBeNull();
+    expect(
+      estimateCopySize({ copy, source: { ...flac, bitDepth: null } }),
+    ).toBeNull();
+    // no source at all
+    expect(estimateCopySize({ copy })).toBeNull();
+  });
+
+  it('still estimates a FLAC of a FLAC, from the source own size', () => {
+    expect.hasAssertions();
+
+    const copy = plan({ bitDepth: 16, format: 'flac', sampleRate: 44_100 });
+
+    // the same audio packed again
+    expect(estimateCopySize({ copy, source: flac })).toBe(flac.size);
   });
 
   it('takes an ALAC of a FLAC from the FLAC own size, and the other way round', () => {

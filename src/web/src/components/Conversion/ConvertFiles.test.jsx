@@ -298,6 +298,49 @@ describe('ConvertFiles', () => {
       ).toBe('31.42 MB11.77 MB');
     });
 
+    it('shows the file size alone, with no arrow, while a copy with no estimate converts', () => {
+      expect.hasAssertions();
+
+      const aiff = { ...source, format: 'aiff', size: 52_920_054 };
+      const packed = {
+        bitDepth: 16,
+        channels: 2,
+        duration: 300,
+        format: 'flac',
+        lossless: true,
+        sampleRate: 44_100,
+      };
+
+      expect(
+        sizesOf({
+          conversion: {
+            copy: packed,
+            progress: 0.4,
+            source: aiff,
+            state: 'converting',
+          },
+          id: 'a',
+          name: 'A.aiff',
+        }),
+      ).toBe('50.47 MB');
+      expect(
+        container.querySelector('.conversion-progress-sizes .icon'),
+      ).toBeNull();
+      // once made: the arrow and its real size
+      expect(
+        sizesOf({
+          conversion: {
+            copy: { ...packed, size: 30_000_000 },
+            output: '/Out/A.flac',
+            source: aiff,
+            state: 'done',
+          },
+          id: 'a',
+          name: 'A.aiff',
+        }),
+      ).toBe('50.47 MB28.61 MB');
+    });
+
     it('shows no copy size for a file that failed, and nothing with no size at all', () => {
       expect.hasAssertions();
       expect(
