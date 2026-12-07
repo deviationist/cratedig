@@ -53,6 +53,7 @@ namespace Cratedig.Shell;
 internal sealed partial class AppShell
 {
     private readonly Application app;
+    private readonly PageLoginGuard loginGuard = new();
     private Paths paths = null!;
     private MainWindow window = null!;
     private Tray tray = null!;
@@ -225,6 +226,48 @@ internal sealed partial class AppShell
         }
     }
 
+    /// <summary>
+    ///     The server refused the page's login (it expired, or the computer's clock moved) and the page asks for a new
+    ///     one: the app logs in again and hands the page the token, and the page carries on with no login form and
+    ///     without loading again. A page that keeps asking is shown afresh (<see cref="PageLoginGuard"/>); a login the
+    ///     server refuses is said in the window, in place of the page.
+    /// </summary>
+    private async void LogPageInAgain()
+    {
+        if (server is not { State: ServerState.Running } running || quitting)
+        {
+            // the server is starting or has stopped: the window says so itself, in place of the page
+            ShellLog.Write("the page asked for a new login while the server is not running");
+            window.NotLoggedInAgain();
+            return;
+        }
+
+        if (loginGuard.Asked(SteadyClock.App.Now) == PageLoginVerdict.ShowAfresh)
+        {
+            ShellLog.Write("the page asked for a new login three times within a minute: showing the page afresh");
+            OpenPage();
+            return;
+        }
+
+        try
+        {
+            var token = await running.Api.LoginAsync();
+            await window.LoggedInAgainAsync(token);
+            ShellLog.Write("the page asked for a new login: logged in again");
+        }
+        catch (System.Net.Http.HttpRequestException e) when (e.StatusCode is not null)
+        {
+            ShellLog.Write($"the page asked for a new login: {e.Message}");
+            window.ShowStatus($"cratedig could not log its window in: {e.Message}", busy: false);
+        }
+        catch (Exception e) when (e is System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            // the server does not answer: if it has stopped, the window says so as soon as that is noticed
+            ShellLog.Write($"the page asked for a new login, and the server did not answer: {e.Message}");
+            window.NotLoggedInAgain();
+        }
+    }
+
     /// <summary>Says what went wrong, with the server's last words, and where to look.</summary>
     private void Explain()
     {
@@ -333,6 +376,9 @@ internal sealed partial class AppShell
                 break;
             case PageRequest.RestartServer:
                 Restart("Restarting cratedig…");
+                break;
+            case PageRequest.Login:
+                LogPageInAgain();
                 break;
             case PageRequest.DropFiles when !IsOwnDrag(files):
                 Convert(DroppedFiles.Taken(files, path => File.Exists(path) || Directory.Exists(path)));

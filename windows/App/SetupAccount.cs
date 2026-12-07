@@ -156,10 +156,10 @@ internal sealed class AccountSignIn
     /// </summary>
     private async Task<bool> SettledAsync()
     {
-        var deadline = DateTime.UtcNow.AddMinutes(3);
-        DateTime? stopped = null;
+        var deadline = SteadyClock.App.Now.AddMinutes(3);
+        DateTimeOffset? stopped = null;
 
-        while (DateTime.UtcNow < deadline)
+        while (SteadyClock.App.Now < deadline)
         {
             switch (server.State)
             {
@@ -168,8 +168,8 @@ internal sealed class AccountSignIn
                 case ServerState.Failed:
                     return false;
                 case ServerState.Stopped:
-                    stopped ??= DateTime.UtcNow;
-                    if (DateTime.UtcNow - stopped > TimeSpan.FromSeconds(2))
+                    stopped ??= SteadyClock.App.Now;
+                    if (SteadyClock.App.Now - stopped > TimeSpan.FromSeconds(2))
                     {
                         return false;
                     }
@@ -193,8 +193,8 @@ internal sealed class AccountSignIn
     /// </summary>
     private async Task<SignInOutcome> WaitForSignInAsync(TimeSpan timeout)
     {
-        var deadline = DateTime.UtcNow + timeout;
-        while (DateTime.UtcNow < deadline)
+        var deadline = SteadyClock.App.Now + timeout;
+        while (SteadyClock.App.Now < deadline)
         {
             if (SignInOutcome.From(await server.Api.StatusAsync()) is { } outcome)
             {

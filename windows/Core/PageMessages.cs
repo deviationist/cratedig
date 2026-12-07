@@ -124,6 +124,12 @@ public abstract record PageRequest
 
     /// <summary>The page asks whether Windows lets the app's notifications through.</summary>
     public sealed record NotificationsAsked : PageRequest;
+
+    /// <summary>
+    ///     The server refused the page's login (it expired, or the computer's clock moved): the page asks for a new one,
+    ///     which the app answers with (<see cref="PageLoginGuard"/>). The page shows no login form of its own here.
+    /// </summary>
+    public sealed record Login : PageRequest;
 }
 
 /// <summary>The page's messages: which the app takes, and from whom.</summary>
@@ -136,7 +142,7 @@ public static class PageMessages
     public static readonly IReadOnlyList<string> Offers =
     [
         "sections", "showInFinder", "logOut", "restartServer", "dropFiles", "openSettings",
-        "dragFile", "chooseFiles", "chooseFolder", "conversionsEnded", "notify", "notifications",
+        "dragFile", "chooseFiles", "chooseFolder", "conversionsEnded", "notify", "notifications", "login",
     ];
 
     /// <summary>
@@ -192,6 +198,8 @@ public static class PageMessages
                     return Notifications.FromPage(body) is { } asked ? new PageRequest.Notify(asked.Id, asked.Note) : null;
                 case "notifications":
                     return new PageRequest.NotificationsAsked();
+                case "login":
+                    return new PageRequest.Login();
                 default:
                     return null;
             }

@@ -7,7 +7,7 @@
 //   │ Copyright (c) JP Dillingham.
 //   │ Copyright (c) 2026 Robert S.
 //   │ Modified: registers this fork's services; modified-version startup notice; its own name,
-//   │   issue tracker and network version identifier
+//   │   issue tracker and network version identifier; login tokens checked for their expiry only
 //   │
 //   │ This program is free software: you can redistribute it and/or modify
 //   │ it under the terms of the GNU Affero General Public License as published
@@ -1028,18 +1028,8 @@ namespace slskd
                 services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                     .AddJwtBearer(options =>
                     {
-                        options.TokenValidationParameters = new TokenValidationParameters
-                        {
-                            ClockSkew = TimeSpan.FromMinutes(5),
-                            RequireSignedTokens = true,
-                            RequireExpirationTime = true,
-                            ValidateLifetime = true,
-                            ValidIssuer = AppName,
-                            ValidateIssuer = true,
-                            ValidateAudience = false,
-                            IssuerSigningKey = jwtSigningKey,
-                            ValidateIssuerSigningKey = true,
-                        };
+                        // the expiry only, not the time a token starts to be valid: see JwtValidation
+                        options.TokenValidationParameters = JwtValidation.Parameters(jwtSigningKey, AppName);
 
                         options.Events = new JwtBearerEvents
                         {

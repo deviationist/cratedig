@@ -88,7 +88,7 @@ internal static class DragOut
         }
         finally
         {
-            guard.Ended(DateTimeOffset.UtcNow);
+            guard.Ended(SteadyClock.App.Now);
             try
             {
                 view.AllowExternalDrop = takesDrops;

@@ -722,5 +722,19 @@ check(FileDrag.file(for: "Album/01 Track.flac", inside: dragRoot) == nil, "and a
 try? FileManager.default.removeItem(at: dragRoot)
 try? FileManager.default.removeItem(at: outside)
 
+// MARK: - the page's login, given again
+
+var loginGuard = PageLoginGuard()
+check(loginGuard.asked(at: 100) == .answer, "a page that asks for a login is answered")
+check(loginGuard.asked(at: 101) == .answer, "and a second time")
+check(loginGuard.asked(at: 159) == .showAfresh, "a third request within a minute shows the page afresh")
+check(loginGuard.asked(at: 160) == .answer, "after which the count starts again")
+check(loginGuard.asked(at: 161) == .answer, "and a second is answered again")
+check(loginGuard.asked(at: 162) == .showAfresh, "and a third is not")
+
+var patientGuard = PageLoginGuard()
+check((0..<20).allSatisfy { patientGuard.asked(at: Double($0) * 30) == .answer },
+      "requests half a minute apart, as the page asks while the app has no login to give, are each answered")
+
 print(failures == 0 ? "all checks passed" : "\(failures) check(s) failed")
 exit(failures == 0 ? 0 : 1)

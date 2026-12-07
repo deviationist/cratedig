@@ -207,7 +207,7 @@ request, whether it takes one. All of it is in
 shell calls back through `window.cratedig*` functions (`cratedigGo`,
 `cratedigMedia`, `cratedigFind`, `cratedigAudio`, `cratedigConvertFiles`,
 `cratedigFilesOver`, `cratedigFolderChosen`, `cratedigNotifications`,
-`cratedigNotified`, `cratedigHeader`).
+`cratedigNotified`, `cratedigHeader`, `cratedigLogin`).
 
 The Windows shell keeps every message and every callback as it is. The
 contract, from W3:
@@ -237,6 +237,7 @@ contract, from W3:
    | `conversionsEnded`, `notify`, `notifications` | yes | yes | Toasts as notifications |
    | `openSettings` | yes | yes | Settings in the menu opens the shell's |
    | `logOut`, `restartServer` | yes | yes | Log Out and Restart on the System page |
+   | `login` | yes | yes | The page's login given again, and no login form (item 6) |
 
    The Mac shell sets it (`PageMessages.offers` in `MainWindow.swift`), and
    still sets `window.cratedigNativeAudio` for a page from before. A page in
@@ -265,10 +266,66 @@ contract, from W3:
    files)`. The shell reads each `CoreWebView2File.Path`, checks it as the
    Mac's `droppedFiles` does, and answers through `cratedigConvertFiles`, as
    on the Mac. The Mac keeps its own drop handling.
+6. **The page's login, given again** (`login`, both shells). The shell logs
+   the page in before it loads, with a username and password the user was
+   never told, so the server's login form is no use in the app: where the
+   shell takes `login`, the page never shows it. The token the page was
+   given can stop being accepted while the page is open: it lasts seven days
+   (`web.authentication.jwt.ttl`), and the computer's clock can be set
+   forward past that. Then:
+   - **The page asks.** A request the server answers with 401 (`lib/api.js`),
+     the session check, or the hubs giving up: the page sends
+     `{ action: 'login' }` (`lib/appLogin.js`) and waits up to 20 seconds.
+     Requests refused at the same time share the one question. The shell
+     answers with `window.cratedigLogin(token)`, or
+     `window.cratedigLogin(null)` where it has no login to give. The page
+     keeps the token in `sessionStorage`, sends the refused request again,
+     once, and starts the hubs again if they had closed. It does not load
+     again, so a track that is playing keeps playing.
+   - **The shell answers** only its own page (the source checks every
+     message passes). It logs in to the server again, hands the page the
+     token, and replaces its document-start script, so that loading the page
+     again starts with the new token: `RemoveScriptToExecuteOnDocumentCreated`
+     with the id kept from adding it on Windows; on the Mac every user script
+     is put again, as WebKit takes them away only all at once.
+   - **A page that keeps asking** is not helped by another token. On the
+     third request within a minute the shell shows the page afresh instead,
+     as when the window is opened (`PageLoginGuard`, in `Core` and in
+     `PageLogin.swift`). If the server refuses the shell's own login, the
+     window says so in place of the page.
+   - **Where the page has no login at all** it shows its loader with
+     "Connecting…" (`AppLogin.jsx`) and asks, again every half minute. If
+     the server has stopped, the shell's own message replaces the page, as it
+     always has.
+   - **A clock set back** needs none of this. A token is valid from the
+     moment it is issued, so the server checks only its expiry, not the time
+     it starts to be valid (`JwtValidation` in the server): a token issued
+     while the clock ran hours fast is still accepted once the clock is
+     corrected.
+   - **In a browser**, and in a shell that does not take `login` (an older
+     app), nothing changes: the form, and a reload on a 401.
 
 Tests: `desktopApp.test.js` covers the Mac channel, an older Mac shell, the
 WebView2 channel and a browser; `ConvertFiles.test.jsx` the drop on Windows
-and its words; `Tempo.test.jsx` the Media Session in the Windows app.
+and its words; `Tempo.test.jsx` the Media Session in the Windows app;
+`appLogin.test.js`, `api.test.js` and `AppLogin.test.jsx` the login given
+again, `PageTests.cs` the shell's side of it, and `JwtValidationTests.cs` the
+server's check.
+
+### The shell's clock
+
+Windows sets its clock while the app runs: a PC that starts with the wrong
+time corrects it minutes later, by hours either way. What the shell
+schedules therefore runs on the time that has passed (`SteadyClock` in
+`Core`, from `Environment.TickCount64`, which counts time asleep), not on
+the clock: the router port's retries and renewals (`PortMapper`), the
+server's restart count and its two minutes to answer (`ServerController`),
+how often a notification may repeat (`Notifier`), the firewall's question
+still being open, the setup's waits, and the drag guard. With the clock, a
+correction of eight hours back held the router port's retries for eight
+hours. The log's timestamps stay the clock's. The Mac's router port has no
+schedule of its own (macOS renews the mapping, and the one wait uses
+dispatch time, which the clock does not move).
 
 ## Where things live
 

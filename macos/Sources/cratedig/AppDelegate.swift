@@ -65,6 +65,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Whether the setup is still to be shown this launch: once, when the server first answers, if it has not been
     /// finished. Not again after it is left with Not Now or for Settings, however often the server restarts.
     private var setupPending = false
+
+    /// How often the page has asked to be logged in again (`logPageInAgain`).
+    private var loginGuard = PageLoginGuard()
     private var shownSettingsForTesting = false
     private let window = MainWindow()
     private let settingsWindow = SettingsWindow()
@@ -446,6 +449,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             notifier.sendForPage(note) { [weak self] sent in self?.window.tellPageNotified(id, sent: sent) }
         case .notificationsAsked:
             notifier.refresh()
+        case .logIn:
+            logPageInAgain()
+        }
+    }
+
+    /// The server refused the page's login (it expired, or the Mac's clock moved) and the page asks for a new one: the
+    /// app logs in again and hands the page the token, and the page carries on with no login form and without loading
+    /// again. A page that keeps asking is shown afresh (`PageLoginGuard`); a login the server refuses is said in the
+    /// window, in place of the page.
+    private func logPageInAgain() {
+        guard !quitting, let server, case .running = server.state else {
+            // the server is starting or has stopped: the window says so itself, in place of the page
+            window.notLoggedInAgain()
+            return
+        }
+
+        if loginGuard.asked(at: ProcessInfo.processInfo.systemUptime) == .showAfresh {
+            PageLoginGuard.log.notice("the page asked for a new login three times within a minute: showing the page afresh")
+            openPage()
+            return
+        }
+
+        Task { @MainActor in
+            do {
+                let token = try await server.login()
+                window.loggedInAgain(token: token)
+                PageLoginGuard.log.notice("the page asked for a new login: logged in again")
+            } catch let error as URLError where error.code == .userAuthenticationRequired {
+                PageLoginGuard.log.error("the page asked for a new login, which the server refused")
+                window.showStatus("cratedig could not log its window in: \(error.localizedDescription)", busy: false)
+            } catch {
+                // the server does not answer: if it has stopped, the window says so as soon as that is noticed
+                window.notLoggedInAgain()
+            }
         }
     }
 
