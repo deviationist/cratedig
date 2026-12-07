@@ -554,7 +554,10 @@ internal sealed partial class AppShell
         }
     }
 
-    /// <summary>Closing the window ends the page, not the app; the first time, the notification area says so.</summary>
+    /// <summary>
+    ///     Closing the window ends the page, not the app; the first time, the notification area says so. With
+    ///     "Keep running in the notification area" turned off in Settings, it quits instead, as Quit does.
+    /// </summary>
     private void WindowClosing(object? sender, CancelEventArgs e)
     {
         if (quitting)
@@ -563,6 +566,12 @@ internal sealed partial class AppShell
         }
 
         e.Cancel = true;
+        if (settings is { KeepRunning: false })
+        {
+            Quit();
+            return;
+        }
+
         window.HideAndRelease();
         ShellLog.Write("window closed; the page is released");
 

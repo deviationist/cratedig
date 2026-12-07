@@ -65,8 +65,12 @@ choose what to share. Settings (Ctrl+comma, the page's menu, or the
 notification area icon's menu) changes any of it later, and the rest: where
 downloads go, conversion, speed, appearance.
 
-Closing the window leaves cratedig running in the notification area. Quit
-from the icon's menu stops the server too.
+Closing the window leaves cratedig running in the notification area, so
+downloads, uploads and watched searches carry on. Quit from the icon's menu
+stops the server too. Settings' General has "Keep running in the
+notification area when the window is closed": turned off, closing the
+window quits cratedig as Quit does. It is on unless turned off
+(`keepRunning` in `desktop.json`).
 
 While nobody is looking at the window, a finished download, a private
 message and Soulseek signing the app out each show as a Windows

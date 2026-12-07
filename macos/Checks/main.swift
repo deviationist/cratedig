@@ -163,6 +163,22 @@ let base = #"{"port": 5030, "webUsername": "cratedig", "webPassword": "p", "jwtK
 check(appearance(base + "}") == .system, "settings from before appearance existed follow the Mac")
 check(appearance(base + #", "appearance": "dark"}"#) == .dark, "a chosen appearance is read")
 check(appearance(base + #", "appearance": "sepia"}"#) == .system, "an appearance this version does not know is the Mac's, and the settings still read")
+
+// MARK: - keep running in the menu bar, as the settings file has it
+
+func keepRunning(_ json: String) -> Bool? {
+    try? JSONDecoder().decode(DesktopSettings.self, from: Data(json.utf8)).keepRunning
+}
+
+check(DesktopSettings(port: 5030, webUsername: "cratedig", webPassword: "p", jwtKey: "k").keepRunning, "new settings keep the app running when the window is closed")
+check(keepRunning(base + "}") == true, "settings from before the choice existed keep the app running")
+check(keepRunning(base + #", "keepRunning": false}"#) == false, "turned off, it is read as off")
+var quitsOnClose = DesktopSettings(port: 5030, webUsername: "cratedig", webPassword: "p", jwtKey: "k")
+quitsOnClose.keepRunning = false
+let quitsOnCloseFile = FileManager.default.temporaryDirectory.appendingPathComponent("cratedig-checks-\(UUID().uuidString)/desktop.json")
+try? quitsOnClose.save(to: quitsOnCloseFile)
+check(DesktopSettings.load(from: quitsOnCloseFile)?.keepRunning == false, "and it stays off through the settings file")
+try? FileManager.default.removeItem(at: quitsOnCloseFile.deletingLastPathComponent())
 func conversion(_ json: String) -> DesktopSettings.Conversion? {
     try? JSONDecoder().decode(DesktopSettings.self, from: Data(json.utf8)).conversion
 }
