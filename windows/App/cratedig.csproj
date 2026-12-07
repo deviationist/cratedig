@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The Windows app: a WPF window around WebView2, with WinForms for the notification area icon, that starts the
+    server as its child (docs/plans/windows-app.md). Builds on Windows, and on a Mac or Linux too (it cannot run there).
+    The logic is in windows/Core; this holds the windows and the Win32 calls.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>cratedig</AssemblyName>
+    <RootNamespace>Cratedig.Shell</RootNamespace>
+    <AssemblyTitle>cratedig</AssemblyTitle>
+    <Product>cratedig</Product>
+    <ApplicationManifest>..\app.manifest</ApplicationManifest>
+    <ApplicationIcon>cratedig.ico</ApplicationIcon>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <IsPackable>false</IsPackable>
+    <!-- WPF's Fluent theme (Application.ThemeMode) is still marked experimental in .NET 10: used in SettingsTheme.cs alone -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+    <!-- no documentation files beside the app: they are for building with the packages, not running them -->
+    <PublishDocumentationFile>false</PublishDocumentationFile>
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Checked on nuget.org 2026-12-06: Microsoft, reserved ID prefix; the version W0's spike measured -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Core\cratedig.Desktop.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- the page's own icon, for the window and the notification area -->
+    <EmbeddedResource Include="cratedig.ico" LogicalName="cratedig.ico" />
+  </ItemGroup>
+
+</Project>

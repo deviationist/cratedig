@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The Windows app's logic, with no Windows API in it, so that windows/Tests runs it on any OS
+    (docs/plans/windows-app.md, "The shell's layout"). windows/App holds the windows, WebView2 and the Win32 calls.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>cratedig.Desktop.Core</AssemblyName>
+    <RootNamespace>Cratedig.Desktop</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="cratedig.Desktop.Tests" />
+  </ItemGroup>
+
+</Project>

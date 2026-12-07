@@ -424,12 +424,18 @@ target.
   as it is. The app's `TARGET` names both targets, and its `SOURCE.txt` holds
   both folders' texts, each with its own checksum. `bin/build-macos --arch arm64`
   (or `x86_64`) lays out and carries one target only.
-- **The Windows port** takes the `.exe`:
-  `bin/build-rbx-analyze --target x86_64-pc-windows-msvc --prebuilt … --output …`,
-  run in Git Bash on Windows, where the `.exe` runs and its version line can be
-  checked. Its installer passes the path as `SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL`,
-  as the Mac app does. `TempoTool` refuses a path that is not fully qualified,
-  which on Windows means a drive letter or a UNC path.
+- **The Windows app** takes the `.exe` through
+  `bin/build-windows --rbx-analyze <rbx-analyze-<version>-x86_64-pc-windows-msvc.exe>`,
+  which checks its name against the pin and its `.sha256`, and lays it out in
+  `rbx\` beside the app with rbx-sdk's notices from a folder
+  `bin/build-rbx-analyze` wrote for another target of the same tag
+  (`dist/macos/rbx/<target>`, or `--rbx-notices`). A Mac or Linux cannot run
+  the `.exe`, so its version line is checked only when the build runs on
+  Windows; the server logs it at start. The app passes the path as
+  `SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL` when the file is there, as the Mac app
+  does. `TempoTool` refuses a path that is not fully qualified, which on
+  Windows means a drive letter or a UNC path. Measured on the test VM: the
+  helper's version line and BPM in the analyses and the player.
 
 ## CI
 

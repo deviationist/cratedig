@@ -1,8 +1,8 @@
 # Plan: cratedig as a Windows app
 
 Status: started 2026-12-06 (open question 1 settled as recommended). Done:
-W0 (measured, below), W1 and W2 (in `main`). Next: W3. Slug `windows-app`. Base branch:
-`main`.
+W0 (measured, below), W1, W2 and W3 (in `main`). W4: built, on its branch
+(*W4, as built* below). Slug `windows-app`. Base branch: `main`.
 
 Builds on `docs/desktop-app-plan.md`, the Mac app's plan, and its sketch under
 *Later*, *A Windows app*. That plan's *Rules that keep it agnostic* hold here
@@ -99,12 +99,12 @@ why. File names are the Mac's, in `macos/Sources/cratedig/`.
 |---|---|---|
 | Setup: Welcome, Sign in or Create, Share your music (`Setup.swift`, `Account.swift`) | Carried over in WPF, same wording and the same handling of Soulseek's refusals | |
 | Settings in tabs: General, Account, Sharing, Downloads, Conversion, Network (`SettingsWindow.swift`) | Carried over in WPF, as a window with a tab row; one set of changes applied together | Every choice becomes the same `SLSKD_*` variable `DesktopSettings.environment` sets. |
-| Appearance: Same as Mac, Light, Dark | Carried over as Same as Windows, Light, Dark: `CoreWebView2Profile.PreferredColorScheme` for the page, WPF's Fluent theme (`ThemeMode`, .NET 9 and later) for the shell's windows, the title bar as above | The page follows it as the system's, as on the Mac. |
-| Folder pickers (`NSOpenPanel`) | Windows equivalent: WPF's `OpenFolderDialog` (.NET 8 and later) and `OpenFileDialog` | Windows' dialog cannot offer files and folders in one picker: Convert Files offers files, and a second item offers a folder. |
+| Appearance: Same as Mac, Light, Dark | Carried over as Same as Windows, Light, Dark: `CoreWebView2Profile.PreferredColorScheme` for the page, WPF's Fluent theme (`ThemeMode`, .NET 9 and later) for the shell's windows, the title bar as above | The page follows it as the system's, as on the Mac. `ThemeMode` is still marked experimental in .NET 10 (`WPF0001`), and WPF darkens the title bar itself only on Windows 11: see *Implementation notes for W5 to W7*. |
+| Folder pickers (`NSOpenPanel`) | Windows equivalent: WPF's `OpenFolderDialog` (.NET 8 and later; `Multiselect` for several folders at once) and `OpenFileDialog` | Windows' dialog cannot offer files and folders in one picker: Convert Files offers files, and a second item offers a folder. |
 | Folder rules for sharing (`SharedFolders.swift`) | Windows equivalent, new rules: refused are a drive's root on the system drive, `Windows`, `Program Files`, `Program Files (x86)`, `ProgramData`, `Users`, the user's own folder, anything in `AppData`, hidden or system folders, cratedig's own folders, the downloads folder, and a folder inside or around one already shared. Asked first: Documents, Desktop, Downloads, Pictures, Videos, a OneDrive folder, a whole other drive | Paths compared case-insensitively, after resolving links. |
 | Downloads folder rules (`checkDownloads`) | Same, with the Windows list | |
 | Share aliases (`serverValue`) | Carried over | Same format. |
-| Nicotine+ import (`NicotineImport.swift`) | Carried over: Nicotine+'s config under `%APPDATA%\nicotine` (the exact file to confirm against Nicotine+'s source), same parser | Its shared folders are Windows paths. |
+| Nicotine+ import (`NicotineImport.swift`) | Carried over: Nicotine+'s config is `%APPDATA%\nicotine\config\config` (a file `config`, no extension, in a folder `config`; confirmed in Nicotine+ 3.3.11's `pynicotine/config.py`, lines 58 and 75 to 82), same format and parser | Its shared folders are Windows paths, with each backslash doubled in the file. The parser's test for "this string is a path" changes from a leading slash to a drive or UNC path. |
 | Speed, slots, retries, retention, rooms, profile text and picture, conversion rules | Carried over | Same variables. |
 | Time zone handed to the server (`SLSKD_WATCH_TIMEZONE`) | Carried over: `TimeZoneInfo.Local`, converted to an IANA name (`TimeZoneInfo.TryConvertWindowsIdToIanaId`) | The server expects IANA names. |
 | Settings stays open when the window closes | Carried over | |
@@ -129,17 +129,17 @@ WebView2 158 on Windows 11, with a test page, driven over remote desktop.
 
 | Mac feature | Windows | Notes |
 |---|---|---|
-| Show in Finder (`ShowInFinder.swift`) | Windows equivalent: "Show in folder", through `SHOpenFolderAndSelectItems` (the file selected in Explorer), or the folder when the file has gone | Only shown, never opened: never `ShellExecute` on the path. "Show in folder" is the words Windows' own browsers use. |
-| Dragging a download out (`FileDrag.swift`) | Windows equivalent, to try in slice W0: on the page's `dragFile` message, with the left button still down, WPF's `DragDrop.DoDragDrop` with a `DataObject` holding the file (`DataFormats.FileDrop`), copy only | The press lands in WebView2's own window, so whether the drag loop takes the mouse over from there is the thing to measure. If it does not, left out; Show in folder stays. Same rule: an existing file inside the downloads folder, links resolved. |
+| Show in Finder (`ShowInFinder.swift`) | Windows equivalent: "Show in folder", through `SHOpenFolderAndSelectItems` (the file selected in Explorer), or the folder, selected in its own parent, when the file has gone | Only shown, never opened: never `ShellExecute` on the path. "Show in folder" is the words Windows' own browsers use. |
+| Dragging a download out (`FileDrag.swift`) | Windows equivalent, measured working in W0: on the page's `dragFile` message, with the left button still down (`GetAsyncKeyState`), WPF's `DragDrop.DoDragDrop` with a `DataObject` holding the file (`DataFormats.FileDrop`), copy only | Same rule: an existing file inside the downloads folder, links resolved. The shell keeps its own drag from reaching the page's drop target (`AllowExternalDrop` off for the length of the drag) and refuses its own file back as a drop: see *Implementation notes for W5 to W7*. |
 | Files dropped on the window to convert | Windows equivalent: the page takes the drop itself and hands the files to the shell with `chrome.webview.postMessageWithAdditionalObjects`; the shell reads each `CoreWebView2File.Path` | The page still never sees a path. The page also drives its own drop target from `dragenter` and `dragleave`, where on the Mac the shell tells it (`cratedigFilesOver`). The shell checks every path as the Mac's `droppedFiles` does. |
 | Choose files to convert, choose a folder for copies | Carried over with the dialogs above | Same answers to the page (`cratedigConvertFiles`, `cratedigFolderChosen`). |
-| Notifications (`Notifications.swift`): downloads finished, messages, signed out, conversions ended | Windows equivalent: toast notifications through the WinRT API in the Windows SDK projection (`Windows.UI.Notifications.ToastNotificationManager`), no package | An unpackaged app needs an AppUserModelID: set for the process (`SetCurrentProcessExplicitAppUserModelID`) and registered under `HKCU\Software\Classes\AppUserModelId\<id>` with a name and icon. A click is heard in the process (`ToastNotification.Activated`), which is enough because toasts are only sent while the app runs; the shell clears its toasts on Quit. Settings' General opens Windows' notification settings (`ms-settings:notifications`). |
+| Notifications (`Notifications.swift`): downloads finished, messages, signed out, conversions ended | Windows equivalent: toast notifications through the WinRT API in the Windows SDK projection (`Windows.UI.Notifications.ToastNotificationManager`), no package | An unpackaged app needs an AppUserModelID, one value in four places: the process (`SetCurrentProcessExplicitAppUserModelID`; Velopack's startup also sets it), the Start menu shortcut (Velopack writes it, `vpk pack --aumid`), `HKCU\Software\Classes\AppUserModelId\<id>` with a name and icon, and `CreateToastNotifier(id)`. A click is heard in the process (`ToastNotification.Activated`); whether that also holds for a toast clicked later in the notification centre is to measure, with protocol activation as the fix. The shell clears its toasts on Quit. Settings' General opens Windows' notification settings (`ms-settings:notifications`). |
 | Dock badge (`DockBadge.swift`) | Windows equivalent: a number over the taskbar button (WPF's `TaskbarItemInfo.Overlay`), and in the notification area icon's tooltip | Only while the window exists; the tooltip always. |
 | Dock bounce on a refusal | Windows equivalent: `FlashWindowEx` on the taskbar button, or the notification area icon's balloon when the window is closed | |
-| Keeping the computer awake (`KeepAwake.swift`) | Windows equivalent: a power request (`PowerCreateRequest`, `PowerSetRequest` with `PowerRequestSystemRequired`), reason "Transferring files", cleared when nothing moves | Shown to the user in `powercfg /requests`. The display still sleeps; closing a laptop's lid still sleeps it. |
+| Keeping the computer awake (`KeepAwake.swift`) | Windows equivalent: a power request (`PowerCreateRequest`, `PowerSetRequest` with `PowerRequestSystemRequired`), reason "Transferring files", cleared when nothing moves | Chosen over `SetThreadExecutionState`, which is tied to one thread and carries no reason. Shown in `powercfg /requests` (from an administrator's prompt). The display still sleeps; closing a laptop's lid still sleeps it. |
 | Now Playing and the media keys (`NowPlaying.swift`) | Decided by W0: WebView2 routes the media keys to the page's Media Session, so the page keeps it and the shell has no code for it. The shell does not offer `nowPlaying` | One entry in the overlay, not two. Had W0 found otherwise, the shell would have used `SystemMediaTransportControls` for its window, fed by `reportNowPlaying`. |
 | The native player (`NativeAudio.swift`) | Left out, unless W0 argues for it (open question 4) | On the Mac it exists for two WebKit faults: a second, dead Now Playing row, and a gap at every rate change. Chromium has no rate-change gap, and the page's browser path (its own `<audio>`, Signalsmith for tempo, the Web Audio meter) is what Chrome and Edge users already run. The shell does not offer `audio`, so the page uses that path. |
-| Router port mapping (`PortMapper.swift`) | Windows equivalent: Mono.Nat (UPnP IGD and NAT-PMP; no PCP) | Same statuses and wording: open, not supported, switched off, double NAT, no answer, through a VPN. Mapped with a lifetime and renewed; removed on Quit. Double NAT from the external address it reports (private or `100.64.0.0/10`); VPN from the interface the default route uses (`NetworkInterfaceType.Ppp`, `Tunnel`, or a known VPN adapter description). |
+| Router port mapping (`PortMapper.swift`) | Windows equivalent: Windows' own UPnP service (`HNetCfg.NATUPnP`) and NAT-PMP spoken by the app from a socket connected to the router only (no PCP); Mono.Nat was planned and dropped in W6, see *W6, as built* | Same statuses and wording: open, not supported, switched off, double NAT, no answer, through a VPN. UPnP mappings through Windows' service are permanent and added again every half hour; NAT-PMP maps for an hour and renews every half hour; the shell sets its own time limit on every call; removed on Quit. Double NAT from the external address it reports (private or `100.64.0.0/10`); VPN from the interface the default route uses (`NetworkInterfaceType.Ppp`, `Tunnel`, or a known VPN adapter description). |
 | Listening port chosen once from 50301-50399 | Carried over | Same reasons. |
 | Sparkle updates (`Updater.swift`) | Windows equivalent: Velopack | See *Installer and updates*. |
 | The `.dmg` and Open Anyway | Windows equivalent: Velopack's `Setup.exe`, and SmartScreen's "Run anyway" | See *Signing*. |
@@ -183,9 +183,12 @@ What the server itself still needs on Windows (W1):
   `CratedigDesktop`).
 - **Share scans and OneDrive.** The share scanner skips reparse points
   (`ShareScanner.cs`, `AttributesToSkip`), and OneDrive's files on demand are
-  reparse points, so a Music folder kept by OneDrive may share nothing. To
-  measure on the VM with a OneDrive folder; at least, Settings says so when a
-  chosen folder is OneDrive's.
+  reparse points, so a Music folder kept by OneDrive may share nothing. Or, if
+  Windows hides that attribute from ordinary processes (Microsoft's pages
+  say both), the scan reads every file's tags and so downloads the files kept
+  only in the cloud. To measure on the VM with a OneDrive folder
+  (*Implementation notes for W5 to W7*, *To measure*, step 2); at least,
+  Settings says so when a chosen folder is OneDrive's.
 - **The server's test suite on Windows.** `ci.yml` runs it on Ubuntu only.
   Run it once on `windows-latest` and decide per failing test: a real
   Windows bug, or a test that assumes `/` paths.
@@ -289,20 +292,47 @@ connections. Facts that shape the plan:
 - **Allowing needs administrator rights** (the dialog's button carries the
   UAC shield). A per-user install cannot add the rule itself.
 - **Cancelling, or a standard user who cannot allow, adds block rules** for
-  the program, which win over allow rules.
+  the program, which win over allow rules (Microsoft's *Windows Firewall
+  rules* page says so). Windows then does not ask again until those rules
+  are deleted.
 - **The rule names the program by path.** Velopack's `current\` folder keeps
   its path across updates, so one answer lasts.
-- The web UI listens on `127.0.0.1` only and causes no prompt.
+- The web UI listens on `127.0.0.1` only and causes no prompt (expected;
+  checked on the VM in W6).
+- **Nothing can add the rule at install time**: Velopack's installer and its
+  hooks are not elevated and show no window.
+
+**Measured on the test VM (2026-12-06, Windows 11, W4's build, a network
+whose profile is Private):**
+
+- The prompt names the server program, `cratedig\server\slskd.exe`, as
+  "cratedig server", and shows **Publisher: JP Dillingham**: the server
+  assembly's Company field, inherited from upstream. A cratedig build should
+  name cratedig there (to decide with W8's packaging).
+- The dialog asks to "allow public and private networks", yet whichever
+  button is pressed, Windows creates **two inbound rules** for the program
+  (TCP and UDP), named "cratedig server", **for the current profile only**
+  (`Profiles=2`, Private).
+- **Cancel** makes them Block rules (`Action=0`); **Allow** makes them Allow
+  rules (`Action=1`). With the rules deleted, the next start of the server
+  asks again.
+- `HNetCfg.FwPolicy2` lists them by `ApplicationName`, the full path
+  (read from an administrator session; an ordinary user's read is still to
+  measure).
+- The web UI on `127.0.0.1` caused no prompt.
 
 So: setup's sharing screen says, before the server first starts with an
 account, that Windows will ask and that Allow is the answer. Settings'
 Network reads the rules for the server's path (`INetFwPolicy2`, through its
 COM interface; reading needs no rights) and says, in plain words, whether
 others can connect. Where a block rule or no allow rule is found, a button
-runs one elevated command, after UAC, that removes the program's block rules
-and adds an inbound allow rule for it on private networks. Public networks
-are left as the user chose; Settings says when the current network is marked
-public.
+starts the shell itself elevated, after one UAC prompt, with a single
+argument; that copy removes the program's inbound rules and adds an inbound
+allow rule for it, with `netsh`, and exits. Which profiles the rule covers
+(private only, or what Windows' own Allow button would have covered) is
+decided once W6 has measured the prompt; Settings says when the current
+network is marked public. The exact calls are under *Implementation notes
+for W5 to W7*.
 
 ## Signing
 
@@ -379,7 +409,7 @@ pinned when added.
 | Piece | Exact name | Version | Licence | Why |
 |---|---|---|---|---|
 | WebView2 SDK | NuGet `Microsoft.Web.WebView2` (Microsoft, reserved ID prefix) | 1.0.4370.26 | Microsoft's BSD-style licence (the package's `LICENSE.txt`); its `WebView2Loader.dll` is redistributed, so its notice goes with the app | The web view. The runtime itself is Windows'. |
-| Port mapping | NuGet `Mono.Nat` (repo `github.com/mono/Mono.Nat`) | 3.0.4, from October 2022 | MIT | UPnP IGD and NAT-PMP. Last released in 2022 and small; it targets `net6.0` and `netstandard2.0`, both usable on .NET 10. If it fails a router W6 meets, Windows' own UPnP interface (`HNetCfg.NATUPnP`, UPnP only) is the fallback. |
+| Port mapping | None: Windows' own UPnP service (`HNetCfg.NATUPnP`) and NAT-PMP in the app's own code | | | Mono.Nat 3.0.4 (MIT) was planned and dropped in W6: its discovery listens on UDP, so Windows asked a second firewall question, about the app itself (measured on the test VM). |
 | Installer and updates | NuGet `Velopack` (library, reserved ID prefix) and the .NET tool `vpk`, both from `github.com/velopack/velopack` | 1.2.161 | MIT | Installer, updates from GitHub Releases, delta packages. |
 | ffmpeg | ffmpeg's own source release, the version `bin/build-ffmpeg-macos` pins (9.1) | As the Mac's | LGPL-2.1-or-later (no `--enable-gpl`) | Built by a new `bin/build-ffmpeg-windows`, see W2. |
 | LAME | LAME's source, as the Mac's (4.0) | As the Mac's | LGPL | MP3 for conversion. |
@@ -533,6 +563,81 @@ minute; a link to another site opens the browser.
 **Done when** those checks pass and the app runs a day on the VM with a test
 account without a restart.
 
+#### W4, as built
+
+What the slice decided beyond the tables above:
+
+- **Offers**: `sections`, `showInFinder`, `logOut`, `restartServer` and
+  `dropFiles` (drops go to Convert, as on the Mac). Show in folder came
+  forward from W7, being small. The file pickers, notifications, Settings
+  and the drag out stay with W5 to W7, and are not declared until then.
+- **Before W5's setup and Settings**: the server starts without an account,
+  and the banner says so with a button that selects `desktop.json` in
+  Explorer, where the account and shares are set by hand for now. A refused
+  password leads there too; "signed in elsewhere" offers Sign In Again.
+  Ctrl+comma opens the server's System page, as the page's own menu does
+  without the shell's Settings. Log Out forgets the account and restarts the
+  server without one. The tray menu has the status line, Open and Quit; About
+  and Settings join it with W5.
+- **An unreadable `desktop.json`** is left alone and the window says why,
+  where the Mac starts over with new settings: while the file is edited by
+  hand, starting over would lose the account in it. Fields this version does
+  not read (the Mac's conversion rules, rooms, retention) are written back as
+  they were.
+- **The server's environment** is the plan's list and nothing else of the
+  shell's: `SystemRoot`, `TEMP`, `TMP`, `USERPROFILE`, `APPDATA`,
+  `LOCALAPPDATA`, and `PATH` as `%SystemRoot%\System32;%SystemRoot%`. W4
+  sends the settings the Mac sends from `ServerController` (folders, login,
+  account, shares, listening port, speeds and slots, the time zone); the
+  ones from Settings' other tabs (`DesktopSettings.environment`) come with
+  W5.
+- **`APPDATA` and `LOCALAPPDATA` are read from the environment first**, then
+  from Windows' known folders, so a test can start the app with folders of
+  its own (the known folders do not follow the variables).
+- **Single instance** is per session: a `Local\` mutex, and a pipe named
+  for the session that only the same user can open.
+- **Frames** inside the page that would load anything but the UI or an empty
+  page are stopped, and not sent to the browser.
+- **The debug bridge** has the Mac's endpoints where this version has what
+  they read: `/eval`, `/snapshot`, `/window`, and `/media` (passed to the
+  page's `cratedigMedia`, which the page sets only where the shell takes Now
+  Playing). `/nowplaying` says the shell has none; `/notify` and `/settings`
+  answer 501 until W7 and W5. Windows adds `GET /server` (state, process,
+  whether it is in the job) and `POST /quit`. The DevTools Protocol listens on
+  the bridge's port plus one, or `CRATEDIG_DEVTOOLS_PORT`.
+- **The shell's own log** is `logs\cratedig-shell.log` in the app's folder.
+- **CI** (`windows.yml`) builds its own ffmpeg with `bin/build-ffmpeg-windows`
+  rather than take another workflow's artifact, builds the app on Ubuntu,
+  and runs the smoke run on `windows-latest`. `bin/build-windows` takes
+  ffmpeg from `--ffmpeg`, or downloads the latest `ffmpeg-windows` artifact.
+- **The smoke run goes through the W4 checks that need no eyes**, on a
+  Windows runner, which runs a desktop session: the page logged in with
+  `window.cratedigShell.platform === 'windows'`, the server in the job, the
+  UI on `127.0.0.1` only, the server started again when killed, WebView2's
+  processes gone after the window closes, a second launch showing the first
+  window, Quit within ten seconds through the server's own Shut Down, and the
+  server ending when the app is killed. The VM keeps what needs a person:
+  Task Manager, the notification area, a link opening the browser, and the
+  day's run.
+- **Size, measured** on the first build: the zip is 144 MB; unpacked, 347 MB,
+  of which the app is 182 MB (one file: WPF, WinForms, WebView2's library and
+  the Windows SDK's projection, with their runtime) and the server 141 MB.
+  More than risk 7 guessed; compressing the app's single file is a choice
+  for W8.
+
+**Checked on the test VM (2026-12-06):** the window opens logged in, with
+the banner and `platform: 'windows'`; the server runs in the job
+(`inJob: true`); the UI listens on `127.0.0.1` only; a killed server is back
+in 2 s; ending the shell during a conversion leaves no server, ffmpeg or
+WebView2 process; closing the window ends WebView2's processes within 2 s
+while the server runs on, with the once-only notice; a second launch shows
+the first window (one process); Ctrl+2, Ctrl+3, Ctrl+F, Alt+Left and
+Ctrl+comma act; a file dropped on the page opens Convert with it; a link to
+another site opens the browser and the window stays; Quit from the tray
+stops everything in 0.4 s ("server exited with code 0, as asked"). The day
+run with an account is left for later: it needs a Soulseek account of its
+own, as the owner's app uses the test account.
+
 ### W5: setup and Settings
 
 Branch `feat/windows-settings`. **L.** After W4; beside W6 and W7.
@@ -550,11 +655,67 @@ the server restarted with it; Appearance in all three.
 **Done when** a friend could get from the first launch to a search without
 reading anything else.
 
+#### W5, as built
+
+What the slice decided beyond the tables and the notes above:
+
+- **Offers**: `openSettings` joins W4's five.
+- **The setup** is shown in the main window once the server first answers,
+  while `desktop.json` has no `setupComplete`: Welcome, Sign in or Create,
+  Share your music, in the Mac's words with "this computer" for "this Mac".
+  Not Now leaves it until the next launch. Log Out goes back to it.
+- **The firewall is said on the sign-in screen**, not the sharing screen:
+  signing in is when the server first starts with an account, so that is
+  the last screen before Windows asks.
+- **A sign-in that fails puts the server back** as it was, with the earlier
+  account or with none. The Mac does so only where there was an account.
+- **Settings** is one window with a tab row and one Revert and Apply bar
+  under every tab. Appearance is applied as it is chosen, as on the Mac. The
+  window is made anew each time it is opened and opens on the tab it was
+  left on. Applying restarts the server with the saved settings.
+- **The banner** has the Mac's words and buttons: Sign In… and Open Settings
+  open Settings' Account tab, and "signed in elsewhere" has Use Another
+  Account… as its second button.
+- **The Network tab** has the router switch, searching and speed. The port's
+  status is W6's: `SettingsWindow.NetworkPanel`, a function that gives the
+  panel to show under the switch, asked each time the tab is drawn. Its
+  text says UPnP or NAT-PMP, as Windows has no PCP.
+- **The folder rules** (`Core/SharedFolders.cs`) take Windows' folders as a
+  record (`KnownFolders`) and the disk as an interface (`IFolderProbe`), so
+  they are tested on any OS. Beyond the plan's list:
+  - A folder whose name starts with a dot is refused as hidden, as on the
+    Mac: `.ssh` and its like are not hidden on Windows.
+  - Links are followed from the drive down, one folder at a time.
+  - A path that is not a whole one, or has `.` or `..` in it, is refused.
+  - A whole other drive may take downloads, as a volume may on the Mac.
+  - The downloads folder is not asked about when it is OneDrive's: the app
+    writes its files on this PC itself.
+- **OneDrive** is found by the sync client's three variables, by a cloud
+  attribute on the folder, or by one on any of the first 300 entries in it.
+- **Known folders**: `Environment.GetFolderPath` with `DoNotVerify`, and W4's
+  `SHGetKnownFolderPath` call for Downloads, which passes no flag yet
+  (`KF_FLAG_DONT_VERIFY` is in the notes above).
+- **The time zone** is converted with the computer's region first, then
+  without.
+- **Conversion rules**: a rule with a lossy type is turned to MP3 before its
+  bit depth is checked, so no depth is sent for MP3. The Mac checks the
+  depth first.
+- **`desktop.json`** has every field the Mac's has, under the same names;
+  what this version does not know is still written back.
+- **The debug bridge** gains `GET` and `POST /setup` (`notnow`, `show
+  choose|signin|create|sharing`) and `GET` and `POST /settings` (a tab's
+  name, or `close`). The smoke run draws every setup screen and opens every
+  tab on the Windows runner, then checks the app's log for errors.
+- **Left for later**: About and Check for Updates (W8), which Settings'
+  General and the notification area menu are to carry; the port's status
+  and the firewall (W6); the Convert pickers (W7); the two measurements
+  under *To measure on the VM*, steps 1 and 2.
+
 ### W6: connectivity and the firewall
 
 Branch `feat/windows-network`. **M.** After W4; beside W5 and W7.
 
-**Files.** `windows/App` (port mapping with Mono.Nat, the firewall reading and
+**Files.** `windows/App` (port mapping through Windows' UPnP service and NAT-PMP, the firewall reading and
 its fix), `windows/Core` (the statuses and their wording, shared with the
 Mac's text where the words are the same).
 
@@ -566,6 +727,121 @@ network address translation cannot reach a home router). On a friend's PC:
 
 **Done when** Settings' Network tells the truth on the VM, and the router
 statuses are tested in `Core` from recorded answers.
+
+#### W6, as built
+
+Branch `feat/windows-connectivity`.
+
+- **Where it is.** `Core/ConnectivityRouter.cs` holds the router port's state
+  machine (`RouterPort`), its statuses and the Mac's wording;
+  `Core/ConnectivityFirewall.cs` the firewall decision, its wording and the
+  fix's `netsh` arguments. Both are tested in `Tests/ConnectivityTests.cs`
+  against a router that only records what it is asked.
+  `Core/ConnectivityNatPmp.cs` has NAT-PMP's messages as bytes, tested too.
+  `App/PortMapper.cs` passes requests to the router and answers back;
+  `App/Firewall.cs` reads the rules and runs the fix;
+  `App/ConnectivityPanel.cs` has the panel and `Connectivity`, which holds
+  the two together for the app.
+- **Mono.Nat is not used, and its package reference is removed.** Measured
+  on the VM with the first build: Mono.Nat's discovery binds UDP sockets
+  that listen, so Windows Firewall asked about `cratedig.exe` as well, a
+  second prompt beside the server's, and Cancel left block rules for the app
+  that could drop the routers' answers. The app must never listen. So:
+  - **UPnP** goes through Windows' own UPnP NAT interface
+    (`HNetCfg.NATUPnP`, `IStaticPortMappingCollection`), late bound. Windows'
+    SSDP service does the search, and the app opens no socket for it. That
+    interface knows no leases: a mapping stays until removed (so UPnP 725
+    cannot arise there), and is asked for again every half hour all the
+    same. A port another computer holds is seen in the list before adding,
+    and told as 718.
+  - **NAT-PMP** is spoken by the app itself (RFC 6886; two requests), from
+    a UDP socket connected to each gateway's port 5351 only. Answers come
+    back on the flow the request opened. Nothing is bound to 5350 or 5351,
+    no multicast group is joined, and announcements are not listened for.
+    A request is sent again after 250 ms, doubling, for about eight
+    seconds.
+  - The state machine, its statuses and wording are unchanged; 725 stays in
+    it and its tests for a router that answers so by any path.
+- **The state machine holds no clock and no thread.** It is told the time
+  with every event and once a second, so every limit is tested: 20 seconds
+  for a router to answer, 2 seconds for a second protocol's answer (NAT-PMP
+  is then preferred), 10 seconds for each request, renewal at half the lease
+  (never under 30 seconds), 3 seconds for a network change to settle. Each
+  request has a number, and an answer to an older request is not heard.
+- **Beyond the notes.**
+  - When the chosen protocol fails or times out, the router's other protocol
+    is tried before anything is said. A refusal's number outlasts the other
+    protocol's silence.
+  - After silence or a refusal the routers are looked for again every ten
+    minutes, with the status left standing until there is something new to
+    say.
+  - A permanent lease (after UPnP 725) is still asked for again every half
+    hour: a restarted router has forgotten it.
+  - A renewal that fails starts over from discovery.
+  - A router that will not say its outside address still reads "open",
+    without the address.
+  - A moved listening port (UPnP 718, or NAT-PMP giving another port) is
+    saved and the server restarted, twice at most, as on the Mac.
+- **A VPN** is told from the adapter Windows' routing table gives for a
+  public address (`GetBestInterface`; nothing is sent), by its kind or its
+  description.
+- **The firewall, measured on the VM** (Windows 11, a network marked
+  private, W4's build, 2026-12-06):
+  - The prompt names the server, shown as "cratedig server". Its publisher
+    reads as the server assembly's Company field, left for a later decision.
+  - Whatever is pressed, Windows creates two inbound rules named "cratedig
+    server", one for TCP and one for UDP, for the kind of network in use
+    only (`Profiles=2` there). Cancel makes them block rules, Allow makes
+    them allow rules.
+  - The rules read through `HNetCfg.FwPolicy2`, matched on the server's full
+    path; that was from an administrator's session, so reading as a standard
+    user is still to measure.
+  - With the rules deleted and the server restarted, the prompt comes back.
+- **Windows adds the block rules when it asks**, before the question is
+  answered. So block rules that were not there at the last reading are told
+  as "waiting for your answer to Windows" for a minute, and as "blocked"
+  after that, with the fix. Rules already there at the first reading are
+  "blocked" at once.
+- **The fix also removes every inbound rule for `cratedig.exe`** and adds
+  none: the app listens for nothing and needs no rule, and block rules the
+  first build's prompt left for it go. `netsh`'s delete cannot pick block
+  rules alone, so an allow rule for the app, of no use either, goes too.
+- **So the fix** removes every inbound rule for the server and adds two
+  allow rules, TCP and UDP, for **private and public networks**
+  (`FirewallFix.Profiles`, the one place to change it). That is more than
+  Windows' own Allow, which covers the current kind of network only: with
+  the fix, one answer lasts on any network the user joins. Domain networks
+  are left out.
+- **The states**: open, off, not allowed yet (no rule), blocked (a block
+  rule on this kind of network; it wins over an allow rule), blocked on this
+  network (rules exist, but only for another kind of network), blocking all
+  incoming connections (no fix offered), and could not be read. A network
+  marked public is said where others cannot connect.
+- **The elevated copy** (`--allow-server`, handled first in `Main`, taken
+  only as the single argument) works out the server's path from its own
+  folder, runs `netsh` directly and exits with 0 (allowed), 1 (the rule was
+  refused) or 2 (no server beside the app). The app then reads the rules
+  again: what they say is the result.
+- **Where it shows.** The notification area's menu has a router line (hidden
+  when the port is switched off) and a firewall line under the status, and
+  *Network…*, which opens the panel in a small window of its own until
+  Settings has its Network tab (`Connectivity.Panel()` is what W5's hook
+  takes). The firewall is read when the server starts, 15 seconds later,
+  every minute, and every 5 seconds while the panel is on show.
+- **The debug bridge** has `GET /connectivity`; the smoke run checks that a
+  runner, with no router, reads "did not answer", and that the firewall's
+  rules read there.
+- **Not built**: the "open the port" switch and the listening port's field
+  (W5's Settings; `openPort` in `desktop.json` is followed already), and the
+  setup's line that Windows will ask (W5).
+- **Measured since**: the fix works on the VM (allow rules for TCP and UDP,
+  `Profiles=6`, the elevated copy answering 0), with UAC switched off there,
+  so the UAC prompt itself is not yet seen.
+- **Still to measure on the VM**: that a fresh install now shows one prompt
+  only, the server's; reading the rules as a standard user; the prompt and
+  its rules on a network marked public; the fix with UAC on, accepted and
+  refused. On a friend's PC: "open" by each path, Windows' UPnP interface
+  and NAT-PMP, neither of which a VM or a runner can reach.
 
 ### W7: desktop integration
 
@@ -583,6 +859,86 @@ selects the file, and the folder when it has gone; a dropped folder of audio
 reaches Convert; the media keys and the overlay control the track.
 
 **Done when** those checks pass.
+
+#### W7, as built
+
+What the slice decided beyond the tables and the notes:
+
+- **Offers added**: `dragFile`, `chooseFiles`, `chooseFolder`,
+  `conversionsEnded`, `notify` and `notifications`. `openSettings` comes
+  with W5.
+- **The identity** `cratedig.desktop` is one constant
+  (`AppIdentity.AppUserModelId` in `Core`). The shell sets it on the process
+  before any window, and at each start writes the registry entry with the
+  name and an icon: the page's icon, saved as `cratedig.png` in
+  `%APPDATA%\cratedig`. W8 passes the same value to `vpk pack --aumid` and
+  removes the registry entry in the uninstall hook.
+- **Notifications** are the Mac's, in the same words, decided in `Core`
+  (`Notifier`): nothing while the window is looked at (open, not minimized,
+  and the one taking keys), nothing where Windows has the app's toasts off,
+  the page's own limited to three a minute with one "More messages in
+  cratedig". Windows asks no permission question, so the Mac's "asked once"
+  has no counterpart. `Toasts.cs` holds the WinRT calls.
+- **Whether notifications are allowed** comes from the user's switches in
+  the registry, not from `ToastNotifier.Setting`: measured on the VM, reading
+  `Setting` fails for the app as it is registered, although its toasts show.
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\PushNotifications`,
+  `ToastEnabled` 0, is every app switched off (`DisabledForApplication`);
+  `...\Notifications\Settings\cratedig.desktop`, `Enabled` 0, is cratedig
+  switched off (`DisabledForUser`). A missing value means allowed. `Setting`
+  is a second opinion only where it can be read
+  (`NotificationsAllowed.Decide`, tested).
+- **A click** is heard in the process (`ToastNotification.Activated`), and
+  the toasts of the same kind are then taken out of the notification centre.
+  A toast that timed out stays remembered, in case Windows raises the click
+  from the notification centre too. Quit clears them all. Protocol
+  activation (`cratedig://open/<section>`, in the notes) is not written: it
+  is the follow-up if *To measure*, step 6 (d), finds that a click in the
+  notification centre is not heard.
+- **A click on "Signed out of Soulseek"** opens the window, whose banner
+  says what to do. It opens Settings' Account once W5 has it
+  (`Note.AccountSettings`, in `AppShell.Integration.cs`).
+- **Where Windows has the app's notifications off**, a new refusal flashes
+  the taskbar button (`FlashWindowEx`), or shows the notification area
+  icon's balloon when the window is closed.
+- **The notice that the app keeps running** is a toast, once
+  (`trayNoticeShown`), in place of W4's balloon.
+- **The unread count** is drawn over the taskbar button
+  (`TaskbarItemInfo.Overlay`), at the window's scale, and is in the
+  notification area icon's tooltip.
+- **The power request's numbers** were checked against the headers
+  mingw-w64 ships (`winnt.h`, `minwinbase.h`): `POWER_REQUEST_CONTEXT_VERSION`
+  0, `POWER_REQUEST_CONTEXT_SIMPLE_STRING` 1, `PowerRequestSystemRequired` 1.
+  `REASON_CONTEXT` is padded to the full size of its union. The same headers
+  gave `FLASHW_TRAY` 2 and `FLASHW_TIMERNOFG` 12.
+- **The drag out** checks the button with `GetAsyncKeyState`, the right
+  button where Windows has the buttons swapped. Links are resolved for the
+  file and for every folder above it, so a junction inside the downloads
+  folder cannot lead out. Both layers of the guard are in: `AllowExternalDrop`
+  off around the drag, and a drop that names the dragged file refused during
+  the drag and for two seconds after (`DragGuard`).
+- **The pickers and the drag** start after the page's message has been
+  answered, not inside WebView2's event: each runs a message loop of its own.
+- **The pickers open** in the folder last chosen from in the same run, or
+  in the user's Music folder, never in the process's working folder. Choose
+  Files offers "Audio files" first, then "All files"; the extensions are
+  listed once, in `Core` (`FilePickers.AudioExtensions`), after the formats
+  the server reads (`AudioFormats.Readable`), since the app shares no code
+  with the server.
+- **Choose Files offers files only.** A folder is dropped on the window. A
+  second item for a folder needs a change to the page, and is left for later.
+- **Show in folder** selects the file, or, when it has gone, its folder in
+  the folder that is in. Where Explorer does not find a download, the
+  folders above it are tried as far as the downloads folder
+  (`ShowInFolder.Candidates`). Show Logs now selects the logs folder in the
+  same way.
+- **The debug bridge** gains `POST /notify` (`downloads`, `message`,
+  `signedout` or `running`) and `GET /desktop` (the identity, Windows' word
+  on notifications, keeping awake, the unread count, whether the window is
+  looked at). The smoke run reads both and checks the new offers.
+- **`Native.cs` is left as it was**: the new Win32 calls sit beside their
+  one use, so that the three slices built side by side do not meet in one
+  file. They can move to `Native.cs` after the merge.
 
 ### W8: packaging, updates and releases
 
@@ -660,6 +1016,714 @@ slice needs it and stops afterwards):
 
 The VM is stopped when a test session ends.
 
+## Implementation notes for W5 to W7
+
+Researched on 2026-12-06 from Microsoft Learn and the projects' own source,
+without a Windows machine. Each item gives the choice, its exact names, the
+pitfalls and the source. **Measured** means W0 saw it; **documented** means a
+primary source says it; **to measure** means no primary source settles it, and
+the steps are under *To measure on the VM* at the end. No slice adds a
+package: everything below is in .NET 10, the Windows SDK projection that the
+`net10.0-windows10.0.19041.0` target brings, Win32, or the two packages the
+plan already names (Velopack; Mono.Nat was dropped in W6).
+
+### W5: setup and Settings
+
+**Nicotine+'s config (documented).**
+- The file is `%APPDATA%\nicotine\config\config`: a file named `config`, no
+  extension, inside a folder named `config`, inside Nicotine+'s data folder.
+  `Config.get_user_folders` builds it from `os.environ["APPDATA"]`, and
+  `__init__` appends `config`. It was the same in 3.2.9. The `~/.nicotine`
+  and XDG paths the Mac reader tries do not exist on Windows. `config.old`
+  beside it is Nicotine+'s own backup: not read.
+  Source: `pynicotine/config.py` at tag 3.3.11, lines 58 and 75 to 82,
+  <https://github.com/nicotine-plus/nicotine-plus/blob/3.3.11/pynicotine/config.py#L75-L82>.
+- Nicotine+ can be started with `--config <file>` or `--user-data <folder>`;
+  such a setup is not found, as on the Mac. Read with
+  `Environment.GetFolderPath(SpecialFolder.ApplicationData)`, never by
+  building the path from the user's name.
+- The format is the one the Mac parser reads: an INI file, UTF-8, `=` the only
+  delimiter, no interpolation, no comment prefixes (line 162). `[server]`
+  `login` and `passw` are plain strings, taken as written after the first
+  `=`. `[transfers]` `shared` is a Python list of `(virtual name, path)`
+  tuples, written with `str()` and read back with `ast.literal_eval` (lines
+  669 to 707), so each backslash of a Windows path is doubled in the file:
+  `shared = [('Music', 'C:\\Users\\me\\Music')]`. That line is derived from
+  the code, not copied from a real file: see *To measure*, step 1.
+- What changes in the port of `NicotineImport.swift`: the Mac keeps the
+  strings that start with `/`; Windows keeps the strings that are fully
+  qualified paths (`Path.IsPathFullyQualified`: a drive path or a UNC path),
+  which also drops the virtual names. The unescaping is the Mac's (`\\`, `\'`,
+  `\"`). `buddyshared` and `trustedshared` are left out, as on the Mac.
+- Only read, never written. Each folder then goes through the folder rules.
+
+**Known folders (documented).**
+- `SHGetKnownFolderPath` in `shell32.dll`, declared as .NET itself declares it:
+  `[LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16)]
+  static partial int SHGetKnownFolderPath(in Guid rfid, uint dwFlags, IntPtr
+  hToken, out string ppszPath)`; the `out string` marshaller frees the
+  buffer. Flags: `KF_FLAG_DONT_VERIFY` (`0x4000`), so a Downloads folder on a
+  drive that is not plugged in still gives its path. A failure (`E_FAIL`,
+  `E_INVALIDARG`) falls back to `%USERPROFILE%\Downloads`.
+  <https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shgetknownfolderpath>
+- GUIDs: Downloads `374DE290-123F-4565-9164-39C4925E467B`, Music
+  `4BD8D571-6D19-48D3-BE97-422220080E43`, Documents
+  `FDD39AD0-238F-46AF-ADB4-6C85480369C7`, Desktop
+  `B4BFCC3A-DB2C-424C-B029-7FE99A87C641`, Pictures
+  `33E28130-4E1E-4676-835A-98395C3BC3BB`, Videos
+  `18989B1D-99B5-455B-841C-AB7C74E4DDFC`.
+  <https://learn.microsoft.com/en-us/windows/win32/shell/knownfolderid>
+- `Environment.GetFolderPath` calls the same function for `MyMusic`,
+  `MyDocuments`, `Desktop`, `MyPictures` and `MyVideos` and returns the
+  redirected path, so only Downloads needs the P/Invoke. The folder rules in
+  `Core` take these paths as input (a record of known folders), never the
+  defaults under the user's folder: a moved Documents folder is still
+  "Documents".
+- The call lives in `App`; `Core` gets the values, so its tests run anywhere.
+
+**OneDrive folders.**
+- Detection, in `Core`, from values `App` reads:
+  1. The path is inside a folder named by the environment variables
+     `OneDrive`, `OneDriveConsumer` or `OneDriveCommercial`. The sync client
+     sets them; Microsoft documents none of them, so they are a hint, checked
+     in *To measure*, step 2.
+  2. Or the folder, or a file in it, carries a cloud attribute:
+     `FILE_ATTRIBUTE_OFFLINE` (`0x1000`), `FILE_ATTRIBUTE_RECALL_ON_OPEN`
+     (`0x40000`), `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS` (`0x400000`),
+     `FILE_ATTRIBUTE_PINNED` (`0x80000`) or `FILE_ATTRIBUTE_UNPINNED`
+     (`0x100000`). .NET's `FileAttributes` names only `Offline`; the others
+     are tested by casting (`(FileAttributes)0x400000`). Reading attributes
+     never downloads a file. This should also catch other sync apps that use
+     the same Windows feature.
+     <https://learn.microsoft.com/en-us/windows/win32/fileio/file-attribute-constants>
+- OneDrive's folder backup moves Desktop, Documents and Pictures into the
+  OneDrive folder; Microsoft's page names Music only as not affected by its
+  policies. So Music is OneDrive's only when its known-folder path says so.
+  <https://learn.microsoft.com/en-us/sharepoint/redirect-known-folders>
+- What the server's scan does, read in `src/slskd/Shares/ShareScanner.cs`:
+  - Lines 233 to 238 list a share's folders, and lines 337 to 342 a folder's
+    files, both with `AttributesToSkip = Hidden | System | ReparsePoint`.
+    .NET drops any entry with one of those attributes before it would descend
+    into it, so a folder with the reparse attribute is left out with
+    everything under it. The share's own root is added without a check (line
+    240).
+  - Every file that is listed is then opened: `SoulseekFileFactory.Create`
+    reads its tags with TagLib (`SoulseekFileFactory.cs`, line 99). Opening a
+    file that is only in the cloud downloads it.
+  - So the outcome turns on one fact that Microsoft's pages state both ways:
+    whether an ordinary process sees the reparse attribute on OneDrive's
+    files and folders. The cloud files page says it is hidden from ordinary
+    apps; the function's reference says most apps see it.
+    <https://learn.microsoft.com/en-us/windows/win32/cfapi/build-a-cloud-file-sync-engine>,
+    <https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/nf-ntifs-rtlsetprocessplaceholdercompatibilitymode>
+  - If it is seen: a OneDrive folder shares nothing, quietly. If it is not
+    seen: a scan downloads every cloud-only file in the share. *To measure*,
+    step 2, tells which.
+- Until measured, W5 builds this, which is right in both cases: a folder
+  found to be OneDrive's is "asked first" (the plan's rule), and the question
+  says that files kept only in the cloud may not be shared, or may be
+  downloaded to this PC when the folder is scanned. Choosing "Always keep on
+  this device" for the folder in Explorer avoids both. Any server change
+  (skipping cloud-only files by attribute instead of all reparse points) is
+  its own slice, after the measurement, as an option whose default is
+  today's behaviour.
+
+**Folder rules on Windows: what the port must get right.**
+- Compare with `StringComparison.OrdinalIgnoreCase`, after
+  `Path.GetFullPath`, with trailing separators trimmed and `/` turned into
+  `\`.
+- Links: `Directory.ResolveLinkTarget(path, returnFinalTarget: true)` for the
+  folder itself (null when it is not a link); a junction or symbolic link
+  anywhere above it is not resolved by that call. Resolve each parent in
+  turn, or accept the folder's own link only and say so in a test.
+- "Hidden or system": `File.GetAttributes` with `Hidden` or `System`, on the
+  folder and each parent below the drive's root. A drive's root itself has
+  both attributes set and is not hidden: skip it.
+- A whole drive is `Path.GetPathRoot(path) == path`. The system drive is the
+  root of `Environment.GetFolderPath(SpecialFolder.Windows)`. `Windows`,
+  `Program Files`, `Program Files (x86)` and `ProgramData` come from
+  `SpecialFolder.Windows`, `ProgramFiles`, `ProgramFilesX86` and
+  `CommonApplicationData`, never from fixed names.
+- UNC paths (`\\server\share\Music`): allowed, treated as another drive at
+  the share's root (asked first). `\\?\` and `\\.\` paths: refused.
+- The server's list of shares is one variable, entries separated by `;`, and
+  a Windows folder name may contain `;`. Refuse such a folder with a plain
+  message, as `Settings.swift` drops a room name with one.
+
+**Folder and file pickers (documented).**
+- `Microsoft.Win32.OpenFolderDialog`: `Multiselect = true`, then
+  `FolderNames` (all) or `FolderName` (one); `Title`, `InitialDirectory`,
+  `ShowDialog(owner)` returning `true` when accepted. The sharing screen takes
+  several folders at once; the downloads folder and the folder for copies
+  take one.
+  <https://learn.microsoft.com/en-us/dotnet/api/microsoft.win32.openfolderdialog>
+- `DereferenceLinks` stays true (the default), so a chosen shortcut gives its
+  target, which the folder rules then check.
+
+**Appearance.**
+- The shell's windows: `Application.Current.ThemeMode = ThemeMode.System`,
+  `ThemeMode.Light` or `ThemeMode.Dark`, set at startup from the setting and
+  again when Settings changes it. `ThemeMode.System` follows Windows' light
+  and dark mode while the app runs (WPF's `ThemeManager` reacts to the
+  system's change; read in its source, not tried). Never set
+  `ThemeMode.None` after another value: WPF refuses the way back.
+- It is still experimental in .NET 10 (documented): the property carries
+  `[Experimental("WPF0001")]`, and Microsoft's page says it may change or be
+  removed. Set it in code with `<NoWarn>$(NoWarn);WPF0001</NoWarn>` in
+  `cratedig.csproj` only, keep every use in one class, and pin the .NET SDK
+  the release builds with. If a later .NET removes it, the fallback is that
+  class alone.
+  <https://learn.microsoft.com/en-us/dotnet/api/system.windows.application.thememode>,
+  <https://learn.microsoft.com/en-us/dotnet/desktop/wpf/whats-new/net90>,
+  <https://learn.microsoft.com/en-us/dotnet/desktop/wpf/whats-new/net100>
+- Known faults to look for on the VM: a white flash as a dark window opens
+  (<https://github.com/dotnet/wpf/issues/10513>, open), and a black instead
+  of dark grey window background reported for .NET 10
+  (<https://github.com/dotnet/wpf/issues/11275>). On Windows 10 the Fluent
+  styles apply, without the Mica backdrop and rounded corners.
+- The title bar: WPF darkens it itself, but only on Windows 11 (build 22000
+  and later, in `Window.cs`). For Windows 10 the shell calls
+  `DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, ref
+  int value, 4)` from `dwmapi.dll` in each window's `SourceInitialized`, with
+  `new WindowInteropHelper(window).Handle`, and again when the appearance
+  changes. Harmless on Windows 11. Microsoft documents value 20 from build
+  22000; that it also works on Windows 10 20H1 and later is widely reported,
+  not documented: *To measure*, step 3, if a Windows 10 machine is at hand.
+  The return value is ignored.
+  <https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwmwindowattribute>
+- Whether Windows is dark now, for "Same as Windows" on the title bar:
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`,
+  `AppsUseLightTheme` (a DWORD, 0 is dark), which is what WPF reads. Changes
+  arrive as `SystemEvents.UserPreferenceChanged` (category `General`); read
+  the value again then.
+- The page: `CoreWebView2.Profile.PreferredColorScheme` =
+  `CoreWebView2PreferredColorScheme.Auto`, `Light` or `Dark`. It sets the
+  page's `prefers-color-scheme`, which the page already follows in a shell.
+  <https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2profile.preferredcolorscheme>
+
+**The time zone.** `TimeZoneInfo.TryConvertWindowsIdToIanaId(TimeZoneInfo.Local.Id,
+RegionInfo.CurrentRegion.TwoLetterISORegionName, out var iana)`, then the
+overload without a region; nothing sent when both fail.
+
+### W6: connectivity and the firewall
+
+*Superseded in W6: the shell no longer uses Mono.Nat (see* W6, as built*); what follows is kept as the record of why.*
+
+**Mono.Nat 3.0.4 (documented, from its source at tag `release-v3.0.4`).**
+Source links are of the form
+`https://github.com/mono/Mono.Nat/blob/release-v3.0.4/Mono.Nat/<file>`.
+- The port mapped is the listening port the shell chose (50301 to 50399),
+  not 50300.
+- Discover: subscribe `NatUtility.DeviceFound` (`EventHandler<DeviceEventArgs>`,
+  `e.Device` an `INatDevice`), then `NatUtility.StartDiscovery()` (no
+  arguments: UPnP and NAT-PMP). `NatUtility.StopDiscovery()` ends it. There
+  is no "device lost" event (`NatUtility.cs`).
+- A router that speaks both is announced twice, once per protocol
+  (`device.NatProtocol` is `NatProtocol.Upnp` or `NatProtocol.Pmp`). Wait two
+  seconds after the first, then prefer NAT-PMP: its answer carries the
+  lifetime and the outside port the router really gave.
+- The event's thread is not fixed: NAT-PMP's comes on the context that called
+  `StartDiscovery`, UPnP's on a thread pool thread (`Searcher.cs`,
+  `UpnpSearcher.cs`). Call `StartDiscovery` from `Task.Run` and pass every
+  result to the dispatcher.
+- Map: `await device.CreatePortMapAsync(new Mapping(Protocol.Tcp, port, port,
+  3600, "cratedig"))`. `Mapping` has two constructors only: `(protocol,
+  privatePort, publicPort)` and `(protocol, privatePort, publicPort,
+  lifetime, description)`, the lifetime in seconds; 0 means the protocol's
+  default (UPnP: until removed; NAT-PMP: 7200 seconds) (`Mapping.cs`).
+- What comes back: NAT-PMP returns a new `Mapping` with the router's own
+  `PublicPort` and `Lifetime` (`Pmp/Messages/Responses/ResponseMessage.cs`);
+  UPnP returns the object passed in, so it tells nothing. For UPnP confirm
+  with `GetSpecificMappingAsync(Protocol.Tcp, port)`.
+- The outside address: `await device.GetExternalIPAsync()`, both protocols.
+  NAT-PMP's is the one heard at discovery. A private address (`10/8`,
+  `172.16/12`, `192.168/16`) or `100.64.0.0/10` means double NAT.
+- **Mono.Nat never renews.** The shell renews with the same
+  `CreatePortMapAsync` call at half the lifetime (every 30 minutes for 3600
+  seconds; half of what NAT-PMP granted). `Mapping.Expiration` is computed
+  on this PC and reads as expired at once for lifetime 0: do not use it.
+- Routers that take only permanent leases answer UPnP error 725. Mono.Nat
+  does not retry, and its `ErrorCode` enum has no 725: catch
+  `MappingException`, test `(int)ex.ErrorCode == 725`, and map again with
+  lifetime 0. Such a mapping stays if the app is killed; the next start maps
+  the same port again, so it does no harm.
+- Remove on Quit and when the switch goes off: `await
+  device.DeletePortMapAsync(mapping)`, with a two-second limit so Quit never
+  waits on a router.
+- Failures: `MappingException` with `ErrorCode` and `ErrorText`
+  (`Exceptions/MappingException.cs`); `ErrorCode.Unknown` (-9999) for a
+  transport failure. UPnP 718 (`ConflictInMappingEntry`: another PC holds the
+  port): choose another port from the range, as the Mac does when the router
+  gives a different one, twice at most. NAT-PMP result 2 (not authorised) is
+  "switched off in the router". Anything else is "could not open" with the
+  number.
+- **Every call needs the shell's own time limit.** A router that does not
+  answer raises nothing, ever; and a NAT-PMP request that gets no reply may
+  never complete (`PmpNatDevice.cs`, `SendMessageAsync`; read in the code,
+  not run). Use `task.WaitAsync(TimeSpan.FromSeconds(10))` on each call, and
+  the Mac's 20 seconds of patience for discovery, after which the status is
+  "did not answer" or "through a VPN". A late `DeviceFound` still replaces
+  it.
+- The adapters are read once, at `StartDiscovery`. On
+  `NetworkChange.NetworkAddressChanged` (waited to settle for a few
+  seconds): `StopDiscovery`, forget the device, `StartDiscovery`, map again.
+  The same on resume from sleep (`SystemEvents.PowerModeChanged`, `Resume`).
+- No PCP, and nothing tells "not supported" from "switched off" when the
+  router is silent: both read "did not answer", as on the Mac.
+- Compared with the Mac: there `DNSServiceNATPortMappingCreate` discovers,
+  renews, follows network changes and removes the mapping when the app ends
+  in any way, and speaks PCP too. On Windows the shell does each of those
+  itself, and a killed app leaves the mapping until its lease ends (one hour
+  at most, except on a permanent-lease router). The statuses and the wording
+  are the Mac's (`PortMapper.describe`), with "this Mac" as "this computer".
+- `Core` holds a state machine fed with plain events (device found, mapped
+  with port and lifetime, external address, error code, time passed, the
+  default route's adapter), so the statuses are tested from recorded answers;
+  `App` holds the thin part that calls Mono.Nat.
+- Discovery opens UDP sockets in the shell's process: per local address, one
+  on a free port and one bound to port 1900 in the multicast group
+  `239.255.255.250` (`UpnpSearcher.cs`, lines 64 to 94), and one per gateway
+  for NAT-PMP, sent to UDP 5351. Whether that makes Windows ask about
+  `cratedig.exe` as well as the server is *To measure*, step 5. If it does,
+  discovery by `NatUtility.Search(gatewayAddress, NatProtocol.Pmp)` plus
+  Windows' own UPnP interface (`HNetCfg.NATUPnP`, which runs outside the
+  process) is the way out.
+- dep-vet (`nuget:Mono.Nat`): "ask". 1.8 million downloads, 12 years old,
+  repo `mono/mono.nat`; "could not confirm where it comes from (no matching
+  source repo or provenance)". Looked at by hand: the NuGet page's owners are
+  the library's author and one other; version 3.0.4 is from 2022-10-19 and
+  matches the repo's last tag `release-v3.0.4`; the package lists no
+  dependencies; MIT. Recommended, pinned to 3.0.4; the tool's "ask" is the
+  owner's to answer before W6 adds it.
+  <https://www.nuget.org/packages/Mono.Nat/3.0.4>
+
+**The firewall prompt.**
+- Documented: an app that listens with no rule for it makes Windows ask; an
+  administrator who answers Cancel gets block rules, "typically" one for TCP
+  and one for UDP; a standard user gets block rules whatever they press;
+  once rules exist Windows does not ask again until they are deleted; a block
+  rule wins over an allow rule.
+  <https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/rules>
+- Expected, not documented, so in *To measure*, step 4: the prompt names the
+  process that owns the listening socket (the server, by its file
+  description "cratedig server"), not the shell; a socket on `127.0.0.1`
+  alone does not prompt; which profiles the rules that Allow and Cancel
+  create cover on Windows 11 24H2, whose dialog has changed.
+- A new network is Public by default on current Windows (from memory, not
+  looked up; step 4 shows it as `CurrentProfileTypes`). If so, an allow rule
+  for private networks only would leave many friends closed. The plan's
+  "private networks only" is to be decided again once step 4 shows what
+  Windows' own Allow creates: *recommendation*, the fix creates what Allow
+  would have, no more.
+
+**Reading the rules (expected to need no rights; step 4 confirms as a standard user).**
+- `Type.GetTypeFromProgID("HNetCfg.FwPolicy2")`, `Activator.CreateInstance`,
+  used through `dynamic`. The shell is not trimmed, so built-in COM interop
+  is on. No interop package.
+  <https://learn.microsoft.com/en-us/windows/win32/api/netfw/nn-netfw-inetfwpolicy2>
+- `policy.CurrentProfileTypes`: a bit mask, possibly several: domain 1,
+  private 2, public 4 (`NET_FW_PROFILE_TYPE2`).
+  `policy.FirewallEnabled[profile]` and
+  `policy.BlockAllInboundTraffic[profile]`, one profile at a time.
+  <https://learn.microsoft.com/en-us/windows/win32/api/icftypes/ne-icftypes-net_fw_profile_type2>
+- `foreach (dynamic rule in policy.Rules)`, keeping those with
+  `rule.ApplicationName` equal to the server's path. How Windows stores that
+  path is not documented: compare after
+  `Environment.ExpandEnvironmentVariables` and `Path.GetFullPath`,
+  `OrdinalIgnoreCase`. Then `rule.Enabled`, `rule.Direction` (1 in, 2 out),
+  `rule.Action` (0 block, 1 allow), `rule.Profiles` (the mask above;
+  `0x7fffffff` all), `rule.Protocol` (6 TCP, 17 UDP, 256 any),
+  `rule.LocalPorts` (`*` or a list), `rule.Name`. The numbers for direction,
+  action and protocol are the SDK's `icftypes.h` values, from memory: step 4
+  prints them.
+  <https://learn.microsoft.com/en-us/windows/win32/api/netfw/nn-netfw-inetfwrule>
+- `App` turns each rule into a plain record; `Core` decides, for the current
+  profiles: *blocked* (an enabled inbound block rule for the path on a
+  current profile), *open* (no such block, and an enabled inbound allow rule
+  for TCP or any protocol whose ports include the listening port), *not
+  answered yet* (neither), *firewall off* (not enabled for the profile), and
+  whether a current profile is public. Tested from recorded rule lists.
+- The server's path is inside Velopack's `current\` folder (W4 lays it out).
+  Velopack replaces `current\` in place, so the path, and with it the rule,
+  stays across updates. The stub executable beside `current\` is not the one
+  to name.
+  <https://docs.velopack.io/integrating/overview>
+
+**The fix: one UAC prompt.**
+- Chosen: the shell starts itself elevated with one argument, and that copy
+  does the work and exits: `Process.Start(new ProcessStartInfo(Environment.ProcessPath)
+  { UseShellExecute = true, Verb = "runas", ArgumentList = { "--allow-server" } })`.
+  A refused prompt is expected to throw `Win32Exception` with
+  `NativeErrorCode` 1223 (`ERROR_CANCELLED`): say nothing changed.
+- Why not an elevated `cmd.exe` or PowerShell: two commands in one prompt
+  need a command line built from the install path, which holds the user's
+  name; `cmd` expands `%` and splits on `&`, and an encoded PowerShell
+  command from an unsigned app looks like what security software hunts for.
+  The elevated copy needs no path passed in at all: it works out the
+  server's path from its own folder (`AppContext.BaseDirectory`), which also
+  holds when an administrator's account answers the prompt for a standard
+  user (the elevated copy then runs as that other user, with another
+  `%LOCALAPPDATA%`). The price: the prompt says the publisher is unknown, as
+  SmartScreen already did.
+- `--allow-server` is handled first in `Main`, before Velopack's startup,
+  the single-instance mutex and any window. It runs `netsh.exe` (full path
+  from `Environment.SystemDirectory`, `CreateNoWindow`) twice, directly, with
+  no shell in between:
+  1. `advfirewall firewall delete rule name=all dir=in program="<path>"`
+     (every inbound rule for the program; no `profile=`, which would match
+     only rules with exactly that list). Its exit code is ignored: "no rules
+     match" is fine.
+  2. `advfirewall firewall add rule name="cratedig server" dir=in
+     action=allow program="<path>" protocol=TCP profile=<profiles>
+     enable=yes`. No `localport`: the listening port can change (the router
+     may give another), and the rule is already tied to the program.
+  A Windows path cannot hold a quotation mark, so quoting the path is
+  enough. Never name a rule `all`.
+  <https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2008-R2-and-2008/dd734783(v=ws.10)>
+- The elevated copy does nothing else, takes no other input, and shows no
+  window. The shell waits for it to exit, then reads the rules again: what
+  the rules now say is the result, not the exit code.
+- Uninstalling leaves the rule behind (Velopack removes its folder and
+  shortcuts only). Harmless: it names a path that no longer exists. Said in
+  the install notes.
+  <https://docs.velopack.io/integrating/uninstalling>
+
+**At install time: not possible.** Velopack's `Setup.exe` is per user and
+never elevated, and its hooks (`--veloapp-install` and the others) must show
+no window and are ended after 30 seconds; they run as the user (not stated
+in Velopack's pages, but nothing in a per-user install elevates). So nothing
+can add a rule at install. The first prompt comes when the server first
+listens, and the setup's sharing screen says so beforehand.
+<https://docs.velopack.io/integrating/hooks>
+
+### W7: desktop integration
+
+**The app's identity (AppUserModelID).**
+- One constant in `Core`, `cratedig.desktop`, used in four places that must
+  agree: the process, the Start Menu shortcut, the registry entry, and
+  `CreateToastNotifier`.
+- Velopack does the first two (documented, from its source at tag 1.2.161):
+  `vpk pack --aumid <id>` writes the id on the shortcuts it creates (default
+  `velopack.<packId>`), and `VelopackApp.Build().Run()` calls
+  `SetCurrentProcessExplicitAppUserModelID` with the same id; in the shell,
+  `VelopackApp.Build().SetAppUserModelId(id)` names it explicitly. W8 passes
+  `--aumid cratedig.desktop`.
+  `src/lib-csharp/VelopackApp.cs` lines 69 to 74 and 191 to 194,
+  `src/bins/src/windows/shortcuts.rs`,
+  <https://docs.velopack.io/reference/cli/content/vpk-windows>
+- The shell also calls `SetCurrentProcessExplicitAppUserModelID(id)`
+  (`shell32.dll`) itself, first thing in `Main`, before any window: a build
+  run from a folder, not installed, may have no Velopack id to set.
+  <https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-setcurrentprocessexplicitappusermodelid>
+- At each start the shell writes `HKCU\Software\Classes\AppUserModelId\cratedig.desktop`
+  with `DisplayName` = `cratedig` and `IconUri` = the full path of a PNG in
+  the app's folder. That gives toasts their name and icon, and, by what the
+  Windows Community Toolkit's source says of the same entry, lets toasts
+  show with no shortcut at all (a build run from a folder). Microsoft's page
+  lists the values and not which are required: *To measure*, step 6. Removed
+  in Velopack's uninstall hook.
+  <https://github.com/MicrosoftDocs/windows-dev-docs/blob/docs/hub/apps/develop/notifications/app-notifications/send-local-toast-other-apps.md>
+
+**Toasts: the WinRT API, no package.**
+- `Windows.UI.Notifications` and `Windows.Data.Xml.Dom`, from the target
+  framework's projection:
+  `var notifier = ToastNotificationManager.CreateToastNotifier(id);`
+  `var xml = new XmlDocument(); xml.LoadXml(text);`
+  `var toast = new ToastNotification(xml) { Tag = ..., Group = note.thread };`
+  `toast.Activated += ...; notifier.Show(toast);`
+  Always the overload with the id: the one without is for packaged apps.
+- The XML: `<toast launch="{opens}"><visual><binding
+  template="ToastGeneric"><text>{title}</text><text>{body}</text></binding></visual></toast>`,
+  built with `XmlDocument`'s own node methods or with every value escaped
+  (`SecurityElement.Escape`): a title holds a Soulseek user's name.
+- A click: `toast.Activated` (`TypedEventHandler<ToastNotification,
+  object>`); assume it is raised off the UI thread and pass to the
+  dispatcher. What it opens is kept in a dictionary by `Tag`, not read back
+  from the event. The shell keeps a reference to each toast it has shown
+  until it is clicked, dismissed (`Dismissed`) or removed, so its events are
+  not lost to garbage collection.
+  <https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.toastnotification.activated>
+- What a click does once the banner has gone and the toast sits in the
+  notification centre is not documented for an app with no COM activator:
+  *To measure*, step 6. If `Activated` is not raised there, the fix is
+  protocol activation, not a COM server: `<toast activationType="protocol"
+  launch="cratedig://open/downloads">`, with `cratedig` registered under
+  `HKCU\Software\Classes\cratedig` (`URL Protocol`, `shell\open\command` =
+  the app with `"%1"`). Windows then starts a second copy, which hands the
+  address to the first over the single-instance pipe and exits. The first
+  takes only `cratedig://open/` followed by one of a fixed list of sections,
+  since any web page can ask a browser to open such an address.
+- On Quit: `ToastNotificationManager.History.Clear(id)`, so no toast is left
+  that nothing answers. When the window comes to the front:
+  `History.RemoveGroup(group, id)` for what it now shows.
+  <https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.toastnotificationhistory>
+- Allowed or not, for the page's `notifications` request and
+  `cratedigNotifications`: `notifier.Setting == NotificationSetting.Enabled`.
+  The other values (`DisabledForApplication`, `DisabledForUser`,
+  `DisabledByGroupPolicy`, `DisabledByManifest`) all mean no. Read each time
+  it is asked, inside a `try`: any exception means no. Windows asks no
+  permission question, so the Mac's "asked once" logic has no counterpart;
+  a new app is allowed until the user switches it off.
+  <https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.notificationsetting>
+- Do not disturb (Focus Assist): Windows keeps the toast for the
+  notification centre and shows no banner; `Setting` still reads `Enabled`
+  (expected; step 6 checks it). The shell does nothing about it, as the Mac
+  does nothing about Focus. (`SHQueryUserNotificationState` can tell, should
+  it ever matter.)
+- Settings' General opens `ms-settings:notifications` (the list of apps;
+  cratedig appears there after its first toast).
+- The rest is the Mac's, moved to `Core` as it is: `Notifier.notes`, `Note`'s
+  titles and bodies, `PageLimit`, `fromPage`, "nothing while someone is
+  looking".
+- Not taken: `Microsoft.Toolkit.Uwp.Notifications` (7.1.3, its repo
+  archived), `CommunityToolkit.WinUI.Notifications`, and the Windows App
+  SDK's `AppNotificationManager` (a second runtime). None vetted, since none
+  is added.
+
+**The unread count.**
+- `window.TaskbarItemInfo = new TaskbarItemInfo { Overlay = image,
+  Description = "3 unread messages" }`; `Overlay = null` for none. It is
+  `ITaskbarList3::SetOverlayIcon` underneath.
+- The image: a 16 by 16 unit `DrawingVisual` (a filled circle, the text
+  from `DockBadge.label`, "99+" at most) rendered into a
+  `RenderTargetBitmap` at the window's DPI and frozen (`Freeze()`).
+- Limits (documented): it needs a taskbar button, so it shows only while the
+  window exists, minimised included; Windows 10's small taskbar buttons hide
+  it. So the count also goes in the notification area icon's tooltip
+  (`NotifyIcon.Text`, 127 characters at most).
+  <https://learn.microsoft.com/en-us/dotnet/api/system.windows.shell.taskbariteminfo.overlay>,
+  <https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-itaskbarlist3-setoverlayicon>
+- Badge notifications (`BadgeUpdateManager`) are not used: Microsoft's page
+  says nothing of apps without a package identity, and the overlay needs no
+  identity at all.
+  <https://learn.microsoft.com/en-us/windows/apps/develop/notifications/badges>
+- Flashing: `FlashWindowEx` (`user32.dll`) with `FLASHWINFO { cbSize, hwnd,
+  dwFlags = FLASHW_TRAY (2) | FLASHW_TIMERNOFG (12), uCount = 3 }`.
+  <https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-flashwinfo>
+
+**Keeping the PC awake: a power request.**
+- Chosen: `PowerCreateRequest` and `PowerSetRequest`, not
+  `SetThreadExecutionState`. The request is a handle that any thread may set
+  and clear, and it carries a reason that `powercfg /requests` shows;
+  `SetThreadExecutionState` belongs to the thread that called it and gives no
+  reason.
+- `kernel32.dll`: `PowerCreateRequest(ref REASON_CONTEXT)` with `Version = 0`
+  (`POWER_REQUEST_CONTEXT_VERSION`), `Flags = 1`
+  (`POWER_REQUEST_CONTEXT_SIMPLE_STRING`), `SimpleReasonString =
+  "Transferring files"`; `PowerSetRequest(handle, 1)` and
+  `PowerClearRequest(handle, 1)` (`PowerRequestSystemRequired`; 0 is the
+  display, not asked for); `CloseHandle` on exit. One handle for the app's
+  life, set and cleared as `KeepAwake.moving` changes, with a flag so it is
+  set once. The numbers are `winnt.h`'s, from memory: the builder checks
+  them against the header.
+  <https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-powersetrequest>
+- Limits (documented): the lid, the power button and Sleep in the Start menu
+  still sleep the PC; on a Modern Standby PC on battery the request ends
+  five minutes after the sleep timeout. As on the Mac: only idle sleep is
+  held off.
+- `powercfg /requests` needs an administrator's prompt; the request is
+  expected under SYSTEM with the shell's executable and the reason (step
+  10).
+
+**Show in folder.**
+- Chosen: `SHParseDisplayName(path, IntPtr.Zero, out pidl, 0, out _)`, then
+  `SHOpenFolderAndSelectItems(pidl, 0, null, 0)`, then `ILFree(pidl)`
+  (`shell32.dll`). With no items named, Windows opens the item's parent with
+  the item selected (documented). Called on the UI thread, which WPF has
+  already set up for COM.
+  <https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shopenfolderandselectitems>
+- Not `explorer.exe /select,<path>`: Explorer splits its arguments on
+  commas, so a file named `Artist, The - Song.flac` depends on quoting that
+  Microsoft does not document. The function takes an item id, not text, so
+  commas, spaces and `&` need nothing.
+- When the file has gone: the same call on its folder, which selects the
+  folder in its own parent. Nothing is ever opened, so the rule "only shown"
+  holds without `ShellExecute`. This differs from the Mac, which opens the
+  folder.
+- Paths: `Path.GetFullPath` first, and no `\\?\` prefix. Whether an item
+  past 260 characters parses is not documented ("the shell and the file
+  system have different requirements"): *To measure*, step 8. When
+  `SHParseDisplayName` fails, try the folder, then its parents, and stop at
+  the downloads folder.
+  <https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation>
+- The path checks are the Mac's `ShowInFinder.target`, in `Core`, with "a
+  path that is absolute" meaning `Path.IsPathFullyQualified`.
+
+**Dragging a download out, and the guard.**
+- The page stays as it is: on a press on a name it posts `{ action:
+  'dragFile', path }` and prevents its own selection.
+- The shell, on that message: check the path as `FileDrag.file` does (an
+  existing file, inside the downloads folder, links resolved); check the
+  left button is still down with `GetAsyncKeyState(VK_LBUTTON /* 0x01 */) &
+  0x8000` (measured: WPF's `Mouse.LeftButton` reads Released here); then, on
+  the dispatcher, `DragDrop.DoDragDrop(webView, new
+  DataObject(DataFormats.FileDrop, new[] { path }),
+  DragDropEffects.Copy)`. Copy only: Explorer must never move a download
+  out. The call returns when the button is released. There is no "armed
+  until the mouse moves" step as on the Mac: a press with no movement ends
+  as a drop on the page, which the guard makes a no-op.
+- The problem: the drag starts over the web view, the web view is a drop
+  target, and the page lights its Convert drop target for any drag that
+  carries files; a drop there would send the download to Convert.
+- The guard, in the shell alone, in two layers:
+  1. Around the call: `webView.AllowExternalDrop = false` before
+     `DoDragDrop`, and back to `true` in a `finally`. The page should then
+     see no `dragenter`, show no drop target, and get no drop. The property
+     is documented as settable; that it takes effect for a drag that begins
+     in the same turn is *to measure*, step 7.
+     <https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.wpf.webview2.allowexternaldrop>
+  2. Whatever layer 1 does: the shell remembers the dragged path and when
+     `DoDragDrop` returned, and drops a `dropFiles` message that arrives
+     during the call or within two seconds after it and names that path. A
+     download can then never be registered for conversion by its own drag.
+- If step 7 shows that layer 1 does not hold, the page takes over the look,
+  with no new message: it already knows when it asked for a drag. In
+  `desktopApp.js`, `pressOnFileName` sets a flag; while it is set,
+  `carriesFiles` answers false for showing the target and for the drop, and
+  `dragover` still prevents the default with `dropEffect = 'none'`, so the
+  web view does not open the file. The flag clears at the next `mousedown`,
+  or `mousemove` with no button down, or `drop`. Layer 2 stays.
+- What each side does, in short: the page says which file a press is on,
+  and nothing else changes; the shell alone decides whether a drag starts,
+  keeps its own drag from reaching the page, and refuses its own file back.
+
+**Media keys and Windows' media overlay.**
+- Measured in W0: the page's Media Session gets the keys inside WebView2.
+  In Chromium that is its link to Windows' media controls
+  (`SystemMediaTransportControls`), and the same link carries
+  `navigator.mediaSession.metadata` (title, artist, artwork) to the overlay
+  and to the media tile in quick settings. So nothing should be needed from
+  the shell, and the shell does not offer `nowPlaying`.
+- Not documented by Microsoft for WebView2, so *to measure*, step 9: that
+  the overlay shows the track, and under which name and icon. A related open
+  report has WebView2's sound listed as "Microsoft Edge WebView2" in the
+  volume mixer, not as the host app
+  (<https://github.com/MicrosoftEdge/WebView2Feedback/issues/2236>).
+- If the name is wrong, it is left: the track and its controls are what
+  matter. The way to own it would be the shell's own controls
+  (`SystemMediaTransportControlsInterop.GetForWindow`) with Chromium's
+  switched off (`--disable-features=HardwareMediaKeyHandling` in
+  `AdditionalBrowserArguments`, a flag named in WebView2's feedback issue
+  350, not in its documentation) and the shell offering `nowPlaying`: a
+  slice of its own, not W7.
+
+**The notification area icon.**
+- A new icon goes in the overflow (the arrow by the clock), and an app
+  cannot move itself out; only the user can, by dragging it or in Settings,
+  Personalisation, Taskbar, *Other system tray icons*. Microsoft's page
+  says so for Windows 7; Windows 11 behaves the same as far as is known.
+  <https://learn.microsoft.com/en-us/windows/win32/shell/notification-area>
+- The once-only notice: the first time the window is closed with the app
+  still running, one toast through the path above: "cratedig is still
+  running", "Find it under the arrow next to the clock. Quit from there."
+  Sent even though the user was looking at the window a moment ago. A flag
+  in `desktop.json` (`trayNoticeShown`) keeps it to once. Where
+  notifications are off, nothing is shown and the flag is still set.
+- Windows remembers where the user put the icon by the icon's GUID, or,
+  for an icon without one (`NotifyIcon` sets none), by a guess from the
+  executable's path and the icon's id. The path stays across updates, so
+  the choice should too: *to measure* in W8's update check, not before.
+  <https://devblogs.microsoft.com/oldnewthing/20171027-00/?p=97296>
+- `NotifyIcon.Text` is 127 characters at most and throws beyond; set
+  `Visible = false` and `Dispose()` on Quit, so no dead icon stays behind.
+  <https://learn.microsoft.com/en-us/dotnet/api/system.windows.forms.notifyicon.text>
+
+**Start at sign-in: not built.**
+- The Mac app has none today (no login item anywhere in `macos/`), and the
+  plan's non-goals leave it out on Windows too.
+- For when it is wanted: a value under
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, named `cratedig`,
+  holding the quoted path of the app and an argument that starts it with no
+  window; written and removed by a switch in Settings, and removed in
+  Velopack's uninstall hook. Windows lists it under Startup apps, where the
+  user can switch it off without the app knowing.
+  <https://learn.microsoft.com/en-us/windows/win32/setupapi/run-and-runonce-registry-keys>
+- Not Velopack's own way: `vpk pack --shortcuts` takes `Startup` (a
+  shortcut in the Startup folder, kept across updates), but the set is fixed
+  when the package is built, so it cannot follow a setting.
+  `src/lib-csharp/Windows/Shortcuts.cs`, lines 19 to 48, at tag 1.2.161.
+
+### To measure on the VM
+
+Each step says what to do and what to look for. The results go into the
+notes above, in place of "to measure".
+
+1. **Nicotine+'s file.** Install Nicotine+ 3.3.11, sign in with the test
+   account, share one folder whose name has a space and an apostrophe, quit.
+   `Get-Content "$env:APPDATA\nicotine\config\config" | Select-String
+   '^(login|shared) ='`. Look for: the file is there; `shared` reads
+   `[('name', 'C:\\...')]` with doubled backslashes. Do not print `passw`.
+2. **OneDrive.** Sign the VM in to a OneDrive account, and put three audio
+   files in a folder in it: one "Always keep on this device", one opened
+   once (on this device), one "Free up space" (cloud only). Then in
+   PowerShell 7 (an ordinary process, as the server is):
+   `Get-ChildItem Env:OneDrive*`;
+   `'{0:X}' -f [int][IO.File]::GetAttributes($path)` for the OneDrive folder,
+   the subfolder and each file. Look for: bit `0x400` (reparse point) on
+   any of them, and which of `0x1000`, `0x40000`, `0x80000`, `0x100000`,
+   `0x400000` mark the cloud-only file. Then share the folder in the app
+   and read the scan's log line ("Scan found ... files"): 0, 2 or 3 files;
+   and whether the cloud-only file's icon in Explorer turned to "on this
+   device" (the scan downloaded it).
+3. **The dark title bar on Windows 10** (only if a Windows 10 machine is at
+   hand): Appearance set to Dark; the title bar of the window and of
+   Settings is dark.
+4. **The firewall.** With no rule for the server
+   (`netsh advfirewall firewall show rule name=all dir=in | Select-String
+   -Context 0,12 slskd`), start the app as an administrator account:
+   - Look for one prompt, its name ("cratedig server"), and no prompt before
+     an account is set (only `127.0.0.1` listening).
+   - Press Cancel. In PowerShell, not elevated:
+     `$p = New-Object -ComObject HNetCfg.FwPolicy2; $p.CurrentProfileTypes;
+     $p.Rules | Where-Object { $_.ApplicationName -like '*slskd.exe' } |
+     Format-List Name, ApplicationName, Enabled, Direction, Action, Profiles,
+     Protocol, LocalPorts`. Look for: the rules read without elevation; how
+     many, their `Action` (0), `Profiles`, `Protocol`, and how
+     `ApplicationName` is written (case, any `%...%`).
+   - Delete them from an elevated prompt (`netsh advfirewall firewall delete
+     rule name=all dir=in program="<path>"`), start again, press Allow, and
+     list again: which `Profiles` and protocols Allow creates. That decides
+     `profile=` in the fix.
+   - The same once as a standard user account: the rules after either
+     button, and that the list still reads.
+   - The fix: with block rules in place, press the button in Settings; one
+     UAC prompt; the list shows no block rule and one allow rule; refusing
+     UAC changes nothing and says so.
+5. **Port mapping's sockets.** With no rule for `cratedig.exe`, switch the
+   router port on. Look for: a second firewall prompt, naming cratedig
+   itself. Then the status reaches "did not answer" after 20 seconds, and a
+   VPN on the VM turns it into "through a VPN".
+6. **Toasts.** (a) From a build run from a folder, with no shortcut: a toast
+   shows, with the name cratedig and its icon. (b) Installed: the same, and
+   Settings, System, Notifications lists cratedig once. (c) Click the
+   banner: the right page opens. (d) Let a banner time out, open the
+   notification centre, click it there: does the page open (`Activated`
+   raised), does the window only come forward, or nothing? (e) Switch
+   cratedig off in Settings, Notifications: `Setting` reads
+   `DisabledForUser`, and the page shows its own toasts again. (f) With Do
+   not disturb on: no banner, the toast in the notification centre,
+   `Setting` still `Enabled`. (g) Quit: the notification centre holds no
+   cratedig toast.
+7. **The drag guard.** Drag a finished download's name out and back over
+   the window: the Convert drop target must not show. Drop it on the
+   window: Convert must list nothing new. Drag it to the desktop: one copy,
+   the download still in place. Then drag a file from Explorer onto the
+   window: the drop target shows and Convert takes it (the guard has been
+   lifted again).
+8. **Show in folder.** On files named `a, b & c (1).flac`, one with two
+   spaces in a row, one at a full path over 260 characters (made with
+   `New-Item` under PowerShell 7), and one deleted since: the file is
+   selected in Explorer; for the long path, which folder opens; for the
+   deleted one, its folder is selected.
+9. **The media overlay.** Play a track, press a volume key and open quick
+   settings: look for the track's title, artist and artwork, working
+   previous, play and next, and the name and icon the tile carries
+   (cratedig, "Microsoft Edge WebView2", or none). Over remote desktop the
+   keys may not pass through: use the tile's buttons there.
+10. **Keeping awake.** In an elevated prompt, `powercfg /requests` while a
+    file downloads and again when nothing moves: `cratedig.exe` with
+    "Transferring files" under SYSTEM, then gone.
+
 ## Risks
 
 1. **The drag out may not work** from WebView2's window (W0). Fallback: Show
@@ -677,8 +1741,8 @@ The VM is stopped when a test session ends.
    W5's folder rules are final.
 6. **Names Windows refuses** may lose track of a download (W1 measures).
 7. **Two runtimes** (shell and server, both self-contained) make the app
-   large: about 150 MB installed, to measure. Velopack's delta updates keep
-   updates small.
+   large: 347 MB unpacked and a 144 MB zip, measured in W4. Velopack's delta
+   updates keep updates small.
 8. **Mono.Nat is not actively released** (last in 2022). Small enough to
    carry; the built-in UPnP interface is the fallback.
 9. **The update feed has no signature of its own** (see *Installer and
