@@ -464,18 +464,24 @@ whatever it is sent. A lossy line shows a bitrate, never a depth.
 
 Wherever the page lists a file to convert or being converted, it shows the
 file's size, and beside it the copy's: an estimate, marked as one ("about 9.8
-MB"), until the copy is made, and its real size after.
+MB"), until the copy is made, and its real size after. A copy whose size
+cannot be worked out beforehand (see the table below) shows no estimate: the
+file's own size stands alone until the copy is made, then the real size joins
+it.
 
 - **The Convert dialog**: each before box ends with the source's size, each
   after box with the estimate for the choice made. It is worked out again
   whenever the choice changes, with the preview. A screen reader hears both
-  ("..., 31.42 MB, becomes ..., about 11.4 MB").
+  ("..., 31.42 MB, becomes ..., about 11.4 MB"). With no estimate, the after
+  box has no size line and the sentence ends at the copy's audio.
 - **The Convert page's list**: each file's size, at the right of its line.
 - **A batch's progress and History**: under each file, its size, an arrow, and
   the copy's: the estimate while it waits or converts, the real size once it is
-  done. A file left, refused or failed shows its own size only.
+  done. A file left, refused or failed shows its own size only, with no
+  arrow, and so does one with no estimate until its copy is made.
 - **A download's Convert control**: its tooltip's source and copy lines end
-  with the same sizes. The details popup's history and copies already list
+  with the same sizes, the copy's line with none where there is no estimate.
+  The details popup's history and copies already list
   each file's real size.
 
 The server sends what this needs on the summaries it already sent (see *API*):
@@ -493,12 +499,18 @@ ffmpeg arguments do (`ConversionRule.Arguments`):
 | MP3, AAC | Length x bitrate. Both are written at a set bitrate (`-b:a`), never by a quality setting, so there is no variable-bitrate case. An AAC adds the M4A's index, 4 bytes for each frame of 1024 samples. |
 | WAV, AIFF | Length x sample rate x channels x bit depth: plain PCM (`pcm_s16le`, `pcm_s24be` ...), 16 bits where the plan names no depth. |
 | FLAC, ALAC from a FLAC or an ALAC | The source's own size, scaled by the sample rate; where the depth comes down, the bits dropped come off each sample whole (they are mostly noise, which does not pack), and the copy is taken to be no less than 0.4 of its PCM size. The source's size already holds its tags and cover. An ALAC adds its index, 4 bytes for each frame of 4096 samples. |
-| FLAC, ALAC from a WAV or an AIFF | 0.6 of the copy's PCM size at 16 bits, 0.7 at 24: typical music. ffmpeg's FLAC and ALAC encoders came out within half a percent of each other, so they share the figures. |
+| FLAC, ALAC from anything else (a WAV, an AIFF, a lossy file, or a FLAC or an ALAC whose size or figures are not known) | None. The copy shows its size once it is made. |
 
-To each but a copy sized from a packed source: 2 KB for a header and tags,
-and 150 KB where a cover is carried, a typical one, since a cover's size is
-not known before the copy is made. No estimate is shown where the length is
-not known.
+To an MP3, AAC, WAV or AIFF estimate: 2 KB for a header and tags, and 150 KB
+where a cover is carried, a typical one, since a cover's size is not known
+before the copy is made. No estimate is shown where the length is not known.
+
+A FLAC or an ALAC made from a file that is not itself packed gets no estimate
+because how small lossless packing makes a file depends on the music, and
+nothing in a file's summary says how well it will pack. A fixed typical share
+(0.6 of the PCM size at 16 bits, 0.7 at 24) was tried first: on 42 real
+tracks it was out by about 10% typically and by up to 41%, so it was removed
+rather than shown as if it were known.
 
 Measured on 2026-12-07 with three minutes of generated stereo (pink noise
 under a tone, swelling, each channel its own), converted with the server's
@@ -515,20 +527,17 @@ arguments, tags carried and no cover:
 | FLAC 16-bit 44.1 kHz | AIFF 16-bit 44.1 kHz | 30.28 MB | 30.28 MB | 0.0% |
 | FLAC 24-bit 96 kHz | AIFF 24-bit 48 kHz | 49.44 MB | 49.44 MB | 0.0% |
 | FLAC 24-bit 96 kHz | WAV 24-bit 96 kHz | 98.88 MB | 98.88 MB | 0.0% |
-| WAV 16-bit 44.1 kHz | FLAC 16-bit 44.1 kHz | 18.17 MB | 19.38 MB | -6.2% |
-| AIFF 24-bit 96 kHz | FLAC 24-bit 96 kHz | 69.22 MB | 76.46 MB | -9.5% |
-| AIFF 24-bit 96 kHz | ALAC 24-bit 48 kHz | 34.62 MB | 37.63 MB | -8.0% |
 | ALAC 16-bit 44.1 kHz | FLAC 16-bit 44.1 kHz | 19.44 MB | 19.38 MB | 0.3% |
 | FLAC 24-bit 96 kHz | FLAC 24-bit 48 kHz | 38.01 MB | 38.35 MB | -0.9% |
 | FLAC 24-bit 96 kHz | FLAC 16-bit 44.1 kHz | 19.78 MB | 20.18 MB | -2.0% |
-| WAV 16-bit 44.1 kHz | ALAC 16-bit 44.1 kHz | 18.18 MB | 19.44 MB | -6.5% |
 | FLAC 16-bit 44.1 kHz | ALAC 16-bit 44.1 kHz | 19.39 MB | 19.44 MB | -0.3% |
 | FLAC 24-bit 96 kHz | ALAC 24-bit 96 kHz | 76.03 MB | 75.64 MB | 0.5% |
 
-A FLAC or an ALAC made from plain PCM is the one guess: how well music packs
-varies from about half to three quarters of its PCM size, and noise, as here,
-packs worse than most music. A cover much larger or smaller than 150 KB moves
-a small lossy copy's estimate by a few percent.
+The same signal showed the fixed share's error before the real tracks did: a
+FLAC or an ALAC made from a WAV or an AIFF came out 6 to 10% larger than the
+share said (for example WAV 16-bit 44.1 kHz to FLAC, 18.17 MB estimated and
+19.38 MB real). Those copies now show no estimate. A cover much larger or
+smaller than 150 KB moves a small lossy copy's estimate by a few percent.
 
 ## Tests
 
@@ -547,7 +556,7 @@ conversion comes with tests for what it changes, in the file for its layer:
 | Server | `.../ConversionOptionsTests.cs`, `ConversionTargetRequestTests.cs`, `SourceAudioTests.cs` | Validation of the options, of a target asked for per request, and reading ffprobe's answer |
 | Server | `.../ConversionHistoryTests.cs` | A replace's step on real files (a profile's target, both files' readings), FLAC to ALAC to AIFF as two steps in order listed by the API, then removed with its file, record and history; a kept copy recorded with its path and readings, its `exists` as the file comes and goes; a copy in the conversion folder served by its entry and refused for anything else (another download, a replacement, a path outside, a gone file, retrieval off); removing a download keeps its copies' files; remove records nothing; the migration; the list's histories in one query; removing and pruning drop a download's history and no other |
 | Web | `src/web/src/lib/conversion.test.js` | Words and parts shown: before and after, what changed, the sentence a screen reader hears |
-| Web | `src/web/src/lib/conversionSize.test.js` | The copy's estimated size, for each kind of copy: MP3, AAC, WAV, AIFF, FLAC and ALAC from plain PCM and from a packed source, a lower rate or depth, a cover, too little to go on |
+| Web | `src/web/src/lib/conversionSize.test.js` | The copy's estimated size, for each kind of copy: MP3, AAC, WAV, AIFF, FLAC and ALAC from a packed source, none for a FLAC or an ALAC from plain PCM or from a source with no size, a lower rate or depth, a cover, too little to go on |
 | Web | `src/web/src/lib/conversionChoices.test.js` | Where each group starts (rule, saved choice, leave), what is offered (no lossless for lossy files, nothing above the files' own), saving and forgetting a choice |
 | Web | `src/web/src/components/Conversion/Conversion.test.jsx` | The dialog's parts, and the dialog mounted with the API mocked |
 | Web | `src/web/src/components/Conversion/ConvertDialog.test.jsx` | The dialog driven as a user would: where each group starts, switching ways, the selects' limits, Skip, Choose for each file, saving choices, what Convert sends, errors |

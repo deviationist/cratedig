@@ -710,6 +710,55 @@ describe('sizes', () => {
     );
   });
 
+  it('shows no estimate for a FLAC made of an AIFF, in the dialog or a tooltip', () => {
+    expect.hasAssertions();
+
+    // an AIFF as a source, and the FLAC planned of it
+    const source = { ...planned, size: 86_400_054 };
+    const copy = {
+      bitDepth: 24,
+      channels: 2,
+      description: 'FLAC, lossless, 24-bit, 48 kHz',
+      duration: 300,
+      format: 'flac',
+      lossless: true,
+      sampleRate: 48_000,
+    };
+    const bytes = (markup, side) =>
+      [...part(markup, side).querySelectorAll('.conversion-bytes')].map(
+        (element) => element.textContent,
+      );
+    const html = inList(
+      <PreviewRow
+        answer={{ ...answer, copy, copyName: '01 Track.flac', source }}
+        name="01 Track.aiff"
+      />,
+    );
+
+    expect(bytes(html, 'conversion-before')).toEqual(['82.4 MB']);
+    expect(bytes(html, 'conversion-after')).toEqual([]);
+    expect(html).not.toContain('about');
+    expect(html).not.toContain('NaN');
+    expect(part(html, 'conversion-sr').textContent).toBe(
+      'AIFF, lossless, 24-bit, 48 kHz, 82.4 MB, becomes FLAC, lossless, 24-bit, 48 kHz, as 01 Track.flac',
+    );
+
+    const pair = (made) =>
+      bytes(
+        renderToStaticMarkup(
+          <SourceAndCopy
+            copy={made}
+            source={source}
+          />,
+        ),
+        'conversion-pair',
+      );
+
+    // a row's tooltip: the source's size only, then the copy's real one
+    expect(pair(copy)).toEqual(['82.4 MB']);
+    expect(pair({ ...copy, size: 52_428_800 })).toEqual(['82.4 MB', '50 MB']);
+  });
+
   it('shows only the source size of a file that is left', () => {
     expect.hasAssertions();
 
