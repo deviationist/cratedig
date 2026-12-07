@@ -149,6 +149,12 @@ public sealed class DesktopSettings
     public int? KeepSearchesDays { get; set; }
 
     /// <summary>
+    ///     Whether closing the window leaves the app running in the notification area, so downloads, uploads and
+    ///     watched searches carry on. Off, closing the window quits the app as Quit does.
+    /// </summary>
+    public bool KeepRunning { get; set; } = true;
+
+    /// <summary>
     ///     Windows only: whether the notification area's note, that cratedig keeps running there when its window is
     ///     closed, has been shown. It is shown once.
     /// </summary>

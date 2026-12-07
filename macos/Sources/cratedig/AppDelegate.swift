@@ -35,7 +35,7 @@ import SwiftUI
 /// The app: starts the server, shows its UI, and stops the server when it quits.
 ///
 /// Closing the window leaves the app running in the menu bar, so downloads and the user's shares carry on; Quit, from
-/// the menu bar or with Command-Q, stops everything.
+/// the menu bar or with Command-Q, stops everything. With that turned off in Settings, closing the window quits too.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var paths: Paths!
@@ -92,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.onFiles = { [weak self] files in self?.convert(files) }
         makeStatusItem()
         handleTerminationSignal()
+        quitWhenWindowClosesIfChosen()
 
         window.show()
 
@@ -399,6 +400,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             apply: { [weak self] settings in self?.apply(settings) },
             accountChanged: { [weak self] settings in self?.settings = settings },
             appearanceChanged: { [weak self] appearance in self?.setAppearance(appearance) },
+            keepRunningChanged: { [weak self] keep in self?.setKeepRunning(keep) },
             openAdvanced: { [weak self] in self?.openAdvanced() },
             logOut: { [weak self] in self?.confirmLogOut() })
 
@@ -531,8 +533,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    // never by AppKit's own rule, which counts Settings and About as windows: see `quitWhenWindowClosesIfChosen`
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
+    }
+
+    /// With "Keep running in the menu bar" turned off in Settings, closing the main window quits, the way Quit does.
+    private func quitWhenWindowClosesIfChosen() {
+        NotificationCenter.default.addObserver(forName: .mainWindowClosed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                // settings that could not be read keep the app running, as a missing value does
+                guard let self, self.settings?.keepRunning == false else { return }
+                AppDelegate.quit()
+            }
+        }
+    }
+
+    private func setKeepRunning(_ keep: Bool) {
+        // as saved, so only this changes: Settings may hold edits not applied yet
+        guard var saved = DesktopSettings.load(from: paths.settingsFile) ?? settings else { return }
+        saved.keepRunning = keep
+        try? saved.save(to: paths.settingsFile)
+        settings.keepRunning = keep
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

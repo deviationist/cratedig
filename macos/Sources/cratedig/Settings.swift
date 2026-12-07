@@ -573,6 +573,10 @@ struct DesktopSettings: Codable, Equatable {
         case dark
     }
 
+    /// Whether closing the window leaves the app running in the menu bar, so downloads, uploads and watched searches
+    /// carry on. Off, closing the window quits the app as Quit does.
+    var keepRunning = true
+
     var hasAccount: Bool { !(soulseekUsername ?? "").isEmpty && !(soulseekPassword ?? "").isEmpty }
 
     init(port: Int, webUsername: String, webPassword: String, jwtKey: String) {
@@ -614,6 +618,7 @@ struct DesktopSettings: Codable, Equatable {
         keepSearchesDays = try c.decodeIfPresent(Int.self, forKey: .keepSearchesDays)
         // a value this version does not know is the Mac's own, rather than settings that do not read
         appearance = (try? c.decodeIfPresent(Appearance.self, forKey: .appearance)) ?? .system
+        keepRunning = try c.decodeIfPresent(Bool.self, forKey: .keepRunning) ?? true
     }
 
     static func loadOrCreate(at file: URL) throws -> DesktopSettings {

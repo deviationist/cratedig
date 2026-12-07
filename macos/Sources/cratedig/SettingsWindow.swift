@@ -85,9 +85,19 @@ final class SettingsModel: ObservableObject {
         }
     }
 
+    /// Applied as it is chosen too: it is about the app's window, and nothing the server does.
+    @Published var keepRunning: Bool {
+        didSet {
+            guard keepRunning != oldValue else { return }
+            saved.keepRunning = keepRunning
+            keepRunningChanged(keepRunning)
+        }
+    }
+
     let openAdvanced: () -> Void
     let logOut: () -> Void
     private let appearanceChanged: (DesktopSettings.Appearance) -> Void
+    private let keepRunningChanged: (Bool) -> Void
 
     let listenPort: Int
 
@@ -108,6 +118,7 @@ final class SettingsModel: ObservableObject {
         apply: @escaping (DesktopSettings) -> Void,
         accountChanged: @escaping (DesktopSettings) -> Void,
         appearanceChanged: @escaping (DesktopSettings.Appearance) -> Void,
+        keepRunningChanged: @escaping (Bool) -> Void,
         openAdvanced: @escaping () -> Void,
         logOut: @escaping () -> Void
     ) {
@@ -137,6 +148,8 @@ final class SettingsModel: ObservableObject {
         keepSearchesDays = settings.keepSearchesDays
         appearance = settings.appearance
         self.appearanceChanged = appearanceChanged
+        keepRunning = settings.keepRunning
+        self.keepRunningChanged = keepRunningChanged
         self.openAdvanced = openAdvanced
         self.logOut = logOut
         listenPort = settings.listenPort ?? Port.listenRange.lowerBound
@@ -480,6 +493,12 @@ private struct GeneralSettings: View {
                     Text("Dark").tag(DesktopSettings.Appearance.dark)
                 }
                 .pickerStyle(.segmented)
+            }
+
+            // what closing the window does: the app stays in the menu bar, or quits
+            Section("Window") {
+                Toggle("Keep running in the menu bar when the window is closed", isOn: $model.keepRunning)
+                Explanation("Downloads, uploads and watched searches carry on while the window is closed. Turned off, closing the window quits cratedig.")
             }
 
             // how long the lists keep what is finished: only the lists, no file is deleted

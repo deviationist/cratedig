@@ -181,6 +181,26 @@ public sealed class SettingsTests : IDisposable
         Assert.True(settings.ConversionEnabled);
         Assert.Empty(settings.Shares);
         Assert.Equal("system", settings.AppearanceChosen);
+        Assert.True(settings.KeepRunning);
+    }
+
+    [Fact]
+    public void Keeping_the_app_running_is_on_until_turned_off_and_stays_off_through_the_file()
+    {
+        var settings = DesktopSettings.LoadOrCreate(File, AllFree);
+        Assert.True(settings.KeepRunning);
+
+        settings.KeepRunning = false;
+        settings.Save(File);
+
+        using (var saved = JsonDocument.Parse(System.IO.File.ReadAllText(File)))
+        {
+            Assert.False(saved.RootElement.GetProperty("keepRunning").GetBoolean());
+        }
+
+        Assert.False(DesktopSettings.Load(File)!.KeepRunning);
+        Assert.False(DesktopSettings.Parse(Base + ", \"keepRunning\": false}").KeepRunning);
+        Assert.True(DesktopSettings.Parse(Base + ", \"keepRunning\": true}").KeepRunning);
     }
 
     [Theory]

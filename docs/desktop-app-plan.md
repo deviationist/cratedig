@@ -109,7 +109,8 @@ At launch the shell:
 4. Shows the web UI in a `WKWebView`. That is Safari's engine, which the phone
    version was already tested against.
 5. When the window closes, **destroys the web view**, so no UI polls, draws or
-   holds memory. The server keeps running in the menu bar. On Quit it stops the
+   holds memory. The server keeps running in the menu bar (unless Settings says
+   closing the window quits: see *Settings* below). On Quit it stops the
    server (SIGTERM, then waits). If the server crashes, the shell restarts it a
    few times with increasing pauses, then shows what went wrong.
 
@@ -293,7 +294,10 @@ goes is found and mostly fixed (see *Phase 0* → *Where the idle CPU goes*).
   and the source link), Edit (without it, copy and paste do nothing in a web
   view), View (Reload, and Back, greyed out where there is nowhere to go back
   to), Window; and a menu bar item (Open, Quit). Closing the window leaves the
-  app in the menu bar. No Forward: where to go next is chosen from the page's
+  app in the menu bar, unless "Keep running in the menu bar when the window is
+  closed" is turned off in Settings' General (`keepRunning` in `desktop.json`,
+  on when missing): then closing the window quits, the way Quit does. The menu
+  bar item and the Dock icon stay while the app runs either way. No Forward: where to go next is chosen from the page's
   own menu.
 - **Failures:** a server that stops after it was running is started again, three
   times in five minutes at most; one that fails while starting shows its last
@@ -522,14 +526,16 @@ folders needs Finder's picker and macOS's folder permissions.
   a moment. Opening Settings from the setup leaves the setup, as Not Now does.
   In tabs along the toolbar, as a Mac's settings have them (`SettingsTab`),
   each as wide as the widest (every item given all the labels to size for):
-  General (appearance, Open Advanced), Account, Sharing, Downloads, Conversion
+  General (appearance, whether closing the window leaves the app running in
+  the menu bar, Open Advanced), Account, Sharing, Downloads, Conversion
   (whether Convert is offered, converting each download as it finishes, what
   for: a DJ player or the user's rules, one section per rule with the file
   types it converts, the format and its ceilings, a type in one rule only;
   where copies go, the original, tags and cover; that nothing is raised is said
   once, at the top; `docs/audio-conversion.md`) and Network (the router
   port, slots and speed limits). One set of changes across the tabs, applied
-  together; the window reopens on the tab last open, and the account's banners
+  together (the appearance and keeping the app running are kept as they are
+  chosen instead: neither is the server's); the window reopens on the tab last open, and the account's banners
   open Account. The debug bridge's `POST /settings` opens a tab and returns a
   picture of it (not Account, which shows the account).
 - **Server change, additive:** `server.refusal` and `server.refusalReason` in the
@@ -1187,8 +1193,8 @@ project's changes do.
 
 ## Open decisions
 
-1. Closing the window: keep running in the menu bar (built that way, as
-   recommended) or quit?
+1. ~~Closing the window: keep running in the menu bar or quit?~~ Decided: the
+   user's choice, in Settings' General. It keeps running unless turned off.
 2. Oldest macOS version to support: this decides which Macs your friends can use.
 3. Is a Nicotine+ settings import worth it, or is a four-step setup enough?
 4. ~~**The search's cap of 250 users.**~~ Decided and built, for both profiles

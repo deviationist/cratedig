@@ -56,6 +56,7 @@ namespace Cratedig.Shell;
 /// <param name="Apply">The settings, saved: the server is started again with them.</param>
 /// <param name="AccountChanged">The settings, once an account was signed in with here.</param>
 /// <param name="AppearanceChanged">The appearance chosen: applied as it is chosen, not with Apply.</param>
+/// <param name="KeepRunningChanged">Whether closing the window leaves the app running: applied as it is chosen too.</param>
 /// <param name="OpenAdvanced">The server's own settings page, in the main window.</param>
 /// <param name="LogOut">Asks, then forgets the account.</param>
 internal sealed record SettingsHost(
@@ -65,6 +66,7 @@ internal sealed record SettingsHost(
     Action<DesktopSettings> Apply,
     Action<DesktopSettings> AccountChanged,
     Action<string> AppearanceChanged,
+    Action<bool> KeepRunningChanged,
     Action OpenAdvanced,
     Action LogOut);
 
@@ -388,6 +390,19 @@ internal sealed partial class SettingsWindow : Window
                         draft.Appearance = appearance;
                         host.AppearanceChanged(appearance);
                     })),
+
+            // what closing the window does: the app stays in the notification area, or quits
+            Ui.Section(
+                "Window",
+                Ui.Check("Keep running in the notification area when the window is closed", saved.KeepRunning, on =>
+                {
+                    // applied as it is chosen, as the appearance is: it is about the app's window, and nothing the
+                    // server does
+                    saved.KeepRunning = on;
+                    draft.KeepRunning = on;
+                    host.KeepRunningChanged(on);
+                }),
+                Ui.Explanation("Downloads, uploads and watched searches carry on while the window is closed. Turned off, closing the window quits cratedig.")),
 
             // how long the lists keep what is finished: only the lists, no file is deleted
             Ui.Section(

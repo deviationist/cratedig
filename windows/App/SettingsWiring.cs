@@ -154,6 +154,7 @@ internal sealed partial class AppShell
                     }
                 },
                 AppearanceChanged: SetAppearance,
+                KeepRunningChanged: SetKeepRunning,
                 OpenAdvanced: OpenAdvanced,
                 LogOut: ConfirmLogOut);
 
@@ -207,6 +208,25 @@ internal sealed partial class AppShell
 
         settings.Appearance = appearance;
         SettingsTheme.Apply(appearance);
+    }
+
+    // ---- closing the window ----
+
+    private void SetKeepRunning(bool keep)
+    {
+        // as saved, so only this changes: Settings may hold edits not applied yet
+        var saved = DesktopSettings.Load(paths.SettingsFile) ?? settings.Copy();
+        saved.KeepRunning = keep;
+        try
+        {
+            saved.Save(paths.SettingsFile);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            ShellLog.Write($"could not keep the choice to keep running: {e.Message}");
+        }
+
+        settings.KeepRunning = keep;
     }
 
     // ---- log out ----

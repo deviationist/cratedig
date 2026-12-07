@@ -79,12 +79,12 @@ why. File names are the Mac's, in `macos/Sources/cratedig/`.
 | Restart after a crash, three times in five minutes; failures shown with the last lines | Carried over | Same rules. |
 | Fixed UI port (5030 when free), web login, JWT key in `desktop.json` | Carried over | The port check binds as the server would, which also catches ranges Windows reserves for Hyper-V and WSL (bind refused although nothing listens). |
 | The window logged in: token into `sessionStorage` before any script | Carried over: `CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync` | Same injected line, with `window.cratedigShell` for Windows (see *The page's contract*). |
-| Closing the window destroys the web view; the server keeps running | Carried over: the WebView2 control is disposed; WebView2's browser process ends shortly after the last view goes | To measure as the Mac's Phase 0 did: memory with the window open and closed. |
+| Closing the window destroys the web view; the server keeps running | Carried over: the WebView2 control is disposed; WebView2's browser process ends shortly after the last view goes | To measure as the Mac's Phase 0 did: memory with the window open and closed. With "Keep running in the notification area when the window is closed" turned off in Settings' General (`keepRunning` in `desktop.json`, on when missing), closing the window quits the app as Quit does, on both. |
 | Only the UI opens in the window; other sites go to the browser; `data:`, `blob:`, `file:` not opened | Carried over: `NavigationStarting` and `NewWindowRequested` cancel anything not at the server's scheme, host and port; `http`, `https` and `mailto` go to the default handler through `ShellExecute` | |
 | Page messages listened to from the main frame and the server's origin only | Carried over: `CoreWebView2.WebMessageReceived` fires for the top-level document only (frames have their own event, never subscribed); `e.Source` checked against the server's origin | |
 | Alerts, confirms and the page's own file input | Carried over: WebView2 shows its own dialogs; `ScriptDialogOpening` replaces them with the shell's if they look out of place | |
 | Web content process crash: reload | Carried over: `ProcessFailed`, reload | |
-| Menu bar item (Open, Settings, Quit, status lines) | Windows equivalent: a notification area icon (`System.Windows.Forms.NotifyIcon`) with the same menu and the two status lines; left click opens the window | Windows 11 puts new icons in the overflow. The first time the window is closed, a notification says once that cratedig keeps running there. |
+| Menu bar item (Open, Settings, Quit, status lines) | Windows equivalent: a notification area icon (`System.Windows.Forms.NotifyIcon`) with the same menu and the two status lines; left click opens the window | Windows 11 puts new icons in the overflow. The first time the window is closed, a notification says once that cratedig keeps running there (not when closing the window quits: see the row on closing the window). |
 | App menu, Edit, View, Window menus | Mostly left out: Windows apps of this kind have no menu bar, and the page has its own menu | About and Check for Updates move to the notification area menu and Settings' General. Copy and paste work in WebView2 without a menu. |
 | Go menu, ⌘1 to ⌘9 | Carried over as Ctrl+1 to Ctrl+9, with no menu | Handled in the shell (WebView2's accelerator key event), with the browser's own accelerators off (`AreBrowserAcceleratorKeysEnabled = false`: no print, no browser find, no developer tools). |
 | ⌘F Find, ⌘, Settings, Reload, Back | Carried over as Ctrl+F, Ctrl+comma, F5 and Ctrl+R, Alt+Left | |
@@ -1619,6 +1619,14 @@ listens, and the setup's sharing screen says so beforehand.
   Sent even though the user was looking at the window a moment ago. A flag
   in `desktop.json` (`trayNoticeShown`) keeps it to once. Where
   notifications are off, nothing is shown and the flag is still set.
+- Whether the app stays there is the user's choice: Settings' General,
+  "Keep running in the notification area when the window is closed"
+  (`keepRunning` in `desktop.json`; on when the file has no value). It is
+  kept as it is chosen, not with Apply, as the appearance is. Turned off,
+  closing the window goes through Quit: the server is stopped, then the
+  app ends, and the notice above is not sent. The icon stays while the app
+  runs either way. Minimizing still goes to the taskbar, and the app does
+  not start with Windows: neither is built.
 - Windows remembers where the user put the icon by the icon's GUID, or,
   for an icon without one (`NotifyIcon` sets none), by a guess from the
   executable's path and the icon's id. The path stays across updates, so
