@@ -59,10 +59,21 @@
   font-size: 0.9em;
 }
 
+.compare-member-facts,
 .compare-member-length {
   color: var(--slskd-color-subtle, rgba(0, 0, 0, 0.6));
   flex: none;
   font-variant-numeric: tabular-nums;
+}
+
+.compare-member-facts {
+  font-size: 0.9em;
+}
+
+/* the row's analysis badge, as text: nothing opens from inside the dialog */
+.compare-member-quality {
+  cursor: default;
+  flex: none;
 }
 
 .compare-line {

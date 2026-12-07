@@ -224,6 +224,35 @@ public class ProfilesTests
         Assert.Equal(1, options.Player.Analysis.Builtin.Concurrency);
         Assert.True(options.Transfers.Conversion.Enabled);
         Assert.False(options.Transfers.Conversion.OnCompletion);
+        Assert.Equal("builtin", options.Transfers.Compare.Source);
+        Assert.True(options.Transfers.Compare.UsesBuiltin);
+        Assert.False(options.Transfers.Compare.UsesProvider);
+    }
+
+    [Fact]
+    public void Compare_is_off_on_a_server_that_does_not_ask_for_it_and_can_be_turned_off_on_the_desktop()
+    {
+        var server = Bind(new ConfigurationBuilder()
+            .AddDefaultValues(typeof(slskd.Options))
+            .AddProfilePreset(Profiles.Server, Section));
+
+        Assert.Null(server.Transfers.Compare.Source);
+        Assert.Equal("off", server.Transfers.Compare.EffectiveSource);
+
+        var asked = Bind(new ConfigurationBuilder()
+            .AddDefaultValues(typeof(slskd.Options))
+            .AddProfilePreset(Profiles.Server, Section)
+            .AddInMemoryCollection(new Dictionary<string, string> { ["slskd:transfers:compare:source"] = "builtin" }));
+
+        Assert.True(asked.Transfers.Compare.UsesBuiltin);
+
+        var desktop = Bind(new ConfigurationBuilder()
+            .AddDefaultValues(typeof(slskd.Options))
+            .AddProfilePreset(Profiles.Desktop, Section)
+            .AddInMemoryCollection(new Dictionary<string, string> { ["slskd:transfers:compare:source"] = "off" }));
+
+        Assert.False(desktop.Transfers.Compare.UsesBuiltin);
+        Assert.False(desktop.Transfers.Compare.UsesProvider);
     }
 
     [Fact]

@@ -2,6 +2,7 @@ import {
   arrange,
   clock,
   compareWhy,
+  factsOf,
   isComparable,
   isEnabled,
   MAXIMUM_FILES,
@@ -15,6 +16,16 @@ const done = (name, extra = {}) => ({
   localFilename: `/downloads/Album/${name}`,
   state: 'Completed, Succeeded',
   ...extra,
+});
+
+describe('factsOf', () => {
+  it('names the format and the size, and leaves out what a row does not say', () => {
+    expect(factsOf(done('01 Track.flac', { size: 51_234_567 }))).toBe(
+      'FLAC · 48.9 MB',
+    );
+    expect(factsOf(done('01 Track.mp3'))).toBe('MP3');
+    expect(factsOf({})).toBe('');
+  });
 });
 
 describe('isEnabled', () => {

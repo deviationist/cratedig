@@ -114,6 +114,7 @@ The **preset** holds defaults suited to the desktop. Each is an ordinary option,
 | `web.default_table_view`                        | `true`                               | Results and transfers start in the Table View               |
 | `searches.search_again`                         | `rerun`                              | Search Again runs the search in place: one row per search   |
 | `player.analysis.source`                        | `builtin`                            | Track analysis with the ffmpeg the app carries; it needs nothing else |
+| `transfers.compare.source`                      | `builtin`                            | Compare is offered, judged by slskd's own comparer with the same ffmpeg; nothing is compared until asked |
 | `player.analysis.builtin.write_bpm`             | `true`                               | The measured BPM goes into the tags of downloads that have none, for the DJ software that reads them; the files are the user's own |
 | `transfers.conversion.enabled`                  | `true`                               | The app is for DJs: Convert is offered (nothing converts by itself; `on_completion` stays off) |
 | `player.originals`                              | `flac,wav,mp3,ogg,opus,aiff,aif,m4a` | The Mac's web view plays AIFF and M4A as they are           |
@@ -810,16 +811,27 @@ on the next page load, without a restart.
 
 *Compare* on the Downloads page says which of the ticked finished downloads are the same track, judged from the audio rather than the names: two copies
 called "Mix" and "Remix" may be one recording renamed, or two different things.  It is **off by default**, because every comparison decodes several
-files.  `source` turns it on, and says what compares:
+files, and **on, with the built-in comparer, in the `desktop` [profile](#profiles)**.  `source` turns it on, and says what compares:
 
 | `source` | What compares |
 | -------- | ------------- |
 | `off` | Nothing; the button is not drawn. |
-| `builtin` | slskd's own comparer, on this machine: one decode per file, every pair scored. |
+| `builtin` | slskd's own comparer, on this machine: one decode per file, every pair scored. It needs only ffmpeg, which the Docker image and the desktop app both carry. |
 | `provider` | An external service under `provider` below, over the contract in [transfers-compare-provider.md](transfers-compare-provider.md). |
 
 Left unset, `enabled` decides, as it did before there was a choice: `enabled: true` means `provider`.  Either way the answer is the same document, and
 at most 10 downloads are compared at once.
+
+To turn Compare on in a Docker deployment with nothing else to set up, add one line: `SLSKD_COMPARE_SOURCE=builtin` in the container's environment, or
+`source: builtin` in the YAML below.  A deployment that sets neither is as it was: no button.
+
+The dialog groups the copies that are one track and says how each differs from the first (how well it matches, longer or shorter, a later start, louder
+or quieter, a drift in speed).  Beside each copy it shows its format, its size, its length and a play button, and its analysis verdict where
+[audio analysis](#audio-analysis) is on, which is what tells two copies of one track apart when one is to be kept.  A file with under 10 seconds of audio
+is listed as too short to compare.
+
+The built-in comparer stores nothing.  An answer is held in memory for five minutes for the dialog that asked, and what each file was reduced to is held
+for five minutes after it was last used (about 40 MB at most), so ticking one more copy and comparing again decodes only the new one.
 
 `roots` work as the [analysis provider](#audio-analysis)'s do: a file is named to the provider as one of these names plus a path relative to it, and the
 provider holds the same names mapped to its own mounts.  The built-in comparer reads the files where they are and needs none.
@@ -827,6 +839,7 @@ provider holds the same names mapped to its own mounts.  The built-in comparer r
 | Command-Line | Environment Variable | Description                                                       |
 | ------------ | -------------------- | ----------------------------------------------------------------- |
 | `--compare`  | `SLSKD_COMPARE`      | Offer Compare on finished downloads, judged by the compare provider (when `source` is unset) |
+| `--compare-source` | `SLSKD_COMPARE_SOURCE` | What judges Compare: `off`, `builtin` (slskd's own comparer) or `provider`. Unset by default; `builtin` in the `desktop` profile |
 
 #### **YAML**
 ```yaml

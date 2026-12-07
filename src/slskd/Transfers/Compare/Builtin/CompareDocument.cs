@@ -42,7 +42,8 @@ using slskd.Player.Builtin;
 ///     A file in a comparison: its features, or nothing where it could not be read.
 /// </summary>
 /// <param name="Features">The features, or null.</param>
-public record ComparedFile(Features Features)
+/// <param name="Note">Why it could not be read, where that is worth saying; otherwise <see cref="CompareDocument.Unreadable"/>.</param>
+public record ComparedFile(Features Features, string Note = null)
 {
     public bool Readable => Features is not null;
 }
@@ -63,6 +64,9 @@ public static class CompareDocument
 {
     /// <summary>What a file that could not be read is called, whatever the reason.</summary>
     public const string Unreadable = "could not be read";
+
+    /// <summary>What a file with less audio than one section is called: it was read, and there is not enough of it.</summary>
+    public const string TooShort = "too short to compare: under 10 seconds of audio";
 
     /// <summary>A match this close is the same recording beyond reasonable doubt: copies of one file measured
     /// 0.962-1.000.</summary>
@@ -93,7 +97,7 @@ public static class CompareDocument
                     ["lead_s"] = f.Features.LeadSeconds,
                     ["tail_s"] = f.Features.TailSeconds,
                 }
-                : new Dictionary<string, object> { ["readable"] = false, ["note"] = Unreadable }).ToList(),
+                : new Dictionary<string, object> { ["readable"] = false, ["note"] = f.Note ?? Unreadable }).ToList(),
             ["groups"] = together.Select(g => new Dictionary<string, object>
             {
                 ["files"] = g,
