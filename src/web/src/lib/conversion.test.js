@@ -8,6 +8,7 @@ import {
   convert,
   convertedIds,
   copyQualityOf,
+  copySizeOf,
   describeBatch,
   describeDuration,
   describeRefusedPaths,
@@ -23,6 +24,8 @@ import {
   profiles,
   qualityOf,
   rowsOfFiles,
+  sizeWords,
+  sourceSizeWords,
   spokenPreview,
   typeLabel,
   typesOf,
@@ -252,6 +255,79 @@ describe('audioWords, changesOf and spokenPreview', () => {
     );
     expect(spokenPreview({ outcome: null, reason: 'its file is gone' })).toBe(
       'Cannot be converted: its file is gone',
+    );
+  });
+});
+
+describe('sizes', () => {
+  const source = {
+    bitDepth: 16,
+    channels: 2,
+    duration: 300,
+    format: 'flac',
+    lossless: true,
+    sampleRate: 44_100,
+    size: 32_945_625,
+  };
+  const copy = {
+    bitrate: 320,
+    channels: 2,
+    duration: 300,
+    format: 'mp3',
+    lossless: false,
+    sampleRate: 44_100,
+  };
+
+  it('says a size as every other size on the page is said', () => {
+    expect.hasAssertions();
+
+    expect(sizeWords(32_945_625)).toBe('31.42 MB');
+    expect(sizeWords(0)).toBeNull();
+    expect(sizeWords(undefined)).toBeNull();
+    expect(sourceSizeWords(source)).toBe('31.42 MB');
+    // a summary with no size: the size the caller has for the file
+    expect(sourceSizeWords({ format: 'flac' }, 1_048_576)).toBe('1 MB');
+    expect(sourceSizeWords(undefined, undefined)).toBeNull();
+  });
+
+  it('marks a copy not made yet as an estimate, and one made as its real size', () => {
+    expect.hasAssertions();
+
+    // 300 s at 320 kbps, and a little for tags
+    expect(copySizeOf({ copy, source })).toStrictEqual({
+      bytes: 12_002_048,
+      estimated: true,
+      words: 'about 11.4 MB',
+    });
+    expect(
+      copySizeOf({ copy: { ...copy, size: 12_345_678 }, source }),
+    ).toStrictEqual({
+      bytes: 12_345_678,
+      estimated: false,
+      words: '11.77 MB',
+    });
+    // no copy, or nothing to estimate from: nothing said
+    expect(copySizeOf({ copy: null, source })).toBeNull();
+    expect(
+      copySizeOf({ copy: { ...copy, duration: null }, source: {} }),
+    ).toBeNull();
+  });
+
+  it('says both sizes to a screen reader, each after its audio', () => {
+    expect.hasAssertions();
+
+    expect(spokenPreview({ copy, outcome: 'convert', source })).toBe(
+      'FLAC, lossless, 16-bit, 44.1 kHz, 31.42 MB, becomes MP3, lossy, 320 kbps, 44.1 kHz, about 11.4 MB',
+    );
+    expect(
+      spokenPreview({
+        copy: null,
+        outcome: 'leave',
+        reason: 'no rule converts FLAC',
+        source,
+      }),
+    ).toBe(
+      'FLAC, lossless, 16-bit, 44.1 kHz, 31.42 MB, left as it is: no rule converts FLAC',
     );
   });
 });

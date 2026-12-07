@@ -46,7 +46,13 @@ using slskd.Player;
 /// <param name="Id">The id it is converted by, in place of a download's.</param>
 /// <param name="Path">Its absolute path.</param>
 /// <param name="Name">Its name.</param>
-public record ConversionFile(Guid Id, string Path, string Name);
+public record ConversionFile(Guid Id, string Path, string Name)
+{
+    /// <summary>
+    ///     Gets its size in bytes, as it was when it was registered, or null where it could not be read.
+    /// </summary>
+    public long? Size { get; init; }
+}
 
 /// <summary>
 ///     A path that was not registered, and why.
@@ -241,10 +247,22 @@ public class ConversionFiles
             return entry.File;
         }
 
-        var file = new ConversionFile(Guid.NewGuid(), path, Path.GetFileName(path));
+        var file = new ConversionFile(Guid.NewGuid(), path, Path.GetFileName(path)) { Size = SizeOf(path) };
         Entries[file.Id] = new Entry(file, now, Interlocked.Increment(ref registered));
         Ids[path] = file.Id;
         return file;
+    }
+
+    private static long? SizeOf(string path)
+    {
+        try
+        {
+            return new FileInfo(path).Length;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     private void Forget(ConversionFile file)

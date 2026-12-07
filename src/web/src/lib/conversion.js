@@ -1,8 +1,10 @@
 import api from './api';
 import { currentExtensionOf } from './conversionHistory';
+import { estimateCopySize } from './conversionSize';
 import { PLAYABLE } from './player/rows';
 import * as transfers from './transfers';
 import {
+  formatBytes,
   formatDate,
   formatHourMinute,
   formatWhen,
@@ -130,6 +132,55 @@ export const audioWords = (summary, quality) => {
     : '';
 };
 
+const isSize = (bytes) =>
+  typeof bytes === 'number' && Number.isFinite(bytes) && bytes > 0;
+
+/**
+ * A file's size as the page shows it ("31.42 MB"), with the helper every
+ * other size on the page uses.
+ * @param {number} [bytes] - The size, in bytes.
+ * @returns {string|null} The words, or null where there is no size.
+ */
+export const sizeWords = (bytes) => (isSize(bytes) ? formatBytes(bytes) : null);
+
+/**
+ * A source's size, in words: the summary's own, or else the size the caller
+ * already has for the file (a registered file's).
+ * @param {object} [source] - The source's summary.
+ * @param {number} [known] - The file's size from elsewhere, in bytes.
+ * @returns {string|null} The words, or null where there is no size.
+ */
+export const sourceSizeWords = (source, known) =>
+  sizeWords(isSize(source?.size) ? source.size : known);
+
+/**
+ * A copy's size: its real one once it is made (the server then sends it),
+ * and until then an estimate, marked as one ("about 9.8 MB"; see
+ * `lib/conversionSize.js` for how).
+ * @param {object} params
+ * @param {object} [params.copy] - The copy's summary.
+ * @param {object} [params.source] - The source's summary.
+ * @returns {{bytes: number, estimated: boolean, words: string}|null} The
+ * size, or null where there is no copy or too little to estimate from.
+ */
+export const copySizeOf = ({ copy, source } = {}) => {
+  if (!copy) return null;
+
+  if (isSize(copy.size)) {
+    return {
+      bytes: copy.size,
+      estimated: false,
+      words: formatBytes(copy.size),
+    };
+  }
+
+  const bytes = estimateCopySize({ copy, source });
+
+  return isSize(bytes)
+    ? { bytes, estimated: true, words: `about ${formatBytes(bytes, 1)}` }
+    : null;
+};
+
 /**
  * Which of a copy's parts differ from its source's, so the page can show at a
  * glance what converting changes.
@@ -181,20 +232,27 @@ export const verdictOf = (answer) => {
   }
 };
 
+const withSize = (words, size) => (size ? `${words}, ${size}` : words);
+
 /**
  * One preview in words, before and then after, as a screen reader says it:
  * "AIFF, lossless, 24-bit, 44.1 kHz, becomes MP3, lossy, 320 kbps, 44.1 kHz",
- * or the source and why it is left or refused.
+ * or the source and why it is left or refused. Each side ends with its size
+ * where there is one: "..., 31.42 MB, becomes ..., about 9.8 MB".
  * @param {object} answer - One of the server's previews.
  * @returns {string} The words.
  */
 export const spokenPreview = (answer) => {
   const verdict = verdictOf(answer);
-  const before = audioWords(answer?.source);
+  const audio = audioWords(answer?.source);
+  const before = audio && withSize(audio, sourceSizeWords(answer?.source));
   const after =
     verdict.kind === 'convert'
       ? answer.copy
-        ? `becomes ${audioWords(answer.copy, copyQualityOf(answer))}`
+        ? `becomes ${withSize(
+            audioWords(answer.copy, copyQualityOf(answer)),
+            copySizeOf(answer)?.words,
+          )}`
         : 'is converted'
       : `${verdict.title.toLowerCase()}: ${verdict.reason}`;
 

@@ -227,6 +227,92 @@ describe('ConvertFiles', () => {
     ).toBe('Conversion failed: Invalid data found');
   });
 
+  describe('sizes', () => {
+    const source = {
+      bitDepth: 16,
+      channels: 2,
+      duration: 300,
+      format: 'flac',
+      lossless: true,
+      sampleRate: 44_100,
+      size: 32_945_625,
+    };
+    const copy = {
+      bitrate: 320,
+      channels: 2,
+      duration: 300,
+      format: 'mp3',
+      lossless: false,
+      sampleRate: 44_100,
+    };
+
+    // eslint-disable-next-line unicorn/consistent-function-scoping
+    const sizesOf = (file) => {
+      act(() => {
+        ReactDOM.render(
+          <ul>
+            <ProgressRow file={file} />
+          </ul>,
+          container,
+        );
+      });
+
+      return (
+        container.querySelector('.conversion-progress-sizes')?.textContent ??
+        null
+      );
+    };
+
+    it('shows the source size while a file waits, from when it was registered', () => {
+      expect.hasAssertions();
+      expect(
+        sizesOf({
+          conversion: { state: 'queued' },
+          id: 'a',
+          name: 'A.flac',
+          size: 32_945_625,
+        }),
+      ).toBe('31.42 MB');
+    });
+
+    it('shows an estimate of the copy while it converts, and its real size once made', () => {
+      expect.hasAssertions();
+      expect(
+        sizesOf({
+          conversion: { copy, progress: 0.4, source, state: 'converting' },
+          id: 'a',
+          name: 'A.flac',
+        }),
+      ).toBe('31.42 MBabout 11.4 MB');
+      expect(
+        sizesOf({
+          conversion: {
+            copy: { ...copy, size: 12_345_678 },
+            output: '/Out/A.mp3',
+            source,
+            state: 'done',
+          },
+          id: 'a',
+          name: 'A.flac',
+        }),
+      ).toBe('31.42 MB11.77 MB');
+    });
+
+    it('shows no copy size for a file that failed, and nothing with no size at all', () => {
+      expect.hasAssertions();
+      expect(
+        sizesOf({
+          conversion: { copy, message: 'x', source, state: 'failed' },
+          id: 'a',
+          name: 'A.flac',
+        }),
+      ).toBe('31.42 MB');
+      expect(
+        sizesOf({ conversion: { state: 'queued' }, id: 'a', name: 'A.flac' }),
+      ).toBeNull();
+    });
+  });
+
   describe('showing files in Finder', () => {
     const done = {
       conversion: { output: '/Out/A.aiff', state: 'done' },

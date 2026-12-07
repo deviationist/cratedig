@@ -105,6 +105,11 @@ public record ConversionFilesResponse(List<ConversionFile> Files, List<Conversio
 public record ConversionFileResponse(Guid Id, string Path, string Name, ConversionStatus Conversion, bool OriginalExists, bool? CopyExists)
 {
     /// <summary>
+    ///     Gets the file's size in bytes, as it was when it was registered, or null where it could not be read.
+    /// </summary>
+    public long? Size { get; init; }
+
+    /// <summary>
     ///     The file's entry, with whether its original and its copy are still there.
     /// </summary>
     /// <param name="file">The registered file.</param>
@@ -117,7 +122,10 @@ public record ConversionFileResponse(Guid Id, string Path, string Name, Conversi
             file.Name,
             status,
             System.IO.File.Exists(file.Path),
-            string.IsNullOrEmpty(status?.Output) ? null : System.IO.File.Exists(status.Output));
+            string.IsNullOrEmpty(status?.Output) ? null : System.IO.File.Exists(status.Output))
+        {
+            Size = file.Size,
+        };
 }
 
 /// <summary>

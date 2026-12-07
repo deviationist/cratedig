@@ -412,7 +412,7 @@ public class ConversionService
             target ??= ConversionTarget.Of(conversion);
             var plan = ConversionRule.Decide(source, target);
 
-            status = Set(id, status with { Source = AudioSummary.Of(source), Copy = plan.Copy });
+            status = Set(id, status with { Source = AudioSummary.Of(source), Copy = plan.CopyOf(source) });
 
             if (plan.Outcome == ConversionOutcomes.Leave)
             {
@@ -484,7 +484,9 @@ public class ConversionService
             var message = $"{plan.Copy.Description}, {plan.Reason}; {settled}";
 
             Log.Information("Converted {What} {Id} to {Output}: {Message}", download is null ? "file" : "download", id, output, message);
-            return Set(id, status with { State = ConversionStates.Done, Message = message, Output = output });
+
+            // the copy's real size, from the probe that checked it, in place of the page's estimate
+            return Set(id, status with { State = ConversionStates.Done, Message = message, Output = output, Copy = status.Copy with { Size = made.Size } });
         }
         catch (Exception ex) when (ex is MediaToolException or IOException or UnauthorizedAccessException or UnauthorizedException or ArgumentException)
         {
@@ -547,7 +549,7 @@ public class ConversionService
                 // audio the decision could not read (no rate or channels) has no summary worth showing: "0 kHz" is not a reading
                 var readable = source is not null && source.SampleRate > 0 && source.Channels > 0;
 
-                previews.Add(new ConversionPreview(id, plan.Outcome, plan.Reason, readable ? AudioSummary.Of(source) : null, plan.Copy) { CopyName = name });
+                previews.Add(new ConversionPreview(id, plan.Outcome, plan.Reason, readable ? AudioSummary.Of(source) : null, plan.CopyOf(source)) { CopyName = name });
             }
             catch (MediaToolException ex)
             {

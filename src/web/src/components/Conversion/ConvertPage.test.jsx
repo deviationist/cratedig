@@ -112,6 +112,24 @@ describe('ConvertPage', () => {
     expect(document.body.querySelector('.conversion-dialog')).toBeNull();
   });
 
+  it('shows the size of each listed file, where the server says it', async () => {
+    expect.hasAssertions();
+
+    await render();
+    await act(async () =>
+      window.cratedigConvertFiles({
+        files: [{ ...ONE, size: 32_945_625 }, TWO],
+        refused: [],
+      }),
+    );
+
+    expect(
+      [...document.body.querySelectorAll('.convert-list-size')].map(
+        (each) => each.textContent,
+      ),
+    ).toStrictEqual(['31.42 MB']);
+  });
+
   it('takes a file off the list, and opens the dialog with the rest', async () => {
     expect.hasAssertions();
 

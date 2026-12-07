@@ -669,6 +669,106 @@ describe('SourceAndCopy', () => {
   });
 });
 
+describe('sizes', () => {
+  // five minutes of stereo: the source's own size, and what the copy's is
+  // estimated from
+  const sized = {
+    ...flac,
+    channels: 2,
+    duration: 300,
+    size: 180 * 1_024 * 1_024,
+  };
+  const planned = { ...aiff, channels: 2, duration: 300 };
+  const answer = {
+    copy: planned,
+    copyName: '01 Track.aiff',
+    id: 'a',
+    outcome: 'convert',
+    reason: 'Pioneer DJ XDJ-RX2 does not play FLAC',
+    source: sized,
+  };
+
+  it('shows the source size before and an estimate of the copy after', () => {
+    expect.hasAssertions();
+
+    const html = inList(
+      <PreviewRow
+        answer={answer}
+        name="01 Track.flac"
+      />,
+    );
+    const sizes = (side) =>
+      [...part(html, side).querySelectorAll('.conversion-bytes')].map(
+        (element) => element.textContent,
+      );
+
+    expect(sizes('conversion-before')).toEqual(['180 MB']);
+    // 300 s x 48 kHz x 2 channels x 3 bytes, marked as an estimate
+    expect(sizes('conversion-after')).toEqual(['about 82.4 MB']);
+    expect(part(html, 'conversion-sr').textContent).toBe(
+      'FLAC, lossless, 24-bit, 96 kHz, 180 MB, becomes AIFF, lossless, 24-bit, 48 kHz, about 82.4 MB, as 01 Track.aiff',
+    );
+  });
+
+  it('shows only the source size of a file that is left', () => {
+    expect.hasAssertions();
+
+    const html = inList(
+      <PreviewRow
+        answer={{
+          copy: null,
+          id: 'a',
+          outcome: 'leave',
+          reason: 'it plays it as it is',
+          source: sized,
+        }}
+        name="01 Track.flac"
+      />,
+    );
+
+    expect(part(html, 'conversion-before').textContent).toContain('180 MB');
+    expect(part(html, 'conversion-after').textContent).toBe('Left as it is');
+  });
+
+  it('shows no size where the server sends none', () => {
+    expect.hasAssertions();
+
+    const html = inList(
+      <PreviewRow
+        answer={{ ...answer, copy: aiff, source: flac }}
+        name="01 Track.flac"
+      />,
+    );
+
+    expect(html).not.toContain('conversion-bytes');
+  });
+
+  it('shows the real size of a copy once it is made, in a row tooltip', () => {
+    expect.hasAssertions();
+
+    const sizes = (copy) =>
+      [
+        ...part(
+          renderToStaticMarkup(
+            <SourceAndCopy
+              copy={copy}
+              source={sized}
+            />,
+          ),
+          'conversion-pair',
+        ).querySelectorAll('.conversion-bytes'),
+      ].map((element) => element.textContent);
+
+    // while it converts: an estimate
+    expect(sizes(planned)).toEqual(['180 MB', 'about 82.4 MB']);
+    // once made: what the server read of the copy
+    expect(sizes({ ...planned, size: 86_400_512 })).toEqual([
+      '180 MB',
+      '82.4 MB',
+    ]);
+  });
+});
+
 describe('PreviewRow', () => {
   const converted = {
     copy: aiff,
