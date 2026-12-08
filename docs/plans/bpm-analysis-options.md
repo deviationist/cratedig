@@ -69,12 +69,12 @@ neither target is untried for the analysis crates.
 cratedig is a Mac app (Windows planned) that other people install. So:
 
 - the analysis runs **inside the app**, on the user's machine, with nothing for
-  the user to install and no dependence on an installed `rb`, on media-bridge
-  or on any network service;
+  the user to install and no dependence on an installed `rb`, on an external
+  analysis provider or on any network service;
 - **one analysis code base.** The tempo code is rbxport's `rbl-analysis`, kept
   current through rbx-sdk, which already tracks upstream (mirror, nightly
   canary, golden compare). cratedig is **one more consumer** of rbx-sdk beside
-  rb-cli and media-bridge. No hand-made copy of the algorithm;
+  rb-cli. No hand-made copy of the algorithm;
 - macOS arm64 now, maybe x64, Windows x64 later; licence-clean to give away.
 
 ## What exists today
@@ -241,7 +241,7 @@ What is **automatic (A)**, what needs **a person (P)**:
    `RBX_SDK_TAG=` in `rbx-sdk.env`, declared in `rbx-sdk.consumer`; that PR's
    CI is its gate. The release workflow builds `rbx-analyze` for osx-arm64
    from that tag on the `macos-15` runner. rb-cli is bumped by the same
-   script; media-bridge joins when it pins a tag.
+   script.
 5. **cratedig's own guard.** (A) A test runs the freshly built helper over
    cratedig's **fixture audio** (generated click tracks at many tempos, drum &
    bass, a tempo change, silence, short files, in WAV, AIFF, FLAC, MP3 and
@@ -312,7 +312,7 @@ This is a reading of the texts, not legal advice.
    `"tempo": { "bpm": 128.0, "constant": true, "confidence": 1.0, "segments": [...] }`,
    absent when nothing was measured. A finding is a problem; a tempo is a
    fact. Documented in `player-analysis-provider.md` and the schema first;
-   media-bridge can send the same block from the same SDK.
+   an external provider can send the same block from the same SDK.
 2. **The built-in analyser** runs the helper after its own decode, at the
    lowest priority, with a 60 s timeout, puts the result in the
    document, and leaves `tempo` out on any failure without touching the rest.
@@ -350,8 +350,7 @@ cratedig.
    notices and the About line.
 6. **Pipeline**: the deploy key exists (`RBX_SDK_DEPLOY_KEY`); the scheduled
    bump workflow is replaced by rbx-sdk's `bump-consumers.sh` with cratedig's
-   `rbx-sdk.consumer` and one registry line in rbx-sdk; media-bridge joins
-   when it pins a tag.
+   `rbx-sdk.consumer` and one registry line in rbx-sdk.
 7. **Then** the player's tempo control. Windows follows the same steps when its
    port starts (an `x86_64-pc-windows-msvc` job with a static CRT).
 

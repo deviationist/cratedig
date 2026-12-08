@@ -188,7 +188,7 @@ public sealed class BpmTagWriterTests : IDisposable
 
     [Theory]
     [InlineData("cratedig-v1")]
-    [InlineData("media-bridge-v6")]
+    [InlineData("other-analyser-v6")]
     public async Task Only_a_tempo_the_helper_measured_here_is_written(string version)
     {
         // the quality-only label has no tempo of the helper's, and a provider's tempo is not this server's measurement

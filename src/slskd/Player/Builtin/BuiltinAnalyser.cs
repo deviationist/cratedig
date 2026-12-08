@@ -48,8 +48,8 @@ using System.Threading.Tasks;
 ///     <para>
 ///         The built-in answer to the analysis contract (docs/player-analysis-provider.md), for an instance with no
 ///         provider of its own: it answers in the same document a provider does, so everything downstream -- the badge,
-///         the panel, the lanes, the cache -- is the same whichever answered. Ported from media-bridge's analyser at its
-///         schema 6, and kept independently from then on.
+///         the panel, the lanes, the cache -- is the same whichever answered. Ported from an earlier analyser of the
+///         author's at its schema 6, and kept independently from then on.
 ///     </para>
 ///     <para>
 ///         The quality findings come out of one decode, streamed through <see cref="Measurer"/>. The tempo, when a
