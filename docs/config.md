@@ -810,8 +810,8 @@ on the next page load, without a restart.
 ## Compare
 
 *Compare* on the Downloads page says which of the ticked finished downloads are the same track, judged from the audio rather than the names: two copies
-called "Mix" and "Remix" may be one recording renamed, or two different things.  It is **off by default**, because every comparison decodes several
-files, and **on, with the built-in comparer, in the `desktop` [profile](#profiles)**.  `source` turns it on, and says what compares:
+called "Mix" and "Remix" may be one recording renamed, or two different things.  It is **on, with the built-in comparer, in the Docker image and in the `desktop` [profile](#profiles)**, and **off by default anywhere else** (a server
+run from a binary or from source), where ffmpeg may not be installed.  Nothing is compared until someone presses Compare.  `source` says what compares:
 
 | `source` | What compares |
 | -------- | ------------- |
@@ -822,8 +822,16 @@ files, and **on, with the built-in comparer, in the `desktop` [profile](#profile
 Left unset, `enabled` decides, as it did before there was a choice: `enabled: true` means `provider`.  Either way the answer is the same document, and
 at most 10 downloads are compared at once.
 
-To turn Compare on in a Docker deployment with nothing else to set up, add one line: `SLSKD_COMPARE_SOURCE=builtin` in the container's environment, or
-`source: builtin` in the YAML below.  A deployment that sets neither is as it was: no button.
+The Docker image sets `SLSKD_COMPARE_SOURCE=builtin` in its own environment, and that is all its default is.  The usual order of sources applies, each
+replacing the one before: the image's variable, a `SLSKD_COMPARE_SOURCE` given to the container, `source` in the YAML, then `--compare-source`.  So:
+
+- To turn Compare off in Docker, set `SLSKD_COMPARE_SOURCE=off` in the container's environment, or `source: off` in the YAML.
+- To use a provider in Docker, set `source: provider` (or `SLSKD_COMPARE_SOURCE=provider`).  `enabled: true` alone is not enough there, because the
+  image's `source` is set and `enabled` is only read when `source` is not.
+- To turn Compare on outside Docker, set `SLSKD_COMPARE_SOURCE=builtin` or `source: builtin`, with ffmpeg installed.
+
+A comparison costs one ffmpeg decode of the whole file, for each file not compared in the last five minutes, then the scoring of every pair.
+At most three sets of files are compared at once; a fourth is told to try again shortly.
 
 The dialog groups the copies that are one track and says how each differs from the first (how well it matches, longer or shorter, a later start, louder
 or quieter, a drift in speed).  Beside each copy it shows its format, its size, its length and a play button, and its analysis verdict where
@@ -839,13 +847,13 @@ provider holds the same names mapped to its own mounts.  The built-in comparer r
 | Command-Line | Environment Variable | Description                                                       |
 | ------------ | -------------------- | ----------------------------------------------------------------- |
 | `--compare`  | `SLSKD_COMPARE`      | Offer Compare on finished downloads, judged by the compare provider (when `source` is unset) |
-| `--compare-source` | `SLSKD_COMPARE_SOURCE` | What judges Compare: `off`, `builtin` (slskd's own comparer) or `provider`. Unset by default; `builtin` in the `desktop` profile |
+| `--compare-source` | `SLSKD_COMPARE_SOURCE` | What judges Compare: `off`, `builtin` (slskd's own comparer) or `provider`. Unset by default; `builtin` in the Docker image and in the `desktop` profile |
 
 #### **YAML**
 ```yaml
 transfers:
   compare:
-    source: off              # off, builtin or provider
+    source: off              # off, builtin or provider; unset by default, and the Docker image sets builtin
     provider:
       url: http://analysis.example:8080/contract
       token: <bearer token>

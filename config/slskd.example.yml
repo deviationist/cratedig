@@ -99,7 +99,8 @@
 #         img: []
 #         font: []
 #   compare:
-#     enabled: false
+#     source: ~ # off, builtin or provider; the Docker image sets builtin (see docs/config.md, Compare)
+#     enabled: false # read only when source is not set; true means provider
 #     provider:
 #       url: ~ # e.g. http://localhost:8080/contract; slskd appends /v1/compare
 #       token: ~
