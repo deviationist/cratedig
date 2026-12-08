@@ -86,8 +86,9 @@ public class TooShortException : InvalidOperationException
 ///         agree once lined up. The section-by-section step is what catches a rip running a hair slow.
 ///     </para>
 ///     <para>
-///         Ported from media-bridge's <c>sametrack.py</c> at features schema 1, check for check and threshold for
-///         threshold, and kept independently from here on; versioned by <see cref="BuiltinCompare.Version"/>.
+///         Ported from an earlier comparer of the author's (its <c>sametrack.py</c>) at features schema 1, check for
+///         check and threshold for threshold, and kept independently from here on; versioned by
+///         <see cref="BuiltinCompare.Version"/>.
 ///         Calibrated there: copies of one track 0.98-1.00 in every section, a different remix built on the same parts
 ///         0.16, an unrelated track 0.04.
 ///     </para>

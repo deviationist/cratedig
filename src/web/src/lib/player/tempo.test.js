@@ -91,7 +91,7 @@ describe('describeTempo', () => {
       describeTempo({ provider: { name: 'cratedig', version: 'cratedig-v1' } }),
     ).toBeNull();
     expect(
-      describeTempo({ provider: { name: 'media-bridge', version: 'v6' } }),
+      describeTempo({ provider: { name: 'other-analyser', version: 'v6' } }),
     ).toBeNull();
     expect(describeTempo(null)).toBeNull();
   });
@@ -99,7 +99,7 @@ describe('describeTempo', () => {
   it('shows a tempo whoever measured it', () => {
     expect(
       describeTempo({
-        provider: { name: 'media-bridge', version: 'v7' },
+        provider: { name: 'other-analyser', version: 'v7' },
         tempo: constant,
       }),
     ).toBe('Tempo: 128.00 BPM');

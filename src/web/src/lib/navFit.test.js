@@ -7,7 +7,7 @@ const menu = (widths, room = 1_280) => {
   nav.innerHTML = `
     <a href="/chat"><div class="item"><i class="comment icon"></i>Chat<span class="unread-badge">3</span></div></a>
     <div class="item" title="Let the page use the width of the window"><i class="expand icon"></i>Wide</div>
-    <a data-mb-menu="Media bridge"><div class="item"><i class="sitemap icon"></i>Media bridge</div></a>`;
+    <a data-injected-menu="Injected item"><div class="item"><i class="sitemap icon"></i>Injected item</div></a>`;
   Object.defineProperty(nav, 'clientWidth', { get: () => nav.room });
   nav.room = room;
   Object.defineProperty(nav, 'scrollWidth', {
@@ -41,7 +41,7 @@ describe('fit', () => {
     expect(titles(nav)).toEqual([
       'Chat',
       'Let the page use the width of the window',
-      'Media bridge',
+      'Injected item',
     ]);
   });
 

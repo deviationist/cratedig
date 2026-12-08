@@ -124,9 +124,9 @@ public record Measurements
 /// </summary>
 /// <remarks>
 ///     <para>
-///         Ported from media-bridge's analyser (its <c>quality.py</c>, schema 6), check for check and threshold for
-///         threshold, and kept independently from here on: a change to either is that side's own, and is versioned by
-///         <see cref="BuiltinAnalyser.QualityVersion"/>.
+///         Ported from an earlier analyser of the author's (its <c>quality.py</c>, schema 6), check for check and
+///         threshold for threshold, and kept independently from here on: a change to either is that side's own, and is
+///         versioned by <see cref="BuiltinAnalyser.QualityVersion"/>.
 ///     </para>
 ///     <para>
 ///         Streamed rather than held: nothing here keeps the samples, only what each check needs from them -- running
