@@ -1,9 +1,10 @@
 # Player: analysis provider
 
 slskd's player can show what is wrong with a track: a badge on the row, marks
-under the waveform where a problem sits, and a panel of findings. Off by
-default; `player.analysis.source` turns it on, with slskd's own analyser
-(`builtin`) or an external **provider** (`provider`), asked over HTTP. See
+under the waveform where a problem sits, and a panel of findings.
+`player.analysis.source` says what analyses: slskd's own analyser (`builtin`),
+an external **provider** (`provider`), asked over HTTP, or nothing (`off`).
+Where it is on by default, and how to change that, is in
 [config.md](config.md#audio-analysis).
 
 **This contract is slskd's.** slskd defines it here, along with its schema, and
