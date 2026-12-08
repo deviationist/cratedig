@@ -279,7 +279,8 @@ because iOS starts sound only inside the tap that asked for it, and fetching a t
 | `--player-ffmpeg`  | `SLSKD_PLAYER_FFMPEG`    | The ffmpeg executable, by name or absolute path    |
 | `--player-ffprobe` | `SLSKD_PLAYER_FFPROBE`   | The ffprobe executable, by name or absolute path   |
 | `--player-originals` | `SLSKD_PLAYER_ORIGINALS` | Comma separated extensions sent as they are to a browser that plays them |
-| `--player-analysis-tempo-tool` | `SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL` | The `rbx-analyze` executable that measures a track's tempo, by name or absolute path. Empty or blank (the default) measures no tempo. Read only when `player.analysis.source` is `builtin`. See [tempo-helper.md](tempo-helper.md) |
+| `--player-analysis-source` | `SLSKD_PLAYER_ANALYSIS_SOURCE` | What analyses a track: `off`, `builtin` (slskd's own analyser) or `provider`. `off` by default; `builtin` in the Docker image and in the `desktop` profile. See [Audio Analysis](#audio-analysis) |
+| `--player-analysis-tempo-tool` | `SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL` | The `rbx-analyze` executable that measures a track's tempo, by name or absolute path. Empty or blank (the default) measures no tempo; the Docker image sets the helper it carries. Read only when `player.analysis.source` is `builtin`. See [tempo-helper.md](tempo-helper.md) |
 | `--player-analysis-write-bpm` | `SLSKD_PLAYER_ANALYSIS_WRITE_BPM` | Write the measured BPM, in whole beats with a `BPM_MEASURED` marker beside it, into downloaded files that have no BPM tag. Off by default; on in the `desktop` profile. Read only when `player.analysis.source` is `builtin`. See [tempo-helper.md](tempo-helper.md#the-bpm-tag) |
 
 #### **YAML**
@@ -308,17 +309,30 @@ by hand -- are unused from then on, and go with the `ttl`.
 ### Audio Analysis
 
 The player can show what is wrong with a track: a badge on the row, marks under the waveform where a problem sits, and a panel of findings -- a
-lossy source re-wrapped as lossless, an upsampled rate, padded bit depth, clipping, dropouts, a mono file posing as stereo. It is **off by default**.
-`source` turns it on, and says what answers:
+lossy source re-wrapped as lossless, an upsampled rate, padded bit depth, clipping, dropouts, a mono file posing as stereo. It is **on, with the
+built-in analyser, in the Docker image and in the `desktop` [profile](#profiles)**, and **off by default anywhere else** (a server run from a binary
+or from source), where ffmpeg may not be installed. `source` says what answers:
 
 | `source` | What analyses |
 | -------- | ------------- |
-| `off` (default) | Nothing; none of it is shown. |
+| `off` | Nothing; none of it is shown. The default outside Docker and the `desktop` profile. |
 | `builtin` | slskd's own analyser, on this machine: one decode with ffmpeg and a pass of FFTs per file. |
 | `provider` | An external service under `provider` below, over the contract in [player-analysis-provider.md](player-analysis-provider.md). |
 
 Either way the answer is the same document, saved for good per download in the transfers database (see the contract's *Storage*). The built-in analyser carries its own version;
 a new version of it, or a change of `source`, drops what was kept under the other.
+
+The Docker image sets `SLSKD_PLAYER_ANALYSIS_SOURCE=builtin` and `SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL` (the tempo helper it carries, below) in its own
+environment, and that is all its default is. The usual order of sources applies, each replacing the one before: the image's variables, variables
+given to the container, the YAML, then the command line. So:
+
+- To use a provider in Docker, set `source: provider` with the provider below (or `SLSKD_PLAYER_ANALYSIS_SOURCE=provider`).
+- To turn analysis off in Docker, set `SLSKD_PLAYER_ANALYSIS_SOURCE=off` in the container's environment, or `source: off` in the YAML.
+- To keep the analysis and measure no tempo, give the container `SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL=` (empty).
+- To turn analysis on outside Docker, set `SLSKD_PLAYER_ANALYSIS_SOURCE=builtin` or `source: builtin`, with ffmpeg installed.
+
+A Docker deployment that changes its source this way, including one that moves to the image's default from a provider or from none, drops what was
+kept under the old one, and its downloads are analysed again as their rows are shown.
 
 The built-in analyser answers as `cratedig`, and its version label has two parts: `cratedig-v<Q>` when no tempo helper is in use, and `cratedig-v<Q>+t<T>`
 when `builtin.tempo_tool` names a working one, so a tempo is part of the answer. `Q` is the version of the quality rules, `T` of the tempo expectations. Setting or
@@ -327,7 +341,9 @@ licence are described in [tempo-helper.md](tempo-helper.md).
 
 The player's findings sheet shows the tempo as `Tempo: 128.00 BPM`; a tempo that changes, as `Tempo: 120.00 BPM at the start, changing between 120.00 and
 126.00 BPM` (only where the lowest and highest differ at two decimals: the helper calls any drift a change); and under a `+t` label with no tempo, `Tempo: not
-measured`. The Mac app sets `tempo_tool` itself, to the helper it carries; nothing needs configuring there.
+measured`. The Mac app sets `tempo_tool` itself, to the helper it carries; nothing needs configuring there. The Docker image carries the helper
+where it was built with rbx-sdk, and sets `tempo_tool` to it; how it is built, and what an image built without it does, is in
+[tempo-helper.md](tempo-helper.md#in-the-docker-image).
 
 A file's own BPM tag comes first: where a download's file has one, that is the BPM the Downloads table, the row's details and the findings show
 (`Tempo: 124 BPM, from the file's tag`), with the measured tempo beside it only where the two clearly disagree. The tags are read whether or not
@@ -343,10 +359,10 @@ built-in analyser reads the file where it is and needs no roots.
 ```yaml
 player:
   analysis:
-    source: off           # off, builtin or provider
+    source: off           # off, builtin or provider; off by default, and the Docker image sets builtin
     builtin:
       concurrency: 1      # files analysed at once
-      tempo_tool: ~       # the rbx-analyze executable; empty measures no tempo
+      tempo_tool: ~       # the rbx-analyze executable; empty measures no tempo, and the Docker image sets its own
       write_bpm: false    # write the measured BPM into downloads that have no BPM tag
     provider:
       url: http://analysis.example:8080/contract

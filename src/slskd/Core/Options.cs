@@ -507,8 +507,12 @@ namespace slskd
             {
                 /// <summary>
                 ///     Gets what analyses a track: <c>off</c> (the default), <c>builtin</c> for slskd's own analyser, or
-                ///     <c>provider</c> for the external service under <see cref="Provider"/>.
+                ///     <c>provider</c> for the external service under <see cref="Provider"/>. The Docker image sets
+                ///     <c>builtin</c> in its own environment (docs/config.md, Audio Analysis).
                 /// </summary>
+                [Argument(default, "player-analysis-source")]
+                [EnvironmentVariable("PLAYER_ANALYSIS_SOURCE")]
+                [Description("what analyses a track: off, builtin (slskd's own analyser) or provider")]
                 public string Source { get; init; } = "off";
 
                 /// <summary>

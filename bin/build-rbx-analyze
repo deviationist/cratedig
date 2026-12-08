@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lays out rbx-analyze, the tempo helper (docs/tempo-helper.md), for one target: the binary, its checksum and version
 # line, rbx-sdk's licence notices and where its source is, in one folder. bin/publish-macos keeps the Mac app's in
-# dist/macos/rbx and bin/build-macos copies it into the app.
+# dist/macos/rbx and bin/build-macos copies it into the app; the Dockerfile's rbx-analyze stage builds the image's.
 #
 #   bin/build-rbx-analyze --print-tag              the pinned rbx-sdk tag (rbx-sdk.env), and nothing else
 #   bin/build-rbx-analyze --prebuilt FILE          a helper built elsewhere by rbx-sdk's scripts/build-helper.sh (its
@@ -11,14 +11,16 @@
 #                                                  a Mac the Xcode command-line tools
 #   bin/build-rbx-analyze --verify OUT             checks a folder this script wrote
 #
-#   --target TRIPLE    aarch64-apple-darwin (the default: the Mac app's), x86_64-apple-darwin or x86_64-pc-windows-msvc
+#   --target TRIPLE    aarch64-apple-darwin (the default: the Mac app's), x86_64-apple-darwin, x86_64-pc-windows-msvc,
+#                      or for the Docker image x86_64-unknown-linux-gnu or aarch64-unknown-linux-gnu
 #   --output OUT       where the folder goes; defaults to dist/macos/rbx
 #
 # The notices come from rbx-sdk itself, at the tag, so even a prebuilt helper needs a checkout: --source DIR, or a
 # clone (rbx-sdk is private, so the clone needs read access to it: an SSH key, or RBX_SDK_URL with one of your own).
 #
 # The helper is run to check its version line, so a target is laid out only where its binary runs: Apple Silicon on
-# Apple Silicon, Intel Mac on an Intel Mac or under Rosetta 2, Windows in Git Bash on Windows.
+# Apple Silicon, Intel Mac on an Intel Mac or under Rosetta 2, Windows in Git Bash on Windows, Linux on Linux of the
+# same architecture.
 #
 # Refused, with one build-rbx-analyze: line and exit 1: a pin that is not exactly one tag; a checkout whose HEAD is not
 # the tag's commit or whose version is not the tag's; a binary that does not match its .sha256, is named for another
@@ -139,8 +141,16 @@ use_target() {
         *) runner=none ;;
       esac
       ;;
+    x86_64-unknown-linux-gnu)
+      arch=x86-64
+      [ "$system-$machine" == Linux-x86_64 ] || runner=none
+      ;;
+    aarch64-unknown-linux-gnu)
+      arch=aarch64
+      [ "$system-$machine" == Linux-aarch64 ] || runner=none
+      ;;
     *)
-      die "unknown target $target: aarch64-apple-darwin, x86_64-apple-darwin or x86_64-pc-windows-msvc"
+      die "unknown target $target: aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu or aarch64-unknown-linux-gnu"
       ;;
   esac
 }
@@ -154,6 +164,15 @@ check_architecture() {
       case "$found" in
         *PE32+*x86-64*) ;;
         *) die "$binary is not a Windows x64 executable: $found" ;;
+      esac
+    fi
+  elif [[ "$target" == *-linux-gnu ]]; then
+    if command -v file > /dev/null; then
+      found=$(file -b "$binary")
+      case "$arch: $found" in
+        "x86-64: ELF 64-bit"*x86-64*) ;;
+        "aarch64: ELF 64-bit"*aarch64*) ;;
+        *) die "$binary is not a Linux $arch executable: $found" ;;
       esac
     fi
   elif command -v lipo > /dev/null; then

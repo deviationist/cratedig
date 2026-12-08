@@ -10,9 +10,10 @@ The answer's `tempo` block itself is part of the analysis contract:
 [player-analysis-provider.md](player-analysis-provider.md#tempo). The setting
 is in [config.md](config.md#audio-analysis).
 
-Only the Apple Silicon Mac app (`aarch64-apple-darwin`) carries the helper. The
-Docker image has none and answers on the quality-only label. rbx-sdk also
-builds it for Intel Macs and Windows: see *Targets*.
+The Mac app, the Windows app and the Docker image carry the helper when they
+are built with it: see *Targets*. The Docker image builds it from rbx-sdk
+itself, for Linux, when the build is given an rbx-sdk checkout (*In the Docker
+image*).
 
 ## What is built so far
 
@@ -24,6 +25,7 @@ builds it for Intel Macs and Windows: see *Targets*.
 | The file's own BPM tag: read, and shown before the measured tempo; the measured BPM written into files with none, behind `write_bpm` (*The BPM tag*) | Done |
 | `bin/build-rbx-analyze`: `--print-tag`, `--prebuilt`, a build from source, `--verify`, `--target` | Done |
 | The Mac app: bundled, signed, checked, handed to the server, About line | Done, for builds of one's own |
+| The Docker image: built from source in the image's build for `linux/amd64` and `linux/arm64`, checked, set as the image's default | Done, for builds of one's own |
 | `THIRD-PARTY.txt`, the source archive and `--check-source` | Not yet |
 | CI: `tempo.yml`, the helper built from rbx-sdk and the tempo tests run against it | Done |
 | CI: `ci.yml`, every unit test (the player's among them, what `player.yml` was planned for) and the web app's on each pull request | Done |
@@ -33,7 +35,9 @@ builds it for Intel Macs and Windows: see *Targets*.
 Until the source archive is attached to a release, a published app does not
 carry the helper: `bin/release-macos --publish` refuses one that does, and
 `macos.yml` releases with `--no-tempo`. A GPL-3.0 binary has to come with an
-offer of its complete source, and rbx-sdk's repository is not public.
+offer of its complete source, and rbx-sdk's repository is not public. The same
+holds for a Docker image: no image of cratedig is published, and one built with
+the helper is for the person who built it, who has the source it came from.
 
 ## What the user sees
 
@@ -83,7 +87,8 @@ the findings, the Downloads table's BPM column and the row's details:
 `PATH` or by absolute path.
 
 - **Default empty: no tempo, label `cratedig-v<Q>`.** Null, empty and
-  whitespace all mean no helper.
+  whitespace all mean no helper. The Docker image sets it to its own helper
+  (*In the Docker image*), and the Mac and Windows apps to theirs.
 - Read only when `player.analysis.source` is `builtin`.
 - Not validated as an option. The check above decides whether it is a helper.
 - There is no switch that turns tempo on or off apart from this path. The tempo
@@ -328,7 +333,7 @@ What a write changes for the rest of cratedig:
 | `--prebuilt FILE [--source DIR] [--output OUT]` | Takes a helper built elsewhere by rbx-sdk's `scripts/build-helper.sh` (its CI artifact, or a person's build), with `FILE.sha256` beside it as that script writes it. Refuses a file not named `rbx-analyze-<version>-<target>[.exe]` for the pinned version and the target, a `.sha256` that names another file or does not match, and a binary built for another architecture. The notices still come from an rbx-sdk checkout at the tag (`--source`, or the clone below), which the same checks apply to. Otherwise as a build. |
 | `[--source DIR] [--output OUT]` | Builds. With `--source` it uses that rbx-sdk checkout (CI: checked out by `actions/checkout`). Without it, it clones rbx-sdk at the tag from `RBX_SDK_URL` into `dist/.build/rbx-sdk/<tag>`, with the person's own access. Either way it refuses a checkout whose `HEAD` is not the tag's commit or whose `[workspace.package] version` is not the tag without the `v`. Then it installs the toolchain there with `rustup`, runs rbx-sdk's `scripts/build-helper.sh --target <target> --out <work>` (on macOS with `MACOSX_DEPLOYMENT_TARGET` set to the app's minimum, 13.0; for Windows with the C runtime linked statically), checks the `.sha256` with `shasum -a 256 -c` (or `sha256sum -c`), and checks that the version line names `rbx-sdk <tag without v>`. It writes `OUT/` and `OUT.source/` (below; not yet) and `OUT.built-by` (one SHA-256 of `rbx-sdk.env` and the script, concatenated). Default `OUT`: `dist/macos/rbx`, where `bin/publish-macos` keeps it. `RBX_SDK_URL` defaults to rbx-sdk's SSH address. |
 | `--verify OUT` | Checks a folder this script wrote: every file below present, the checksum matches, the architecture is `TARGET`'s, `VERSION` and the binary's own `--version` agree and name the pinned SDK version. With `--target`, also that `TARGET` is that one. |
-| `--target TRIPLE` | With any mode but `--print-tag`: `aarch64-apple-darwin` (the default), `x86_64-apple-darwin` or `x86_64-pc-windows-msvc`. The helper is run to check its version line, so a target is laid out only where its binary runs (*Targets*). |
+| `--target TRIPLE` | With any mode but `--print-tag`: `aarch64-apple-darwin` (the default), `x86_64-apple-darwin`, `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu` or `aarch64-unknown-linux-gnu`. The helper is run to check its version line, so a target is laid out only where its binary runs (*Targets*). |
 | `--check-source ARCHIVE` (not yet) | Unpacks the source archive into a temporary folder and builds `rbx-analyze` from it offline (`cargo build --release --locked --offline`, with an empty temporary `CARGO_HOME`), then checks that this build's `--version` equals the shipped one. Proves the archive is complete. |
 
 Any failure prints one `build-rbx-analyze:` line and exits 1. The script never
@@ -403,18 +408,63 @@ Each `--rbx-analyze` is matched to its target by its name (a folder, by its
 for it, `bin/publish-macos` builds one from source, which needs `cargo` and
 read access to rbx-sdk.
 
+### In the Docker image
+
+The `Dockerfile`'s `rbx-analyze` stage builds the helper from source with this
+script, for the platform the image is built for, and the image carries the
+folder the script writes (the bundle above) at `/slskd/rbx/`. The image sets
+`SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL=/slskd/rbx/rbx-analyze`, beside
+`SLSKD_PLAYER_ANALYSIS_SOURCE=builtin`; what those defaults are and how to
+change them is in [config.md](config.md#audio-analysis).
+
+rbx-sdk is not public, so the build cannot fetch it. It is handed a checkout at
+the pinned tag (`bin/build-rbx-analyze --print-tag`), with its `.git`, as a
+build context named `rbx-sdk`:
+
+```
+git clone --depth 1 --branch "$(bin/build-rbx-analyze --print-tag)" <rbx-sdk> ../rbx-sdk
+docker build --build-context rbx-sdk=../rbx-sdk \
+  --build-arg VERSION=<upstream version>.65534-fork -t cratedig:local .
+```
+
+- The stage runs on the platform the image is for, not the build machine's,
+  because the script runs the helper to check it. A `linux/arm64` image built
+  on an x86-64 machine builds the helper under emulation, which is slow.
+- It starts from the official `rust` image at the version rbx-sdk's
+  `rust-toolchain.toml` names, on Debian bookworm, whose C library is older than
+  the runtime image's Ubuntu noble, so the binary runs there. `rustup` installs
+  the toolchain's components from that file.
+- The script's own checks run as for the Mac (the checkout at the tag, rbx-sdk's
+  `scripts/build-helper.sh` with its click-track self-check, the checksum, the
+  architecture, the version line against the pin), then `--verify` on the folder
+  it wrote. Any failure fails the image's build.
+- **Without the `rbx-sdk` context**, the stage says so and leaves the folder
+  empty, and the image builds as before, with no helper. The server then logs
+  one warning at start (the helper did not answer its version check) and
+  analyses under the label without `+t`. Giving the container
+  `SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL=` (empty) leaves that warning out. The
+  build still fetches the `rust` image for the empty stage.
+- The helper and its notices add about 5 MB to the image (measured on
+  `linux/arm64`).
+- A platform other than `linux/amd64` and `linux/arm64` gets no helper, the
+  same way.
+
 ## Targets
 
 rbx-sdk builds the helper for three targets (its `docs/helper.md`, *Targets*;
-its `.github/workflows/helper.yml` builds all three). Every build gives the
-same JSON lines, exit codes and version line, so the server needs nothing per
-target.
+its `.github/workflows/helper.yml` builds all three). Its
+`scripts/build-helper.sh` also builds for the machine it runs on, which is how
+the two Linux targets are built, inside the Docker image's build; rbx-sdk's own
+CI does not build them. Every build gives the same JSON lines, exit codes and
+version line, so the server needs nothing per target.
 
 | Target | File | Runs on | In cratedig |
 |---|---|---|---|
 | `aarch64-apple-darwin` | `rbx-analyze-<version>-aarch64-apple-darwin` | Apple Silicon | The Mac app, joined with Intel's into one universal file |
 | `x86_64-apple-darwin` | `rbx-analyze-<version>-x86_64-apple-darwin` | Intel Macs; Apple Silicon only under Rosetta 2 | The Mac app, joined with Apple Silicon's |
-| `x86_64-pc-windows-msvc` | `rbx-analyze-<version>-x86_64-pc-windows-msvc.exe` | Windows x64; no VC++ redistributable needed | A later Windows port |
+| `x86_64-pc-windows-msvc` | `rbx-analyze-<version>-x86_64-pc-windows-msvc.exe` | Windows x64; no VC++ redistributable needed | The Windows app |
+| `x86_64-unknown-linux-gnu` | `rbx-analyze-<version>-x86_64-unknown-linux-gnu` | Linux x86-64 with glibc 2.36 or later | The Docker image for `linux/amd64` |
+| `aarch64-unknown-linux-gnu` | `rbx-analyze-<version>-aarch64-unknown-linux-gnu` | Linux arm64 with glibc 2.36 or later | The Docker image for `linux/arm64` |
 
 - **The universal Mac app** lays out both Mac targets, each in a folder of its
   own (`dist/macos/rbx/<target>`, checked by `bin/build-rbx-analyze`, Intel's
@@ -595,4 +645,7 @@ GPL-3.0-or-later**, because LAME comes in through `mp3lame-sys` (LGPL-3.0). The
 rbx-sdk `LICENSE` holds the GPL-2.0 text only, which is why the bundle also
 carries `LICENSE.GPL-3.0`. The helper runs as a separate process and is shipped
 with its notices (`COPYRIGHT`, `THIRD-PARTY.txt`), a source pointer
-(`SOURCE.txt`) and, per release, the source archive described above.
+(`SOURCE.txt`) and, per release, the source archive described above. The Docker
+image carries the same folder at `/slskd/rbx/`; its labels still name the
+image's own licence, AGPL-3.0-only, since the helper is in it only when the
+build was given rbx-sdk.

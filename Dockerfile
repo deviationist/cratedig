@@ -37,6 +37,44 @@ RUN bash ./bin/build --dotnet-only --version $VERSION
 
 RUN bash ./bin/publish --no-prebuild --platform $TARGETPLATFORM --version $VERSION --output ../../dist/${TARGETPLATFORM}
 
+# the tempo helper's source: an rbx-sdk checkout at the tag rbx-sdk.env pins. rbx-sdk is not public, so the build is
+# handed it as a context of its own (docker build --build-context rbx-sdk=<checkout> ...), which replaces this empty
+# stage. without it the image carries no helper and measures no tempo. see docs/tempo-helper.md, In the Docker image
+FROM scratch AS rbx-sdk
+
+# build the tempo helper, rbx-analyze, with bin/build-rbx-analyze, for the platform the image runs on: the script runs
+# the binary to check it, so this stage is not pinned to the build platform. rust is the official image; rbx-sdk's
+# rust-toolchain.toml names the version, and bookworm's C library is older than noble's, so the binary runs below
+FROM rust:1.99.0-bookworm AS rbx-analyze
+ARG TARGETARCH
+
+WORKDIR /cratedig
+
+COPY rbx-sdk.env .
+COPY bin/build-rbx-analyze bin/
+COPY licenses/GPL-3.0.txt licenses/
+
+RUN --mount=type=bind,from=rbx-sdk,target=/rbx-sdk,rw <<'SCRIPT'
+set -eu
+mkdir -p /out/rbx
+if [ ! -f /rbx-sdk/Cargo.toml ]; then
+  echo "no rbx-sdk build context: the image carries no tempo helper and measures no tempo"
+  exit 0
+fi
+case "$TARGETARCH" in
+  amd64) target=x86_64-unknown-linux-gnu ;;
+  arm64) target=aarch64-unknown-linux-gnu ;;
+  *) echo "no tempo helper is built for $TARGETARCH: the image measures no tempo"; exit 0 ;;
+esac
+command -v python3 > /dev/null || { apt-get update && apt-get install --no-install-recommends -y python3 && rm -rf /var/lib/apt/lists/*; }
+git config --global --add safe.directory /rbx-sdk
+(cd /rbx-sdk && rustup toolchain install)
+CARGO_TARGET_DIR=/tmp/target bin/build-rbx-analyze --target "$target" --source /rbx-sdk --output /out/rbx
+rm -f /out/rbx.built-by
+# a broken helper fails the build: the checksum, the architecture and the version line against the pin
+bin/build-rbx-analyze --verify /out/rbx --target "$target"
+SCRIPT
+
 # application
 FROM mcr.microsoft.com/dotnet/runtime-deps:10.0-noble AS slskd
 ARG TARGETPLATFORM
@@ -72,6 +110,9 @@ ARG BUILD_DATE
 # SLSKD_COMPARE_SOURCE: Compare is on in the image, judged by slskd's own comparer, which needs only the ffmpeg
 # installed above. an environment variable given to the container replaces it (SLSKD_COMPARE_SOURCE=off), and the
 # YAML's transfers.compare.source and --compare-source come after both. see docs/config.md, Compare
+# SLSKD_PLAYER_ANALYSIS_SOURCE, SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL: track analysis is on in the image, by slskd's own
+# analyser with the same ffmpeg, and measures tempo with the helper copied in below, where the build had rbx-sdk.
+# replaced the same way. see docs/config.md, Audio Analysis
 ENV SHELL=/usr/bin/bash \
   DOTNET_EnableDiagnostics=0 \
   DOTNET_BUNDLE_EXTRACT_BASE_DIR=/.net \
@@ -85,6 +126,8 @@ ENV SHELL=/usr/bin/bash \
   SLSKD_SLSK_LISTEN_PORT=50300 \
   SLSKD_APP_DIR=/app \
   SLSKD_COMPARE_SOURCE=builtin \
+  SLSKD_PLAYER_ANALYSIS_SOURCE=builtin \
+  SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL=/slskd/rbx/rbx-analyze \
   SLSKD_DOCKER_TAG=$TAG \
   SLSKD_DOCKER_VERSION=$VERSION \
   SLSKD_DOCKER_REVISION=$REVISION \
@@ -106,6 +149,10 @@ LABEL org.opencontainers.image.title="cratedig" \
 
 WORKDIR /slskd
 COPY --from=publish /slskd/dist/${TARGETPLATFORM} .
+
+# the tempo helper with rbx-sdk's licence notices and its source pointer (SOURCE.txt), as the desktop apps carry them;
+# an empty folder when the build had no rbx-sdk. the helper is GPL-3.0-or-later: see docs/tempo-helper.md, Licence
+COPY --from=rbx-analyze /out/rbx rbx/
 
 # supports three modes:
 #   1. --user / user: (modern Docker) — container starts as non-root, skips all usermod/chown, execs the app directly.
