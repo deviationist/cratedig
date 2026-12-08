@@ -228,6 +228,8 @@ namespace slskd.Tests.Unit.Transfers.Compare
         [InlineData(null, true, "provider")]
         [InlineData("builtin", false, "builtin")]
         [InlineData("off", true, "off")]
+        [InlineData("builtin", true, "builtin")]
+        [InlineData("provider", false, "provider")]
         public void The_source_in_effect_keeps_what_enabled_meant_before_there_was_a_choice(string source, bool enabled, string effective)
             => Assert.Equal(effective, new slskd.Options.TransfersOptions.CompareOptions { Source = source, Enabled = enabled }.EffectiveSource);
 

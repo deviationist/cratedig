@@ -69,6 +69,9 @@ ARG VERSION=0.0.1.65534-local
 ARG REVISION=0
 ARG BUILD_DATE
 
+# SLSKD_COMPARE_SOURCE: Compare is on in the image, judged by slskd's own comparer, which needs only the ffmpeg
+# installed above. an environment variable given to the container replaces it (SLSKD_COMPARE_SOURCE=off), and the
+# YAML's transfers.compare.source and --compare-source come after both. see docs/config.md, Compare
 ENV SHELL=/usr/bin/bash \
   DOTNET_EnableDiagnostics=0 \
   DOTNET_BUNDLE_EXTRACT_BASE_DIR=/.net \
@@ -81,6 +84,7 @@ ENV SHELL=/usr/bin/bash \
   SLSKD_HTTPS_PORT=5031 \
   SLSKD_SLSK_LISTEN_PORT=50300 \
   SLSKD_APP_DIR=/app \
+  SLSKD_COMPARE_SOURCE=builtin \
   SLSKD_DOCKER_TAG=$TAG \
   SLSKD_DOCKER_VERSION=$VERSION \
   SLSKD_DOCKER_REVISION=$REVISION \

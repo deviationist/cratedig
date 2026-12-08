@@ -249,9 +249,9 @@ recording, judged from the audio rather than the names. `transfers.compare.sourc
 picks who judges: `off`, `builtin` (the fork's own comparer) or `provider` (a
 service answering the contract in `docs/transfers-compare-provider.md`). Unset,
 `transfers.compare.enabled` decides as it always did, `true` meaning `provider`.
-Off, the button is not drawn. A server leaves it off unless asked
-(`SLSKD_COMPARE_SOURCE=builtin` is the one line that asks); the `desktop`
-profile's preset sets `builtin`.
+Off, the button is not drawn. The Docker image and the `desktop` profile's
+preset set `builtin`; the defaults, and how to turn it off, are in
+`docs/config.md` under Compare.
 
 | Branch | What it does | Upstream |
 |---|---|---|
@@ -260,6 +260,7 @@ profile's preset sets `builtin`.
 | `feature/builtin-compare` | The built-in comparer: whole-track lag by FFT cross-correlation, then section by section, ported from the provider and then independent. Nothing about a file is kept between comparisons; an answer is held five minutes for the dialog that polls for it. | Ours. |
 | `fix/compare-provider-busy` | At most three comparisons in flight; a fourth new set is told it is busy rather than queued without bound. A provider that answers 429 is waited for, as `pending`, instead of shown as an error. | Ours. |
 | `feat/compare-builtin` | The built-in comparer made the one to use, so that no external comparison provider is needed. On in the `desktop` preset (`transfers.compare.source: builtin`); on a server it stays off by default, and `--compare-source` / `SLSKD_COMPARE_SOURCE` turn it on in one line, where before `source` could only be set in the YAML. What each file was reduced to is now held in memory for five minutes after its last use (bounded, about 40 MB), so ticking one more copy and comparing again decodes only the new one; this replaces "nothing about a file is kept between comparisons", and nothing is stored on disk still. A file with under 10 seconds of audio is said to be too short to compare rather than unreadable. The dialog shows each copy's format, size and analysis verdict beside its length, for choosing which copy of one track to keep. The comparer's version is `slskd-compare-v2`. | Ours. |
+| `feat/compare-on-in-docker` | Compare is **on in the Docker image**: the image sets `SLSKD_COMPARE_SOURCE=builtin`, since it already carries the ffmpeg the built-in comparer needs. A variable given to the container, the YAML and the command line still replace it, so `off` turns it off. A server run outside Docker is as it was, off unless asked. A Docker deployment that used a provider through `enabled: true` alone now has to say `source: provider`. | Ours. |
 | `fix/compare-error-handling`, `fix/player-input-hardening` | From a security pass over Compare: a body that does not bind is a 400, refusals are fixed words that reveal nothing, ffmpeg opens only the file it is asked to play, and symlinks are followed all the way before containment is judged. | Ours. |
 
 ### Audio conversion
@@ -384,7 +385,7 @@ for them.
 
 ## Building it
 
-The `Dockerfile` is upstream's, with `ffmpeg` added for the player and for audio conversion, the test
+The `Dockerfile` is upstream's, with `ffmpeg` added for the player, Compare and audio conversion, Compare turned on (`SLSKD_COMPARE_SOURCE=builtin`), the test
 fixtures the web stage's tests read, and labels naming this fork:
 
 ```sh

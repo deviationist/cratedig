@@ -3,17 +3,16 @@
 slskd can say which of several finished downloads are the same track, judged
 from the audio rather than the names: "Darkness (Chris Cargo Mix)" and
 "Darkness (Chris Cargo Remix)" may be one recording renamed by whoever shared
-it, or two different things. The feature is **off by default**;
-`transfers.compare.source` turns it on, with slskd's own comparer (`builtin`)
-or an external **provider** (`provider`), asked over HTTP. See
-[config.md](config.md#compare).
+it, or two different things. `transfers.compare.source` says what compares:
+slskd's own comparer (`builtin`), an external **provider** (`provider`), asked
+over HTTP, or nothing (`off`). Where it is on by default, and how to change
+that, is in [config.md](config.md#compare).
 
 ## Built-in or provider
 
 **The built-in comparer is the one to use.** It needs nothing but ffmpeg, reads
-the files where they are, and answers in the document below. The `desktop`
-profile turns it on; a server turns it on with one line
-(`SLSKD_COMPARE_SOURCE=builtin`, or `source: builtin`).
+the files where they are, and answers in the document below. The Docker image
+and the `desktop` profile turn it on; see [config.md](config.md#compare).
 
 | | Built-in (`builtin`) | Provider (`provider`) |
 |---|---|---|
@@ -46,7 +45,7 @@ named the same way, and a provider may implement both behind one token.
 ```yaml
 transfers:
   compare:
-    source: provider         # off (the default), builtin or provider
+    source: provider         # off, builtin or provider
     provider:
       url: http://analysis.example:8080/contract   # the provider's base; slskd appends /v1/compare
       token: <bearer token>
