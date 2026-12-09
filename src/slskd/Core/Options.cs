@@ -544,7 +544,7 @@ namespace slskd
 
                 public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
                 {
-                    if (Source is not ("off" or "builtin" or "provider"))
+                    if (Source?.ToLowerInvariant() is not ("off" or "builtin" or "provider"))
                     {
                         yield return new ValidationResult($"The {nameof(Source)} field must be off, builtin or provider");
                     }

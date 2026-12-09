@@ -23,8 +23,9 @@
  */
 
 /**
- * The least share of its PCM size a packed copy is taken to have, where its
- * depth comes down from its source's.
+ * The least share of its PCM size a packed copy is taken to have, whatever
+ * its depth: the floor applies to every estimate, not only where the depth
+ * comes down from its source's.
  */
 export const LEAST_RATIO = 0.4;
 

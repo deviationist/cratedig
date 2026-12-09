@@ -34,6 +34,7 @@ namespace slskd.Tests.Unit.Player;
 
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
 using System.IO;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.FileProviders;
@@ -110,6 +111,25 @@ public class AnalysisSourceBindingTests
     [Fact]
     public void The_command_line_replaces_the_images_environment()
         => Assert.Equal("off", Bind(Image, commandLine: "--player-analysis-source off").Source);
+
+    [Theory]
+    [InlineData("Builtin")]
+    [InlineData("BUILTIN")]
+    [InlineData("Off")]
+    public void The_source_is_valid_in_any_case(string source)
+    {
+        var analysis = Bind(new(Image) { ["PLAYER_ANALYSIS_SOURCE"] = source });
+
+        Assert.Empty(analysis.Validate(new ValidationContext(analysis)));
+    }
+
+    [Fact]
+    public void An_unknown_source_is_refused()
+    {
+        var analysis = Bind(new(Image) { ["PLAYER_ANALYSIS_SOURCE"] = "elsewhere" });
+
+        Assert.Single(analysis.Validate(new ValidationContext(analysis)));
+    }
 
     // the image's variables under a prefix of this test's own, so no other test sees them, and put back
     private static PlayerAnalysisOptions Bind(Dictionary<string, string> environment, string yaml = null, string commandLine = null, Dictionary<string, string> after = null)
