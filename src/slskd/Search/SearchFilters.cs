@@ -172,7 +172,10 @@ public static class SearchFilters
             return false;
         }
 
-        if (filter.Exclude.Any(term => filename.Contains(term)))
+        // a term that starts with a dot is an extension (-.jpg), matched against the end of the name: as a substring
+        // it would also hide the audio in a folder named like Artist-The.Gift-2001, and -.tif would hide .tiff. Any
+        // other term matches anywhere in the path. As the page has it
+        if (filter.Exclude.Any(term => term.StartsWith('.') ? filename.EndsWith(term, StringComparison.Ordinal) : filename.Contains(term)))
         {
             return false;
         }

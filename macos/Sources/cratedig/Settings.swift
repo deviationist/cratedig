@@ -163,6 +163,21 @@ struct DesktopSettings: Codable, Equatable {
     /// Chat rooms joined each time the server starts.
     var rooms: [String] = []
 
+    /// The filter search results open with, in the filter box's syntax: the desktop preset's (`presetSearchFilter`,
+    /// images hidden) when not set. Empty is no filter: it is sent as it is, and an empty variable replaces the preset.
+    var searchDefaultFilter: String?
+
+    /// The desktop preset's `searches.default_filter`: `Profiles.ImageFilter` in src/slskd/Core/Profiles.cs, which this
+    /// must match. What Settings shows while nothing else is chosen.
+    static let presetSearchFilter = "-.jpg -.jpeg -.png -.gif -.webp -.bmp -.tif -.tiff -.heic -.jfif"
+
+    /// The filter as Settings' field leaves it, as it is kept: trimmed, and nil when it is the preset's, so the preset
+    /// (and anything that changes it later) still has the say; empty is kept, as no filter.
+    static func searchFilterChoice(_ field: String) -> String? {
+        let filter = field.trimmingCharacters(in: .whitespacesAndNewlines)
+        return filter == presetSearchFilter ? nil : filter
+    }
+
     /// How many days finished downloads, finished uploads and searches stay in their lists before they are taken off;
     /// kept until removed when not set. Only the lists: no file is deleted.
     var keepDownloadsDays: Int?
@@ -187,6 +202,7 @@ struct DesktopSettings: Codable, Equatable {
         if !writeBpm { environment["SLSKD_PLAYER_ANALYSIS_WRITE_BPM"] = "false" }
         if let profileDescription { environment["SLSKD_SLSK_DESCRIPTION"] = profileDescription }
         if let profilePicture, fileExists(profilePicture) { environment["SLSKD_SLSK_PICTURE"] = profilePicture }
+        if let searchDefaultFilter { environment["SLSKD_SEARCH_DEFAULT_FILTER"] = searchDefaultFilter }
 
         // how long finished transfers and searches stay listed, in the minutes the server counts in; a transfer's every
         // finished state alike: succeeded, errored, cancelled and failed
@@ -256,6 +272,11 @@ struct DesktopSettings: Codable, Equatable {
 
         if let profileDescription, let actual = value("soulseek.description") as? String, actual != profileDescription {
             differ["profileDescription"] = actual
+        }
+
+        if let actual = value("searches.defaultFilter") as? String,
+           actual != (searchDefaultFilter ?? DesktopSettings.presetSearchFilter) {
+            differ["searchDefaultFilter"] = actual.isEmpty ? "no filter" : actual
         }
 
         // how long lists keep their entries: minutes on the server, days here, and none for until removed
@@ -613,6 +634,7 @@ struct DesktopSettings: Codable, Equatable {
         profileDescription = try c.decodeIfPresent(String.self, forKey: .profileDescription)
         profilePicture = try c.decodeIfPresent(String.self, forKey: .profilePicture)
         rooms = try c.decodeIfPresent([String].self, forKey: .rooms) ?? []
+        searchDefaultFilter = try c.decodeIfPresent(String.self, forKey: .searchDefaultFilter)
         keepDownloadsDays = try c.decodeIfPresent(Int.self, forKey: .keepDownloadsDays)
         keepUploadsDays = try c.decodeIfPresent(Int.self, forKey: .keepUploadsDays)
         keepSearchesDays = try c.decodeIfPresent(Int.self, forKey: .keepSearchesDays)

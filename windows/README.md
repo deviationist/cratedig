@@ -67,7 +67,9 @@ login").
 The first run opens the setup: sign in to Soulseek or create an account, then
 choose what to share. Settings (Ctrl+comma, the page's menu, or the
 notification area icon's menu) changes any of it later, and the rest: where
-downloads go, conversion, speed, appearance.
+downloads go, conversion, speed, appearance, and the filter search results
+open with (General, *Default search filter*: images hidden, as the desktop
+preset has it, until changed; left empty, results open unfiltered).
 
 Closing the window leaves cratedig running in the notification area, so
 downloads, uploads and watched searches carry on. Quit from the icon's menu

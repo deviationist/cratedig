@@ -113,6 +113,8 @@ ARG BUILD_DATE
 # SLSKD_PLAYER_ANALYSIS_SOURCE, SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL: track analysis is on in the image, by slskd's own
 # analyser with the same ffmpeg, and measures tempo with the helper copied in below, where the build had rbx-sdk.
 # replaced the same way. see docs/config.md, Audio Analysis
+# SLSKD_SEARCH_DEFAULT_FILTER: search results open with images hidden (the desktop preset's Profiles.ImageFilter, the
+# same list). a starting value only, replaced the same way; empty opens them unfiltered. see docs/config.md, Search Results
 ENV SHELL=/usr/bin/bash \
   DOTNET_EnableDiagnostics=0 \
   DOTNET_BUNDLE_EXTRACT_BASE_DIR=/.net \
@@ -128,6 +130,7 @@ ENV SHELL=/usr/bin/bash \
   SLSKD_COMPARE_SOURCE=builtin \
   SLSKD_PLAYER_ANALYSIS_SOURCE=builtin \
   SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL=/slskd/rbx/rbx-analyze \
+  SLSKD_SEARCH_DEFAULT_FILTER="-.jpg -.jpeg -.png -.gif -.webp -.bmp -.tif -.tiff -.heic -.jfif" \
   SLSKD_DOCKER_TAG=$TAG \
   SLSKD_DOCKER_VERSION=$VERSION \
   SLSKD_DOCKER_REVISION=$REVISION \

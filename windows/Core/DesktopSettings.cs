@@ -139,6 +139,13 @@ public sealed class DesktopSettings
     public List<string> Rooms { get; set; } = [];
 
     /// <summary>
+    ///     The filter search results open with, in the filter box's syntax: the desktop preset's
+    ///     (<see cref="PresetSearchFilter"/>, images hidden) when not set. Empty is no filter: it is sent as it is,
+    ///     and an empty variable replaces the preset. As the Mac's <c>searchDefaultFilter</c>.
+    /// </summary>
+    public string? SearchDefaultFilter { get; set; }
+
+    /// <summary>
     ///     How many days finished downloads, finished uploads and searches stay in their lists before they are taken
     ///     off; kept until removed when not set. Only the lists: no file is deleted.
     /// </summary>
@@ -177,6 +184,12 @@ public sealed class DesktopSettings
 
     /// <summary>The choices offered for how long a list keeps its entries, in days: none is until they are removed.</summary>
     public static readonly IReadOnlyList<int?> KeepDays = [null, 1, 7, 30];
+
+    /// <summary>
+    ///     The desktop preset's <c>searches.default_filter</c>: <c>Profiles.ImageFilter</c> in
+    ///     src/slskd/Core/Profiles.cs, which this must match. What Settings shows while nothing else is chosen.
+    /// </summary>
+    public const string PresetSearchFilter = "-.jpg -.jpeg -.png -.gif -.webp -.bmp -.tif -.tiff -.heic -.jfif";
 
     /// <summary>
     ///     The server's environment for the choices Settings makes beyond the account, folders and speed, and the
@@ -231,6 +244,11 @@ public sealed class DesktopSettings
         if (!string.IsNullOrEmpty(ProfilePicture) && fileExists(ProfilePicture))
         {
             environment["SLSKD_SLSK_PICTURE"] = ProfilePicture;
+        }
+
+        if (SearchDefaultFilter is not null)
+        {
+            environment["SLSKD_SEARCH_DEFAULT_FILTER"] = SearchDefaultFilter;
         }
 
         // how long finished transfers and searches stay listed, in the minutes the server counts in; a transfer's
@@ -341,6 +359,12 @@ public sealed class DesktopSettings
             differ["profileDescription"] = description.GetString()!;
         }
 
+        if (Value("searches.defaultFilter") is { ValueKind: JsonValueKind.String } filter
+            && filter.GetString() != (SearchDefaultFilter ?? PresetSearchFilter))
+        {
+            differ["searchDefaultFilter"] = filter.GetString() is { Length: > 0 } text ? text : "no filter";
+        }
+
         // how long lists keep their entries: minutes on the server, days here, and none for until removed
         void CompareDays(string name, string path, int? shown)
         {
@@ -395,6 +419,10 @@ public sealed class DesktopSettings
 
         var description = tidy.ProfileDescription?.Trim();
         tidy.ProfileDescription = string.IsNullOrEmpty(description) ? null : description;
+
+        // the preset's filter is no choice, so the preset keeps the say; empty is kept, as no filter
+        var filter = tidy.SearchDefaultFilter?.Trim();
+        tidy.SearchDefaultFilter = filter == PresetSearchFilter ? null : filter;
         tidy.Shares = [.. tidy.Shares.Where(folder => !string.IsNullOrWhiteSpace(folder))];
         return tidy;
     }

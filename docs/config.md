@@ -113,6 +113,7 @@ The **preset** holds defaults suited to the desktop. Each is an ordinary option,
 | `web.hide_log_out`                              | `true`                               | The app logs its window in; logging out would strand it at a login page |
 | `web.default_table_view`                        | `true`                               | Results and transfers start in the Table View               |
 | `searches.search_again`                         | `rerun`                              | Search Again runs the search in place: one row per search   |
+| `searches.default_filter`                       | `-.jpg -.jpeg -.png -.gif -.webp -.bmp -.tif -.tiff -.heic -.jfif` | Results open with images hidden: cover art and scans sit beside the tracks in nearly every album. The app's Settings change it ([Search Results](#search-results)) |
 | `player.analysis.source`                        | `builtin`                            | Track analysis with the ffmpeg the app carries; it needs nothing else |
 | `transfers.compare.source`                      | `builtin`                            | Compare is offered, judged by slskd's own comparer with the same ffmpeg; nothing is compared until asked |
 | `player.analysis.builtin.write_bpm`             | `true`                               | The measured BPM goes into the tags of downloads that have none, for the DJ software that reads them; the files are the user's own |
@@ -1755,7 +1756,17 @@ How the web UI presents a search's results when it is opened, and what its Searc
 
 `default_sort` is the order the results **table** opens in, as one or more `column:direction` keys, most significant first. It is the same form the table writes to its own address when a column header is clicked, so a sort read off the address bar can be pasted here. The columns are `attributes`, `ext`, `length`, `name`, `path`, `queue`, `size`, `slot`, `speed` and `user`; a key without a direction is ascending. Blank keeps the order the peers answered in. A sort picked from the headers overrides it for that view, and clicking the sorted column round to *unsorted* reaches the peers' order without changing the setting. The grouped view sorts peers rather than files and is not affected.
 
-`default_filter` is what the filter box holds when a search is opened, in the box's own syntax -- `islossless`, `minbitrate:320`, `-live`. It applies to both views. It is a starting value rather than a rule: clearing or editing the box applies to the search on screen and changes nothing here.
+`default_filter` is what the filter box holds when a search is opened, in the box's own syntax -- `islossless`, `minbitrate:320`, `-live`. It applies to both views. It is a starting value rather than a rule: clearing or editing the box applies to the search on screen and changes nothing here. Empty by default; **the Docker image and the `desktop` [profile](#profiles) open results with images hidden**:
+
+```
+-.jpg -.jpeg -.png -.gif -.webp -.bmp -.tif -.tiff -.heic -.jfif
+```
+
+An excluded term that starts with a dot is a file extension: it hides the files whose name ends with it, so `-.jpg` hides `cover.jpg` and keeps `01 Track.flac` in a folder named `Artist-The.Gift-2001`, and `-.tif` does not hide `.tiff`. Every other term matches anywhere in the file's path, as it always has.
+
+The Docker image sets `SLSKD_SEARCH_DEFAULT_FILTER` in its own environment, and that is all its default is: a `SLSKD_SEARCH_DEFAULT_FILTER` given to the container replaces it (empty for no filter), and `default_filter` in the YAML and `--search-default-filter` come after both. The desktop apps' Settings have a *Default search filter* field, sent to the server as the same variable; left empty, results open unfiltered.
+
+**Save as default**, the bookmark beside the filter box, keeps the box's contents as the starting filter in that browser (`localStorage`), over the server's, for every search opened there afterwards; the undo button beside it, shown while one is saved, goes back to the server's. The bookmark is filled while a saved default applies, and its tooltip says which default applies and what it is. Nothing is saved on the server.
 
 `search_again` decides what a search's **Search Again** button does. `new` (the default) starts a new search with the same text, so the list gains a row and the old one keeps its results. `rerun` runs the same search again in place: same id, its results replaced, one row in the list. Running it in place also keeps a watch on the search and the downloads that name it attached to it. Pressed while the search is still running, `rerun` stops it and starts it over. The API behind `rerun` is `POST /api/v0/searches/{id}/rerun`, available whichever is set.
 
@@ -1764,7 +1775,7 @@ All three reach the UI over the application hub, so a change takes effect withou
 | Command-Line              | Environment Variable          | Description                                                        |
 | ------------------------- | ----------------------------- | ------------------------------------------------------------------ |
 | `--search-default-sort`   | `SLSKD_SEARCH_DEFAULT_SORT`   | The order the results table opens in, as `column:direction` keys   |
-| `--search-default-filter` | `SLSKD_SEARCH_DEFAULT_FILTER` | The filter the search results open with                            |
+| `--search-default-filter` | `SLSKD_SEARCH_DEFAULT_FILTER` | The filter the search results open with. Empty by default; images hidden in the Docker image and the `desktop` profile |
 | `--search-again`          | `SLSKD_SEARCH_AGAIN`          | What Search Again does: `new` (a new search) or `rerun` (in place) |
 
 #### **YAML**

@@ -254,6 +254,21 @@ export const parseFiltersFromString = (string) => {
   return filters;
 };
 
+/**
+ * Whether an exclude term hides a file. A term that starts with a dot names an
+ * extension (`-.jpg`), so it is matched against the end of the file's name:
+ * as a substring it would also hide the audio in a folder named like
+ * `Artist-The.Gift-2001`, and `-.tif` would hide `.tiff`. Any other term
+ * matches anywhere in the path, as it always has. Mirrored in
+ * src/slskd/Search/SearchFilters.cs; tests/fixtures/search-filter-vectors.json
+ * holds both to it.
+ * @param {string} filename - The file's path, in lower case.
+ * @param {string} term - The term, without its dash.
+ * @returns {boolean} True when the file is hidden.
+ */
+const excludes = (filename, term) =>
+  term.startsWith('.') ? filename.endsWith(term) : filename.includes(term);
+
 export const filterResponse = ({
   filters = {
     exclude: [],
@@ -324,7 +339,7 @@ export const filterResponse = ({
         return false;
       }
 
-      if (exclude.some((term) => filename.toLowerCase().includes(term)))
+      if (exclude.some((term) => excludes(filename.toLowerCase(), term)))
         return false;
 
       return true;

@@ -158,6 +158,7 @@ public class ProfilesTests
         Assert.False(options.Soulseek.DistributedNetwork.DisableChildren);
         Assert.Equal(Environment.ProcessorCount, options.Shares.Cache.Workers);
         Assert.False(options.Player.Analysis.Enabled);
+        Assert.Equal(string.Empty, options.Searches.DefaultFilter);
     }
 
     [Theory]
@@ -234,6 +235,62 @@ public class ProfilesTests
         Assert.Equal("builtin", options.Transfers.Compare.Source);
         Assert.True(options.Transfers.Compare.UsesBuiltin);
         Assert.False(options.Transfers.Compare.UsesProvider);
+        Assert.Equal(Profiles.ImageFilter, options.Searches.DefaultFilter);
+    }
+
+    [Fact]
+    public void The_desktop_options_the_page_is_sent_open_search_results_with_images_hidden()
+    {
+        // what GET /api/v0/options and the hub send, as the page reads it: options.searches.defaultFilter
+        var desktop = Bind(new ConfigurationBuilder()
+            .AddDefaultValues(typeof(slskd.Options))
+            .AddProfilePreset(Profiles.Desktop, Section)
+            .AddProfileLocks(Profiles.Desktop, Section));
+
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(desktop.Redact(), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
+        {
+            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+            Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
+        });
+        var filter = json.GetProperty("searches").GetProperty("defaultFilter").GetString();
+
+        Assert.Equal(Profiles.ImageFilter, filter);
+        Assert.All(new[] { ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic" }, extension =>
+            Assert.Contains($"-{extension}", filter.Split(' ')));
+    }
+
+    [Theory]
+    [InlineData("islossless", "islossless")]
+    [InlineData("", "")]
+    public void The_apps_settings_replace_the_desktop_filter_and_empty_means_none(string set, string expected)
+    {
+        // the apps send SLSKD_SEARCH_DEFAULT_FILTER, empty for no filter. A variable set to nothing reaches the server
+        // as an empty string, not as a missing one, and the environment provider keeps it (it skips only a missing
+        // variable): an empty value at the environment's level has to win over the preset beneath it. In memory here,
+        // since a process cannot give itself an empty variable (setting one to empty removes it)
+        var options = Bind(new ConfigurationBuilder()
+            .AddDefaultValues(typeof(slskd.Options))
+            .AddProfilePreset(Profiles.Desktop, Section)
+            .AddInMemoryCollection(new Dictionary<string, string> { ["slskd:searches:defaultfilter"] = set }));
+
+        Assert.Equal(expected, options.Searches.DefaultFilter);
+    }
+
+    [Fact]
+    public void The_docker_image_hides_the_same_images()
+    {
+        // the Dockerfile's ENV and the desktop preset say the same thing in two places; this keeps them together
+        var directory = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !System.IO.File.Exists(System.IO.Path.Combine(directory.FullName, "Dockerfile")))
+        {
+            directory = directory.Parent;
+        }
+
+        Assert.NotNull(directory);
+
+        var dockerfile = System.IO.File.ReadAllText(System.IO.Path.Combine(directory.FullName, "Dockerfile"));
+
+        Assert.Contains($"SLSKD_SEARCH_DEFAULT_FILTER=\"{Profiles.ImageFilter}\"", dockerfile);
     }
 
     [Fact]

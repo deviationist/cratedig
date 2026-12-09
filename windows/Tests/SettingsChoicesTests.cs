@@ -89,6 +89,23 @@ public sealed class SettingsChoicesTests
     }
 
     [Fact]
+    public void The_search_filter_is_the_presets_until_chosen_and_empty_is_sent_as_no_filter()
+    {
+        var settings = Settings();
+        Assert.Null(settings.SearchDefaultFilter);
+        Assert.False(settings.Environment(null, _ => true).ContainsKey("SLSKD_SEARCH_DEFAULT_FILTER"));
+
+        settings.SearchDefaultFilter = "islossless -.jpg";
+        Assert.Equal("islossless -.jpg", settings.Environment(null, _ => true)["SLSKD_SEARCH_DEFAULT_FILTER"]);
+        Assert.Equal("islossless -.jpg", DesktopSettings.Parse(settings.ToJson()).SearchDefaultFilter);
+
+        // an empty variable reaches the server as empty, and replaces the preset's filter there
+        settings.SearchDefaultFilter = string.Empty;
+        Assert.Equal(string.Empty, settings.Environment(null, _ => true)["SLSKD_SEARCH_DEFAULT_FILTER"]);
+        Assert.Equal(string.Empty, DesktopSettings.Parse(settings.ToJson()).SearchDefaultFilter);
+    }
+
+    [Fact]
     public void Writing_the_measured_bpm_is_on_and_only_off_is_said()
     {
         var settings = Settings();
@@ -404,6 +421,20 @@ public sealed class SettingsChoicesTests
     }
 
     [Fact]
+    public void A_search_filter_otherwise_than_settings_shows_is_flagged()
+    {
+        string With(string filter) => AsSent.Replace("\"rooms\": []", $"\"rooms\": [], \"searches\": {{\"defaultFilter\": \"{filter}\"}}");
+
+        Assert.Empty(Overridden(Settings(), With(DesktopSettings.PresetSearchFilter)));
+        Assert.Equal(new Dictionary<string, string> { ["searchDefaultFilter"] = "no filter" }, Overridden(Settings(), With(string.Empty)));
+
+        var none = Settings();
+        none.SearchDefaultFilter = string.Empty;
+        Assert.Empty(Overridden(none, With(string.Empty)));
+        Assert.Equal(new Dictionary<string, string> { ["searchDefaultFilter"] = "islossless" }, Overridden(none, With("islossless")));
+    }
+
+    [Fact]
     public void How_long_lists_are_kept_is_compared_in_days()
     {
         var tidy = Settings();
@@ -469,6 +500,21 @@ public sealed class SettingsChoicesTests
         Assert.Equal(@"E:\New", form.Tidied(@"C:\Users\someone\Downloads\cratedig").DownloadsFolder);
         Assert.Equal(4, form.Tidied(@"C:\x").UploadSlots);
         Assert.False(form.Tidied(@"C:\x").SameAs(Settings()));
+    }
+
+    [Fact]
+    public void The_search_filter_field_at_the_presets_is_no_choice_and_empty_is_kept()
+    {
+        var form = Settings();
+        form.SearchDefaultFilter = $" {DesktopSettings.PresetSearchFilter} ";
+        Assert.Null(form.Tidied(@"C:\x").SearchDefaultFilter);
+        Assert.True(form.Tidied(@"C:\x").SameAs(Settings()));
+
+        form.SearchDefaultFilter = "  ";
+        Assert.Equal(string.Empty, form.Tidied(@"C:\x").SearchDefaultFilter);
+
+        form.SearchDefaultFilter = " islossless ";
+        Assert.Equal("islossless", form.Tidied(@"C:\x").SearchDefaultFilter);
     }
 
     [Fact]

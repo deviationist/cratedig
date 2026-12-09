@@ -415,6 +415,10 @@ internal sealed partial class SettingsWindow : Window
                 Overridden("keepSearchesDays"),
                 Ui.Explanation("How long each stays in its list before it is taken off. Only the list: a downloaded file stays where it is.")),
 
+            // the filter search results open with: a starting value, which the page's filter box changes for the
+            // search on screen, and its Save as default for this app's page
+            SearchFilterSection(),
+
             // whether they show, and how, is Windows' to say: its own page, a click away
             Ui.Section(
                 "Notifications",
@@ -426,6 +430,39 @@ internal sealed partial class SettingsWindow : Window
             Ui.Section(
                 "Advanced",
                 Ui.Row("The server’s own settings, its files, events and logs.", Ui.Button("Open Advanced…", host.OpenAdvanced))));
+    }
+
+    private FrameworkElement SearchFilterSection()
+    {
+        var filter = new TextBox
+        {
+            Text = draft.SearchDefaultFilter ?? DesktopSettings.PresetSearchFilter,
+            MinWidth = 360,
+            FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+            ToolTip = "No filter, when left empty",
+        };
+        System.Windows.Automation.AutomationProperties.SetName(filter, "Default search filter");
+
+        var hideImages = Ui.Button("Hide Images", () =>
+        {
+            draft.SearchDefaultFilter = null;
+            Rebuild();
+        });
+        hideImages.ToolTip = "Go back to cratedig’s own: images hidden";
+        hideImages.IsEnabled = filter.Text.Trim() != DesktopSettings.PresetSearchFilter;
+
+        filter.TextChanged += (_, _) =>
+        {
+            draft.SearchDefaultFilter = filter.Text;
+            hideImages.IsEnabled = filter.Text.Trim() != DesktopSettings.PresetSearchFilter;
+            Touched();
+        };
+
+        return Ui.Section(
+            "Search results",
+            Ui.Down(4, Ui.Text("Default search filter", 13), Ui.Across(10, filter, hideImages)),
+            Overridden("searchDefaultFilter"),
+            Ui.Explanation("The filter new searches open with, in the filter box’s own words: -.jpg hides files ending in .jpg, islossless keeps lossless files only. Empty opens them unfiltered. Save as default beside the filter box, in the window, wins over this."));
     }
 
     /// <summary>A page of Windows' own Settings: only ever one of the app's own fixed addresses.</summary>
