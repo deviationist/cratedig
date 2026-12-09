@@ -56,7 +56,8 @@ using slskd.Player;
 public enum CompareState
 {
     /// <summary>
-    ///     Compare is not enabled, or no provider is configured; the button is not drawn.
+    ///     Compare is off: <c>transfers.compare.source</c> is <c>off</c>, or <c>provider</c> with none configured; the
+    ///     button is not drawn.
     /// </summary>
     Off,
 

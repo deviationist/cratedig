@@ -63,7 +63,7 @@ public class CompareRequest
 /// <summary>
 ///     Whether Compare is offered, for the page to decide whether to draw it.
 /// </summary>
-/// <param name="Enabled">Whether it is enabled and a provider is configured.</param>
+/// <param name="Enabled">Whether it is offered: by slskd's own comparer, or by a configured provider.</param>
 /// <param name="MaximumFiles">The most downloads one comparison may hold.</param>
 public record CompareStatusResponse(bool Enabled, int MaximumFiles);
 
@@ -114,7 +114,8 @@ public record CompareResponse
 }
 
 /// <summary>
-///     Compare: which of several finished downloads are the same track, as the configured provider judges it.
+///     Compare: which of several finished downloads are the same track, as slskd's own comparer or the configured
+///     provider judges it (<c>transfers.compare.source</c>).
 /// </summary>
 /// <remarks>
 ///     Downloads are named by id, and each file is the one the download recorded (see <see cref="PlayableFile"/>), so
