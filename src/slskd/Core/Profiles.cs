@@ -161,6 +161,10 @@ public static class Profiles
         // hands their paths to the server; always as copies (docs/audio-conversion.md, "Files that are not downloads")
         ["transfers:conversion:files"] = "true",
 
+        // Send is offered: a destination still has to be configured, and none sends anything by itself
+        // (docs/send.md)
+        ["transfers:send:enabled"] = "true",
+
         // events listened to for Prometheus, which nothing scrapes on a desktop
         ["metrics:runtimestats"] = "false",
     };

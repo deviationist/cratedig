@@ -58,6 +58,7 @@ namespace slskd.Transfers
         public DbSet<slskd.Player.DownloadAnalysis> DownloadAnalyses { get; set; }
         public DbSet<slskd.Player.BpmTagWrite> BpmTagWrites { get; set; }
         public DbSet<slskd.Transfers.Conversion.ConversionStep> ConversionSteps { get; set; }
+        public DbSet<slskd.Transfers.Send.SendJob> Sends { get; set; }
 
         public override int SaveChanges(bool acceptAllChangesOnSuccess)
         {
@@ -86,6 +87,30 @@ namespace slskd.Transfers
             ConfigureShareLinks(modelBuilder);
             ConfigureAnalyses(modelBuilder);
             ConfigureConversionSteps(modelBuilder);
+            ConfigureSends(modelBuilder);
+        }
+
+        private void ConfigureSends(ModelBuilder modelBuilder)
+        {
+            var send = modelBuilder.Entity<slskd.Transfers.Send.SendJob>();
+
+            send.ToTable("Sends");
+
+            send.Property(s => s.QueuedAt)
+                .HasConversion(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+
+            send.Property(s => s.StartedAt)
+                .HasConversion(v => v, v => v.HasValue ? DateTime.SpecifyKind(v.Value, DateTimeKind.Utc) : null);
+
+            send.Property(s => s.EndedAt)
+                .HasConversion(v => v, v => v.HasValue ? DateTime.SpecifyKind(v.Value, DateTimeKind.Utc) : null);
+
+            send.Property(s => s.NextAttemptAt)
+                .HasConversion(v => v, v => v.HasValue ? DateTime.SpecifyKind(v.Value, DateTimeKind.Utc) : null);
+
+            // the downloads list reads the sends of the downloads it lists; the workers, what is due per destination
+            send.HasIndex(s => s.TransferId).HasDatabaseName("IDX_Sends_TransferId");
+            send.HasIndex(s => new { s.Destination, s.State }).HasDatabaseName("IDX_Sends_DestinationState");
         }
 
         private void ConfigureConversionSteps(ModelBuilder modelBuilder)

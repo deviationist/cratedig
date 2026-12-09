@@ -310,6 +310,17 @@ public class Transfer
     public IReadOnlyList<slskd.Transfers.Conversion.ConversionHistoryStep> ConversionHistory { get; set; }
 
     /// <summary>
+    ///     Gets or sets this download's latest send to each destination: empty where it was never sent, and null where
+    ///     Send is off or it was not asked for.
+    /// </summary>
+    /// <remarks>
+    ///     Not persisted here: the sends are the <see cref="slskd.Transfers.Send.SendService"/>'s, and this is them read
+    ///     back. Filled in when the downloads list is served, so a row shows where it was sent without asking.
+    /// </remarks>
+    [NotMapped]
+    public IReadOnlyList<slskd.Transfers.Send.SendStatus> Sends { get; set; }
+
+    /// <summary>
     ///     Gets or sets the text of the search this download was started from, as it was at the time.
     /// </summary>
     /// <remarks>

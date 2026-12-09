@@ -83,6 +83,7 @@ namespace slskd.Transfers.API
         /// <param name="downloadFileBpm">The cache of what each file's own tags say of its tempo.</param>
         /// <param name="bpmTagWriter">What writes a measured BPM into a file without one, offered the rows that want one.</param>
         /// <param name="conversionHistory">The conversions that replaced each download's file, which the list carries.</param>
+        /// <param name="sendService">Send, whose latest send of each download to each destination the list carries.</param>
         public TransfersController(
             TransferService transferService,
             IUserService userService,
@@ -97,8 +98,10 @@ namespace slskd.Transfers.API
             slskd.Transfers.Conversion.ConversionService conversionService = null,
             DownloadFileBpm downloadFileBpm = null,
             slskd.Player.BpmTagWriter bpmTagWriter = null,
-            slskd.Transfers.Conversion.ConversionHistory conversionHistory = null)
+            slskd.Transfers.Conversion.ConversionHistory conversionHistory = null,
+            slskd.Transfers.Send.SendService sendService = null)
         {
+            SendService = sendService;
             AnalysisStore = analysisStore;
             Player = playerService;
             Conversions = conversionService;
@@ -141,6 +144,7 @@ namespace slskd.Transfers.API
         private DownloadFileBpm FileBpm { get; }
         private slskd.Player.BpmTagWriter BpmTags { get; }
         private slskd.Transfers.Conversion.ConversionHistory ConversionHistory { get; }
+        private slskd.Transfers.Send.SendService SendService { get; }
         private slskd.Search.SearchExistence SearchExistence { get; }
         private slskd.Player.AnalysisStore AnalysisStore { get; }
         private slskd.Player.PlayerService Player { get; }
@@ -1600,6 +1604,9 @@ namespace slskd.Transfers.API
             // table that grows only by conversions, so nearly always empty or small
             var histories = ConversionHistory?.Of(downloads.Select(d => d.Id));
 
+            // each download's latest send to each destination, read for the lot in one query, and only with Send on
+            var sends = SendService?.Enabled == true ? SendService.StatusesOf(downloads.Select(d => d.Id)) : null;
+
             foreach (var download in downloads)
             {
                 slskd.Player.FileBpm tag = null;
@@ -1659,6 +1666,7 @@ namespace slskd.Transfers.API
                 download.ConversionHistory = histories is not null && histories.TryGetValue(download.Id, out var steps)
                     ? steps.Select(s => s.Kind == slskd.Transfers.Conversion.ConversionKinds.Copy ? s with { Exists = System.IO.File.Exists(s.Path) } : s).ToList()
                     : [];
+                download.Sends = sends is null ? null : sends.TryGetValue(download.Id, out var sent) ? sent : [];
 
                 if (download.SearchId.HasValue && !await SearchExistence.ExistsAsync(download.SearchId.Value))
                 {
