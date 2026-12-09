@@ -8,12 +8,14 @@ import { tableView } from '../../lib/layout';
 import * as oneTaggerLibrary from '../../lib/oneTagger';
 import { cardRows } from '../../lib/player/queue';
 import { usePullRefresh } from '../../lib/pullToRefresh';
+import * as sendLibrary from '../../lib/send';
 import { toast } from '../../lib/toast';
 import * as transfersLibrary from '../../lib/transfers';
 import AppContext from '../AppContext';
 import CompareDialog from '../Compare/CompareDialog';
 import { ConvertDialog } from '../Conversion/Conversion';
 import { PlayList } from '../Player/PlayList';
+import { SendDialog } from '../Send/Send';
 import { LoaderSegment, PlaceholderSegment } from '../Shared';
 import ShareDialog from '../ShareLinks/ShareDialog';
 import FlatTransferList from './FlatTransferList';
@@ -104,6 +106,21 @@ const convertFilesFor = ({ direction, history, options }) =>
   desktopApp.takesFilesToConvert() &&
   conversionLibrary.convertsFiles(options)
     ? () => history.push(`${urlBase}/convert`)
+    : undefined;
+
+/**
+ * What Send does on this page: opens its dialog for some rows, on Downloads
+ * with Send on; absent otherwise, so neither view draws a control the server
+ * would refuse.
+ * @param {object} params
+ * @param {string} params.direction - 'download' or 'upload'.
+ * @param {Function} params.open - Opens the dialog for some rows.
+ * @param {object} [params.options] - The server's options.
+ * @returns {Function|undefined} What a Send control does, or undefined.
+ */
+const sendRequestedFor = ({ direction, open, options }) =>
+  direction === 'download' && sendLibrary.isEnabled(options)
+    ? (files) => open(files)
     : undefined;
 
 const Transfers = ({ direction, server }) => {
@@ -267,6 +284,14 @@ const Transfers = ({ direction, server }) => {
     direction === 'download' && conversionLibrary.isEnabled(options)
       ? (files) => setConverting(files)
       : undefined;
+  // Send, likewise: downloads only, and only where the server has it on. The
+  // destinations, and what each offers, the dialog asks the server for
+  const [sending, setSending] = useState(null);
+  const onSendRequested = sendRequestedFor({
+    direction,
+    open: setSending,
+    options,
+  });
   const onSelectionReport = useCallback((username, files) => {
     setTickedByUser((previous) => {
       if ((previous[username]?.length ?? 0) === 0 && files.length === 0) {
@@ -537,6 +562,7 @@ const Transfers = ({ direction, server }) => {
           onRemoveRequested={(file) => remove({ file })}
           onRetryAll={retryAll}
           onRetryRequested={retry}
+          onSendRequested={onSendRequested}
           onShareRequested={onShareRequested}
           oneTaggerEnabled={oneTaggerEnabled}
           retrievalEnabled={retrievalEnabled}
@@ -556,6 +582,7 @@ const Transfers = ({ direction, server }) => {
               onCompareRequested={onCompareRequested}
               onConvertRequested={onConvertRequested}
               onSelectionReport={onSelectionReport}
+              onSendRequested={onSendRequested}
               onShareRequested={onShareRequested}
               oneTaggerEnabled={oneTaggerEnabled}
               remove={remove}
@@ -580,6 +607,12 @@ const Transfers = ({ direction, server }) => {
           files={converting}
           onClose={() => setConverting(null)}
           options={options}
+        />
+      )}
+      {sending && (
+        <SendDialog
+          files={sending}
+          onClose={() => setSending(null)}
         />
       )}
       {sharing && (
