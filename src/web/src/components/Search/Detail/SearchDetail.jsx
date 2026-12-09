@@ -24,7 +24,14 @@ import Response from '../Response';
 import WatchModal from '../WatchModal';
 import SearchDetailHeader from './SearchDetailHeader';
 import WatchPanel from './WatchPanel';
-import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Button,
   Checkbox,
@@ -90,36 +97,65 @@ const ShowMore = ({ filteredCount, onShowMore, remainingCount }) => {
 };
 
 /*
- * Whether the results are drawn as one row per file or as one card per user.
- *
- * Remembered, unlike the filter toggles beside it: those describe *this*
- * search and are reasonably forgotten when the page reloads, while this is a
- * preference about how the operator reads results at all. Per browser, since
- * that is where a display preference belongs.
+ * The on/off choices above the results, remembered per browser: whether they
+ * are drawn as one row per file or one card per user, and whether locked
+ * results and peers with no free slot are hidden. Each says how the operator
+ * reads results at all rather than anything about one search, so the last one
+ * chosen holds for the next search and across a reload.
  *
  * Guarded on both sides because localStorage throws outright in a browser with
  * site data blocked, and the read runs on first render -- an exception there
  * would cost the whole page rather than a preference.
  */
 const FLAT_STORAGE_KEY = 'slskd-search-flat-results';
+const HIDE_LOCKED_STORAGE_KEY = 'slskd-search-hide-locked';
+const HIDE_NO_FREE_SLOTS_STORAGE_KEY = 'slskd-search-hide-no-free-slots';
 
-// null where the toggle has never been used here: the server's default then
-// decides (web.default_table_view)
-const readStoredFlat = () => {
+// null where the toggle has never been used here, or holds something other
+// than what it writes: its default then decides
+const readStoredToggle = (key) => {
   try {
-    const stored = window.localStorage.getItem(FLAT_STORAGE_KEY);
-    return stored === null ? null : stored === 'true';
+    const stored = window.localStorage.getItem(key);
+    if (stored === 'true' || stored === 'false') {
+      return stored === 'true';
+    }
+
+    return null;
   } catch {
     return null;
   }
 };
 
-const storeFlat = (flat) => {
+const storeToggle = (key, on) => {
   try {
-    window.localStorage.setItem(FLAT_STORAGE_KEY, String(flat));
+    window.localStorage.setItem(key, String(on));
   } catch {
     // a preference that cannot be saved is still a preference for this tab
   }
+};
+
+// the table view's default is the server's (web.default_table_view)
+const readStoredFlat = () => readStoredToggle(FLAT_STORAGE_KEY);
+const storeFlat = (flat) => storeToggle(FLAT_STORAGE_KEY, flat);
+
+/**
+ * A toggle that remembers its last state in this browser.
+ * @param {string} key - The localStorage key.
+ * @param {boolean} fallback - The state where none is stored.
+ * @returns {Array} The state, and a setter that also stores it.
+ */
+const useStoredToggle = (key, fallback) => {
+  const [on, setOn] = useState(() => readStoredToggle(key) ?? fallback);
+
+  const set = useCallback(
+    (next) => {
+      setOn(next);
+      storeToggle(key, next);
+    },
+    [key],
+  );
+
+  return [on, set];
 };
 
 /**
@@ -378,8 +414,14 @@ const SearchDetail = ({
   // filters and sorting options
   const [hiddenResults, setHiddenResults] = useState([]);
   const [resultSort, setResultSort] = useState('uploadSpeed');
-  const [hideLocked, setHideLocked] = useState(true);
-  const [hideNoFreeSlots, setHideNoFreeSlots] = useState(false);
+  const [hideLocked, setHideLocked] = useStoredToggle(
+    HIDE_LOCKED_STORAGE_KEY,
+    true,
+  );
+  const [hideNoFreeSlots, setHideNoFreeSlots] = useStoredToggle(
+    HIDE_NO_FREE_SLOTS_STORAGE_KEY,
+    false,
+  );
   const [foldResults, setFoldResults] = useState(false);
   const [storedFlat, setStoredFlat] = useState(readStoredFlat);
   const flatResults = tableView(storedFlat, options);
