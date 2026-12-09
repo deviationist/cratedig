@@ -30,6 +30,37 @@
   margin-left: 0.5em;
 }
 
+.send-name-field {
+  display: flex;
+  gap: 0.4em;
+  align-items: center;
+}
+
+.send-name-field .ui.input {
+  flex: 1;
+  min-width: 0;
+}
+
+.send-name-field .ui.button.send-suggest {
+  margin: 0;
+}
+
+.send-suggest-all {
+  margin-bottom: 0.5em;
+  text-align: right;
+}
+
+.send-name-hint {
+  margin-top: 0.25em;
+  font-size: 0.85em;
+  opacity: 0.75;
+  word-break: break-word;
+}
+
+.send-name-hint.send-name-none {
+  font-style: italic;
+}
+
 .send-name-problem {
   margin-top: 0.25em;
   color: #db2828;

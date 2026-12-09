@@ -532,6 +532,11 @@ public static class SendNames
             return $"a name holds one of {string.Join(' ', Forbidden)} or a control character";
         }
 
+        if (SendNameSuggestions.IsDevice(name))
+        {
+            return "a name is a device name on Windows (CON, NUL, COM1 and the like)";
+        }
+
         return null;
     }
 

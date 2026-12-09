@@ -103,6 +103,17 @@ public class SendRetryRequest
 }
 
 /// <summary>
+///     Downloads to suggest names for, from their tags.
+/// </summary>
+public class SendSuggestRequest
+{
+    /// <summary>
+    ///     Gets or sets the downloads.
+    /// </summary>
+    public List<Guid> Ids { get; set; }
+}
+
+/// <summary>
 ///     What became of a request to send.
 /// </summary>
 /// <param name="Queued">The sends queued, or already queued.</param>
@@ -267,6 +278,43 @@ public class SendController : ControllerBase
 
         var (queued, refused) = Sends.Enqueue(items, request.Destinations, choices);
         return StatusCode(202, new SendResponse(queued, refused));
+    }
+
+    /// <summary>
+    ///     A name for each download built from its file's own tags (<c>Artist - Title</c>), with the tags it was built
+    ///     from, or why there is none. Reads tags; writes nothing.
+    /// </summary>
+    /// <param name="request">The downloads.</param>
+    /// <returns>One suggestion per download.</returns>
+    /// <response code="200">Each download's suggestion, or the reason it has none.</response>
+    /// <response code="400">No downloads, or too many.</response>
+    /// <response code="404">Send is off.</response>
+    [HttpPost("suggest")]
+    [Authorize(Policy = AuthPolicy.Any, Roles = AuthRole.ReadWriteOrAdministrator)]
+    [Consumes("application/json")]
+    [ProducesResponseType(typeof(List<SendNameSuggestion>), 200)]
+    [ProducesResponseType(typeof(string), 400)]
+    [ProducesResponseType(404)]
+    public IActionResult Suggest([FromBody] SendSuggestRequest request)
+    {
+        if (Sends is null || !Sends.Enabled)
+        {
+            return NotFound();
+        }
+
+        var ids = request?.Ids ?? [];
+
+        if (ids.Count == 0)
+        {
+            return BadRequest("Name the downloads as { \"ids\": [ ... ] }");
+        }
+
+        if (ids.Count > MaximumIds)
+        {
+            return BadRequest($"At most {MaximumIds} downloads may be named in one request");
+        }
+
+        return Ok(Sends.SuggestNames(ids));
     }
 
     /// <summary>

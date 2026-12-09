@@ -45,6 +45,7 @@ using Microsoft.EntityFrameworkCore;
 using Moq;
 using slskd.Files;
 using slskd.Migrations;
+using slskd.Tests.Unit.Player;
 using slskd.Transfers;
 using slskd.Transfers.Conversion;
 using slskd.Transfers.Downloads;
@@ -740,6 +741,68 @@ public sealed class SendServiceTests : IDisposable
         Assert.Equal(SendStates.Queued, Assert.Single(Assert.IsType<List<SendStatus>>(Assert.IsType<OkObjectResult>(controller.List()).Value)).State);
     }
 
+    [Fact]
+    public void The_api_suggests_a_name_from_a_downloads_tags_and_writes_nothing()
+    {
+        var download = Downloaded(AudioFiles.Make(Downloads, "01 Track.aiff"));
+
+        using (var file = TagLib.File.Create(download.LocalFilename))
+        {
+            file.Tag.Performers = ["Artist feat. Other"];
+            file.Tag.Title = "Title: Part 2";
+            file.Tag.Subtitle = "Extended Mix";
+            file.Save();
+        }
+
+        var before = File.ReadAllBytes(download.LocalFilename);
+        var controller = new SendController(Service());
+
+        var ok = Assert.IsType<OkObjectResult>(controller.Suggest(new SendSuggestRequest { Ids = [download.Id] }));
+        var suggestion = Assert.Single(Assert.IsType<List<SendNameSuggestion>>(ok.Value));
+
+        Assert.Equal(download.Id, suggestion.Id);
+        Assert.Equal("Artist feat. Other - Title - Part 2 (Extended Mix).aiff", suggestion.Name);
+        Assert.Equal(new SendNameTags("Artist feat. Other", "Title: Part 2", "Extended Mix"), suggestion.Tags);
+        Assert.Null(suggestion.Reason);
+        Assert.Equal(before, File.ReadAllBytes(download.LocalFilename));
+    }
+
+    [Fact]
+    public void The_api_suggests_nothing_for_a_download_it_does_not_have_or_one_without_tags()
+    {
+        var bare = Downloaded(AudioFiles.Make(Downloads, "02 Track.wav"));
+        var noise = Finished("03 Track.flac");
+        var outside = Downloaded(AudioFiles.Make(Root, "elsewhere.wav"));
+        var unknown = Guid.NewGuid();
+        var controller = new SendController(Service());
+
+        var ok = Assert.IsType<OkObjectResult>(controller.Suggest(new SendSuggestRequest { Ids = [unknown, bare.Id, noise.Id, outside.Id, bare.Id] }));
+        var all = Assert.IsType<List<SendNameSuggestion>>(ok.Value);
+
+        Assert.Equal([unknown, bare.Id, noise.Id, outside.Id], all.Select(s => s.Id));
+        Assert.All(all, s => Assert.Null(s.Name));
+        Assert.Equal("there is no such download", all[0].Reason);
+        Assert.Null(all[0].Tags);
+        Assert.Equal("it has no title tag", all[1].Reason);
+        Assert.Equal(new SendNameTags(null, null, null), all[1].Tags);
+        Assert.Equal("its tags could not be read", all[2].Reason);
+        Assert.Equal("it is not an audio file in the downloads directory", all[3].Reason);
+        Assert.Null(all[3].Tags);
+    }
+
+    [Fact]
+    public void The_api_suggests_for_some_downloads_only_while_send_is_on()
+    {
+        var controller = new SendController(Service());
+
+        Assert.IsType<BadRequestObjectResult>(controller.Suggest(new SendSuggestRequest()));
+        Assert.IsType<BadRequestObjectResult>(controller.Suggest(new SendSuggestRequest { Ids = Enumerable.Range(0, SendController.MaximumIds + 1).Select(_ => Guid.NewGuid()).ToList() }));
+
+        Send = new SendOptions { Enabled = false };
+
+        Assert.IsType<NotFoundResult>(new SendController(Service()).Suggest(new SendSuggestRequest { Ids = [Guid.NewGuid()] }));
+    }
+
     [Theory]
     [InlineData(null, "01 Track.flac", "01 Track.flac", "01 Track.flac")]
     [InlineData("New Name.flac", "01 Track.flac", "01 Track.flac", "New Name.flac")]
@@ -802,12 +865,18 @@ public sealed class SendServiceTests : IDisposable
         new Random(name.GetHashCode()).NextBytes(bytes);
         File.WriteAllBytes(path, bytes);
 
+        return Downloaded(path);
+    }
+
+    // a finished download of a file already made
+    private Transfer Downloaded(string path)
+    {
         var download = new Transfer
         {
             Id = Guid.NewGuid(),
             Direction = TransferDirection.Download,
             Username = "somebody",
-            Filename = "remote\\" + name,
+            Filename = "remote\\" + Path.GetFileName(path),
             LocalFilename = path,
             State = TransferStates.Completed | TransferStates.Succeeded,
         };

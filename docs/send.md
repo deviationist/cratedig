@@ -19,7 +19,7 @@ The options themselves are in [config.md](config.md#send); the plan behind it is
   - one line per file with the **name it will have** at the destination, starting from its own name. The extension
     is shown beside the field and cannot be changed, so a rename never changes what the file is. Matching on file
     names is common for programs that watch a folder when the tags say little, so this is worth getting right
-    before sending;
+    before sending. A name can be **suggested from the file's tags** (see [Names from tags](#names-from-tags));
   - **Copy** or **Move**, where the destination offers both. Copy keeps the download's file; move removes it once
     the destination holds a whole copy;
   - **Remove from the list once sent**, which takes each download's row off the Downloads list after a successful
@@ -39,6 +39,26 @@ The options themselves are in [config.md](config.md#send); the plan behind it is
   green when sent, orange when refused, red when failed. Its tooltip says where and why.
 - **A moved download** has no file any more: its row shows the usual "file moved away" mark, unless the row was
   removed.
+
+## Names from tags
+
+Where a ticked destination takes names, each file's name field has a **tag** button, "Suggest from tags", and with
+several files there is **Suggest all from tags** above them. Either fills the field with a name built from the file's
+own tags; the field stays editable, and the line under it says which tags the name came from.
+
+- **The format** is `Artist - Title`, with the mix in brackets (`Artist - Title (Extended Mix)`) where the file keeps
+  the mix in a tag of its own (the subtitle tag) and the title does not already name it. The title is taken as it
+  is: a mix, a remixer or a featured artist in it stays where the tagger put it, and so does the case. Several
+  artists are joined with commas. An AIFF whose title and artist are in its own `NAME` and `AUTH` chunks rather than
+  in an ID3 tag is read too.
+- **Both the artist and the title are needed.** A file without them, or whose tags cannot be read, gets no
+  suggestion: its name stays as it is, and the line under it says why ("it has no title tag").
+- **Cleaned for every file system**, Windows included: `/ \ |` become `-`, a colon becomes `-` (` - ` before a
+  space), `"` becomes `'`, `* ? < >` and control characters are dropped, spaces are tidied, a name never starts with
+  a dot or ends with a dot or a space, a Windows device name (`CON`, `NUL`, `COM1`...) gets an underscore, and the
+  name with its extension is cut to 200 bytes, between characters. The extension is never changed.
+- **Read only**: the tags are read on the server from the download's own file, by the same rules a send uses (a
+  finished audio download whose file is in the downloads folder). Nothing is written to the file.
 
 ## Destinations and connectors
 
@@ -133,6 +153,7 @@ id: no route takes a path.
 | --- | --- |
 | `GET /api/v0/send/destinations` | Each destination: `name`, `label`, `connector`, `ready`, `reason`, `convert`, `onCompletion`, `removeRow`, and `capabilities` (`names`, `modes`, `replace`, `formats`, `maxBatch`) |
 | `POST /api/v0/send` | `{ "items": [{ "id": "...", "name": "New name.flac" }], "destinations": ["ingress"], "mode": "copy", "replace": false, "removeRow": false, "again": false }` (or `"ids": [...]` for files under their own names). 202 with `queued` (`sendId`, `id`, `destination`) and `refused` (`id`, `destination`, `reason`, `code`). 400 for no downloads, more than 1000, no destinations, or a mode other than `copy` or `move` |
+| `POST /api/v0/send/suggest` | `{ "ids": [...] }`: a name per download from its file's tags. 200 with, for each, `id`, `name` (extension included, or null), `tags` (`artist`, `title`, `mix`; null when unreadable) and `reason` when there is no name. 400 for no downloads or more than 1000 |
 | `GET /api/v0/send` | The sends not ended, and those ended in the last hour |
 | `POST /api/v0/send/{id}/retry` | `{ "name": "...", "replace": true }`, both optional: an ended send queued again from the start. 409 while it has not ended |
 | `DELETE /api/v0/send/{id}` | Cancel a queued or waiting send. 409 once it has started |
