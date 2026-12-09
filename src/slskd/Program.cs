@@ -719,6 +719,10 @@ namespace slskd
                 // option off, it hears each one and does nothing
                 _ = app.Services.GetService<slskd.Transfers.Conversion.ConversionService>();
 
+                // and for Send, which subscribes to finished downloads for its destinations' on-completion rules, and
+                // picks its queue up where a restart left it
+                _ = app.Services.GetService<slskd.Transfers.Send.SendService>();
+
                 // and for the notifiers, which subscribe to the events they notify when they are constructed
                 _ = app.Services.GetService<slskd.Integrations.Notifications.PrivateMessageNotifier>();
                 _ = app.Services.GetService<slskd.Integrations.Notifications.RoomMentionNotifier>();
@@ -938,6 +942,13 @@ namespace slskd
             services.AddSingleton<slskd.Transfers.Conversion.ConversionHistory>();
             services.AddSingleton<slskd.Transfers.Conversion.ConversionFiles>();
             services.AddSingleton<slskd.Transfers.Conversion.ConversionService>();
+
+            // Send: the core, and its connectors by kind. A connector is added here, as one more ISendConnector
+            services.AddSingleton<slskd.Transfers.Send.ISendConnector, slskd.Transfers.Send.FolderConnector>();
+            services.AddSingleton<slskd.Transfers.Send.SendConnectors>();
+            services.AddSingleton<slskd.Transfers.Send.SendDestinations>();
+            services.AddSingleton<slskd.Transfers.Send.SendStore>();
+            services.AddSingleton<slskd.Transfers.Send.SendService>();
             services.AddSingleton<slskd.Search.SearchExistence>();
 
             services.AddSingleton<IRelayService, RelayService>();

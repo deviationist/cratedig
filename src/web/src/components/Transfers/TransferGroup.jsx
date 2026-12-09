@@ -5,6 +5,7 @@ import * as transfers from '../../lib/transfers';
 import { getFileName } from '../../lib/util';
 import CompareButton from '../Compare/CompareButton';
 import { ConvertButton } from '../Conversion/Conversion';
+import { SendButton } from '../Send/Send';
 import TransferList, { ConfirmRemovalModal } from './TransferList';
 import withDividers from './withDividers';
 import React, { Component } from 'react';
@@ -131,6 +132,7 @@ class TransferGroup extends Component {
         Boolean(props.onCompareRequested) ||
       Boolean(nextProps.onConvertRequested) !==
         Boolean(props.onConvertRequested) ||
+      Boolean(nextProps.onSendRequested) !== Boolean(props.onSendRequested) ||
       idsOf(nextProps.compareTicked) !== idsOf(props.compareTicked)
     ) {
       return true;
@@ -425,6 +427,7 @@ class TransferGroup extends Component {
       direction,
       onCompareRequested,
       onConvertRequested,
+      onSendRequested,
       onShareRequested,
       retrievalEnabled,
       user,
@@ -533,6 +536,14 @@ class TransferGroup extends Component {
                 rows={selected}
               />
             ),
+            onSendRequested && (
+              <SendButton
+                content={`Send${all}`}
+                key="send"
+                onSendRequested={onSendRequested}
+                rows={selected}
+              />
+            ),
           ])}
         </Button.Group>
       </Card.Content>
@@ -590,6 +601,7 @@ class TransferGroup extends Component {
                 onRemoveRequested={this.handleRemove}
                 onRetryRequested={this.handleRetry}
                 onSelectionChange={this.handleSelectionChange}
+                onSendRequested={this.props.onSendRequested}
                 onShareRequested={this.props.onShareRequested}
                 oneTaggerEnabled={this.props.oneTaggerEnabled}
                 retrievalEnabled={this.props.retrievalEnabled}

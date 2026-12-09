@@ -1,0 +1,76 @@
+.send-header-count {
+  margin-left: 0.75em;
+  font-size: 0.8em;
+  font-weight: normal;
+  opacity: 0.7;
+}
+
+.send-destinations {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5em;
+  margin-bottom: 1em;
+}
+
+.send-destination .ui.label {
+  margin-left: 0.5em;
+}
+
+.send-destination-waiting {
+  margin: 0.25em 0 0 1.75em;
+  font-size: 0.9em;
+  opacity: 0.8;
+}
+
+.send-files .send-file {
+  word-break: break-word;
+}
+
+.send-sent-before.ui.label {
+  margin-left: 0.5em;
+}
+
+.send-name-problem {
+  margin-top: 0.25em;
+  color: #db2828;
+  font-size: 0.9em;
+}
+
+.send-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6em;
+  margin-top: 1em;
+}
+
+.send-mode {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4em;
+}
+
+.send-state .ui.button,
+.send-exists-actions,
+.send-rename {
+  margin-top: 0.4em;
+}
+
+.send-rename {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em;
+  align-items: center;
+}
+
+.send-note,
+.send-why {
+  opacity: 0.8;
+}
+
+.send-row.icon {
+  cursor: default;
+}
+
+.send-row.link.icon {
+  cursor: pointer;
+}

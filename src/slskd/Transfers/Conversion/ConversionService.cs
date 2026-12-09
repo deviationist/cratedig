@@ -159,6 +159,14 @@ public record ConversionPreview(Guid Id, string Outcome, string Reason, AudioSum
 }
 
 /// <summary>
+///     A copy made for another feature by <see cref="ConversionService.ConvertCopyAsync"/>.
+/// </summary>
+/// <param name="Outcome">One of <see cref="ConversionOutcomes"/>: converted, left as it is, or refused.</param>
+/// <param name="Path">The copy's path, where one was made; null otherwise.</param>
+/// <param name="Reason">What was done, or why not, in words.</param>
+public record ConvertedCopy(string Outcome, string Path, string Reason);
+
+/// <summary>
 ///     Converts finished downloads with ffmpeg: one at a time, at the lowest priority, each copy checked before the
 ///     original is touched.
 /// </summary>
@@ -238,6 +246,9 @@ public class ConversionService
     private ConcurrentDictionary<Guid, ConversionStatus> Statuses { get; } = new();
     private Channel<Queued> Queue { get; } = Channel.CreateUnbounded<Queued>(new UnboundedChannelOptions { SingleReader = true });
     private object QueueLock { get; } = new();
+
+    // one ffmpeg conversion at a time, whether the queue's or another feature's (ConvertCopyAsync)
+    private SemaphoreSlim ToolGate { get; } = new(1, 1);
     private ILogger Log { get; } = Serilog.Log.ForContext<ConversionService>();
 
     /// <summary>
@@ -560,6 +571,72 @@ public class ConversionService
         return previews;
     }
 
+    /// <summary>
+    ///     Converts a file for another feature (Send) into a folder of that feature's own: outside the download's
+    ///     history, its original never touched, and in turn with the queue's conversions, one at a time.
+    /// </summary>
+    /// <remarks>
+    ///     The same decision, ffmpeg call and checks as <see cref="ConvertAsync"/>: a copy is written under a hidden name,
+    ///     probed, and renamed into place only once it is what was planned. A file the target plays as it is is left,
+    ///     and one it could only be made for by claiming more than it has is refused; neither is an error.
+    /// </remarks>
+    /// <param name="source">The file to convert.</param>
+    /// <param name="target">What it is converted for.</param>
+    /// <param name="folder">The folder the copy goes in; made if it is not there.</param>
+    /// <param name="cancellationToken">A token to cancel the conversion.</param>
+    /// <returns>What happened: the copy's path, or why there is none.</returns>
+    public virtual async Task<ConvertedCopy> ConvertCopyAsync(string source, ConversionTarget target, string folder, CancellationToken cancellationToken = default)
+    {
+        await ToolGate.WaitAsync(cancellationToken);
+
+        try
+        {
+            var audio = SourceAudio.Parse(await Tool.ProbeAsync(source, cancellationToken));
+            var plan = ConversionRule.Decide(audio, target);
+
+            if (plan.Outcome == ConversionOutcomes.Leave)
+            {
+                return new ConvertedCopy(ConversionOutcomes.Leave, null, $"left as it is: {plan.Reason}");
+            }
+
+            if (plan.Outcome == ConversionOutcomes.Refuse)
+            {
+                return new ConvertedCopy(ConversionOutcomes.Refuse, null, $"not converted: {plan.Reason}");
+            }
+
+            System.IO.Directory.CreateDirectory(folder);
+
+            static bool Taken(string path) => File.Exists(path) || System.IO.Directory.Exists(path);
+            var destination = Place(source, folder, plan.Extension, Taken);
+            var staged = Path.Combine(folder, $".{Path.GetFileName(destination)}.{Guid.NewGuid():N}.part{plan.Extension}");
+
+            try
+            {
+                await Tool.ConvertAsync(source, staged, ConversionRule.Arguments(plan, audio), _ => { }, cancellationToken);
+
+                var made = SourceAudio.Parse(await Tool.ProbeAsync(staged, cancellationToken));
+                var refusal = ConversionRule.Refusal(plan, audio, made);
+
+                if (refusal is not null)
+                {
+                    throw new MediaToolException(refusal);
+                }
+
+                File.Move(staged, destination, overwrite: false);
+            }
+            finally
+            {
+                TryDelete(staged);
+            }
+
+            return new ConvertedCopy(ConversionOutcomes.Convert, destination, $"{plan.Copy.Description}, {plan.Reason}");
+        }
+        finally
+        {
+            ToolGate.Release();
+        }
+    }
+
     private static void TryDelete(string path)
     {
         try
@@ -776,6 +853,8 @@ public class ConversionService
     {
         await foreach (var (id, target, directory) in Queue.Reader.ReadAllAsync())
         {
+            await ToolGate.WaitAsync();
+
             try
             {
                 await ConvertAsync(id, target, directory);
@@ -785,6 +864,10 @@ public class ConversionService
                 // one download's failure is that download's, and the queue goes on to the next
                 Log.Error(ex, "Conversion of download {Id} failed: {Message}", id, ex.Message);
                 Set(id, (StatusOf(id) ?? new ConversionStatus()) with { State = ConversionStates.Failed, Message = ex.Message, Output = null });
+            }
+            finally
+            {
+                ToolGate.Release();
             }
         }
     }

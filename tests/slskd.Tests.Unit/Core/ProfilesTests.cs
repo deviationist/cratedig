@@ -81,6 +81,7 @@ public class ProfilesTests
         "ReportsController",
         "RoomsController",
         "SearchesController",
+        "SendController",
         "ServerController",
         "SessionController",
         "SharesController",
@@ -224,6 +225,12 @@ public class ProfilesTests
         Assert.Equal(1, options.Player.Analysis.Builtin.Concurrency);
         Assert.True(options.Transfers.Conversion.Enabled);
         Assert.False(options.Transfers.Conversion.OnCompletion);
+
+        // Send offered, with no destination: nothing is sent anywhere until one is configured
+        Assert.True(options.Transfers.Send.Enabled);
+        Assert.Empty(options.Transfers.Send.Destinations);
+        Assert.Null(options.Transfers.Send.FoldersLine);
+        Assert.False(new slskd.Options().Transfers.Send.Enabled);
         Assert.Equal("builtin", options.Transfers.Compare.Source);
         Assert.True(options.Transfers.Compare.UsesBuiltin);
         Assert.False(options.Transfers.Compare.UsesProvider);

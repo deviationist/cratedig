@@ -1238,6 +1238,121 @@ namespace slskd
             public ConversionOptions Conversion { get; init; } = new ConversionOptions();
 
             /// <summary>
+            ///     Gets Send options.
+            /// </summary>
+            [Validate]
+            public SendOptions Send { get; init; } = new SendOptions();
+
+            /// <summary>
+            ///     Send options: finished downloads sent on to named destinations, each a connector configured (a folder
+            ///     another program watches, say). See docs/send.md.
+            /// </summary>
+            /// <remarks>
+            ///     The core knows no connector: a destination names its connector and carries a block of settings that
+            ///     the connector itself checks, when the destination is listed or used. A destination whose settings it
+            ///     refuses is listed as not ready, with the connector's reason. Only what every destination shares is
+            ///     checked here.
+            /// </remarks>
+            public class SendOptions : IValidatableObject
+            {
+                /// <summary>
+                ///     Gets a value indicating whether finished downloads can be sent to destinations.
+                /// </summary>
+                /// <remarks>
+                ///     Off by default: off, the API answers 404 and the page draws no Send control.
+                /// </remarks>
+                [Argument(default, "send")]
+                [EnvironmentVariable("SEND")]
+                [Description("allow finished downloads to be sent to the configured destinations")]
+                public bool Enabled { get; init; } = false;
+
+                /// <summary>
+                ///     Gets the destinations, by name, as a map in slskd.yml. A name here wins over the same name in
+                ///     <see cref="FoldersLine"/>.
+                /// </summary>
+                public Dictionary<string, SendDestinationOptions> Destinations { get; init; } = new();
+
+                /// <summary>
+                ///     Gets folder destinations written on one line, as the environment and the command line give them:
+                ///     <c>ingress: /ingress mode=copy; usb: /media/usb/inbox convert=pioneer-xdj-rx2</c>.
+                /// </summary>
+                [Argument(default, "send-folders")]
+                [EnvironmentVariable("SEND_FOLDERS")]
+                [Description("folder destinations on one line: \"ingress: /ingress mode=copy; usb: /media/usb/inbox\"")]
+                public string FoldersLine { get; init; } = null;
+
+                /// <inheritdoc/>
+                public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+                {
+                    foreach (var (name, destination) in Destinations ?? [])
+                    {
+                        foreach (var problem in slskd.Transfers.Send.SendDestinations.Problems(name, destination))
+                        {
+                            yield return new ValidationResult(problem);
+                        }
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(FoldersLine))
+                    {
+                        var parsed = slskd.Transfers.Send.SendFoldersLine.Parse(FoldersLine, out var problem);
+
+                        if (parsed is null)
+                        {
+                            yield return new ValidationResult($"The {nameof(FoldersLine)} field (SLSKD_SEND_FOLDERS, --send-folders) cannot be read: {problem}");
+                            yield break;
+                        }
+
+                        foreach (var (name, destination) in parsed)
+                        {
+                            foreach (var each in slskd.Transfers.Send.SendDestinations.Problems(name, destination))
+                            {
+                                yield return new ValidationResult($"In {nameof(FoldersLine)}: {each}");
+                            }
+                        }
+                    }
+                }
+            }
+
+            /// <summary>
+            ///     One destination: the connector it uses, what it is called, what is done first, and the connector's
+            ///     own settings.
+            /// </summary>
+            public class SendDestinationOptions
+            {
+                /// <summary>
+                ///     Gets the connector this destination uses: <c>folder</c>.
+                /// </summary>
+                public string Connector { get; init; } = null;
+
+                /// <summary>
+                ///     Gets the name the page shows; unset, the destination's own name.
+                /// </summary>
+                public string Label { get; init; } = null;
+
+                /// <summary>
+                ///     Gets the device profile a file is converted for before it is sent, or unset to send it as it is.
+                /// </summary>
+                public string Convert { get; init; } = null;
+
+                /// <summary>
+                ///     Gets a value indicating whether each download is sent here as it finishes.
+                /// </summary>
+                public bool OnCompletion { get; init; } = false;
+
+                /// <summary>
+                ///     Gets a value indicating whether a download's row is removed from the downloads list once it has
+                ///     been sent here; the Send dialog starts from it and can change it for one send.
+                /// </summary>
+                public bool RemoveRow { get; init; } = false;
+
+                /// <summary>
+                ///     Gets the connector's own settings, which the connector checks (for <c>folder</c>:
+                ///     <c>directory</c> and <c>mode</c>).
+                /// </summary>
+                public Dictionary<string, string> Settings { get; init; } = new();
+            }
+
+            /// <summary>
             ///     Audio conversion options: a finished download converted with ffmpeg, on demand or as it finishes,
             ///     to a format of the operator's choosing or to what a named device plays. See docs/audio-conversion.md.
             /// </summary>

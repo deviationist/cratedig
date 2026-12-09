@@ -17,6 +17,7 @@
 ## What this fork adds
 
 ### [Audio Conversion](audio-conversion.md)
+### [Send](send.md)
 ### [Player Analysis Provider](player-analysis-provider.md)
 ### [Transfers Compare Provider](transfers-compare-provider.md)
 ### [The Mac App (plan and status)](desktop-app-plan.md)

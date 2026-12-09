@@ -8,6 +8,7 @@ import { formatBytes, formatBytesAsUnit } from '../../lib/util';
 import { ConvertRowButton } from '../Conversion/Conversion';
 import { OneTaggerRowButton } from '../OneTagger/OneTagger';
 import { RowBadge, RowPlay } from '../Player/Parts';
+import { SendRowButton } from '../Send/Send';
 import ConvertedMark from './ConvertedMark';
 import CopiesMark from './CopiesMark';
 import MissingFileMark from './MissingFileMark';
@@ -326,6 +327,7 @@ class TransferList extends Component {
       files,
       onConvertRequested,
       onSelectionChange,
+      onSendRequested,
       onShareRequested,
       oneTaggerEnabled,
       retrievalEnabled,
@@ -333,6 +335,18 @@ class TransferList extends Component {
     const { confirming, isFolded, removing, retrieving, unavailable } =
       this.state;
     const showInFinderEnabled = desktopApp.offers('showInFinder');
+    // the row's Send control, where Send is on: decided once for the list, so
+    // the row's own drawing does not branch on it
+    const sendCell = onSendRequested
+      ? (f) => (
+          <Table.Cell className="transferlist-send">
+            <SendRowButton
+              file={f}
+              onSendRequested={onSendRequested}
+            />
+          </Table.Cell>
+        )
+      : () => null;
 
     return (
       <div>
@@ -388,6 +402,9 @@ class TransferList extends Component {
                     )}
                     {onConvertRequested && (
                       <Table.HeaderCell className="transferlist-convert" />
+                    )}
+                    {onSendRequested && (
+                      <Table.HeaderCell className="transferlist-send" />
                     )}
                     {retrievalEnabled && (
                       <Table.HeaderCell className="transferlist-retrieve" />
@@ -502,6 +519,7 @@ class TransferList extends Component {
                           />
                         </Table.Cell>
                       )}
+                      {sendCell(f)}
                       {retrievalEnabled && (
                         <Table.Cell className="transferlist-retrieve">
                           {transfers.isFinishedDownload(f) &&

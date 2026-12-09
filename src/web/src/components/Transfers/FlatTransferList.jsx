@@ -31,6 +31,7 @@ import { ConvertButton, ConvertRowButton } from '../Conversion/Conversion';
 import { OneTaggerRowButton } from '../OneTagger/OneTagger';
 import { RowBadge, RowPlay } from '../Player/Parts';
 import { PlayList } from '../Player/PlayList';
+import { SendButton, SendRowButton } from '../Send/Send';
 import {
   ColumnPicker,
   EmptyTableRow,
@@ -253,6 +254,7 @@ const timingCell = ({ key, now, row }) => {
  * @param {Function} [params.onConvertRequested] - Opens the convert dialog; absent where conversion is off.
  * @param {Function} params.onRemoveAll - Removes the selection.
  * @param {Function} params.onRetryAll - Retries the selection.
+ * @param {Function} [params.onSendRequested] - Opens the send dialog; absent where Send is off.
  * @param {Function} [params.onShareRequested] - Opens the share dialog; absent where links cannot be made.
  * @param {boolean} params.retrievalEnabled - Whether files can be fetched to the browser.
  * @param {object[]} params.rows - The selected rows.
@@ -264,6 +266,7 @@ const SelectionActions = ({
   onConvertRequested,
   onRemoveAll,
   onRetryAll,
+  onSendRequested,
   onShareRequested,
   retrievalEnabled,
   rows,
@@ -400,6 +403,13 @@ const SelectionActions = ({
               rows={rows}
             />
           ),
+          onSendRequested && (
+            <SendButton
+              key="send"
+              onSendRequested={onSendRequested}
+              rows={rows}
+            />
+          ),
         ])}
       </Button.Group>
     </div>
@@ -430,6 +440,7 @@ const SelectionActions = ({
  * @param {Function} params.onPlaceInQueueRequested - Asks a peer where we are in its queue.
  * @param {Function} params.onRemoveRequested - Removes one transfer.
  * @param {Function} params.onRetryRequested - Retries one transfer.
+ * @param {Function} [params.onSendRequested] - Opens the send dialog for some rows; absent where Send is off.
  * @param {Function} [params.onShareRequested] - Opens the share dialog for some rows; absent where links cannot be made.
  * @param {boolean} [params.oneTaggerEnabled] - Whether a finished download can be opened in OneTagger.
  * @param {boolean} params.retrievalEnabled - Whether a finished file can be fetched to the browser.
@@ -449,6 +460,7 @@ const FlatTransferList = ({
   onRemoveRequested,
   onRetryAll,
   onRetryRequested,
+  onSendRequested,
   onShareRequested,
   oneTaggerEnabled,
   retrievalEnabled,
@@ -908,6 +920,7 @@ const FlatTransferList = ({
               onConvertRequested={onConvertRequested}
               onRemoveAll={onRemoveAll}
               onRetryAll={onRetryAll}
+              onSendRequested={onSendRequested}
               onShareRequested={onShareRequested}
               retrievalEnabled={retrievalEnabled}
               rows={selectedRows}
@@ -1073,6 +1086,12 @@ const FlatTransferList = ({
                           <ConvertRowButton
                             file={row}
                             onConvertRequested={onConvertRequested}
+                          />
+                        )}
+                        {onSendRequested && (
+                          <SendRowButton
+                            file={row}
+                            onSendRequested={onSendRequested}
                           />
                         )}
                         {onShareRequested && shareLinks.isShareable(row) && (
