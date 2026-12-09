@@ -174,22 +174,30 @@ export const GroupPicker = ({ grouping, onChange, presets, properties }) => {
  * @returns {object} The control.
  */
 export const GroupControl = ({ grouping, onChange, presets, properties }) => (
-  <Button.Group
-    basic
-    className="flatlist-group"
-    compact
-    size="tiny"
-  >
+  /*
+   * Two plain basic buttons joined edge to edge, not a `Button.Group basic`:
+   * in a basic group the children are not `.ui.basic.button`, so they miss the
+   * rules that draw Columns -- near-black on the dark bar, and in light a grey
+   * block beside a loose arrow with no outline. Drawn the way Columns is, they
+   * look like it in both themes (App.css, `.flatlist-group`).
+   */
+  <span className="flatlist-group">
     <Button
       active={grouping.on}
       aria-pressed={grouping.on}
+      basic
       className="flatlist-group-toggle"
-      content="Group"
-      icon="clone outline"
+      compact
       onClick={() => onChange({ ...grouping, on: !grouping.on })}
+      size="tiny"
       title="Group files that look alike"
       type="button"
-    />
+    >
+      <Icon name="clone outline" />
+      {/* its own element, so the on colour reaches it past the dark theme's
+          text rule for basic buttons, whose selector no class can outweigh */}
+      <span className="flatlist-group-label">Group</span>
+    </Button>
     {/* a Popup rather than a Dropdown, for the reason the column picker gives */}
     <Popup
       content={
@@ -205,15 +213,29 @@ export const GroupControl = ({ grouping, onChange, presets, properties }) => (
       trigger={
         <Button
           aria-label="What makes files alike"
+          basic
           className="flatlist-group-options"
+          compact
           icon="dropdown"
+          size="tiny"
           title="What makes files alike"
           type="button"
         />
       }
     />
-  </Button.Group>
+  </span>
 );
+
+/**
+ * The class a drawn row carries: none outside a group, `flatlist-member` in an
+ * open one, and `flatlist-member-last` as well on the row that closes it.
+ * @param {object} item - A drawn item, from `useGrouping`.
+ * @returns {string|undefined} The class, if any.
+ */
+export const memberClass = (item) => {
+  if (!item.member) return undefined;
+  return item.last ? 'flatlist-member flatlist-member-last' : 'flatlist-member';
+};
 
 const onKey = (handler) => (event) => {
   if (event.key === 'Enter' || event.key === ' ') {

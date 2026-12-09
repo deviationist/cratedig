@@ -384,8 +384,16 @@ export const displayItems = ({ groups = [], expanded = new Set() }) => {
       });
 
       if (expanded.has(group.key)) {
-        for (const row of group.members) {
-          items.push({ group, key: row.key, kind: 'row', member: true, row });
+        for (const [index, row] of group.members.entries()) {
+          items.push({
+            group,
+            key: row.key,
+            kind: 'row',
+            // the last member closes the group's block (App.css)
+            last: index === group.members.length - 1,
+            member: true,
+            row,
+          });
         }
       }
     }
