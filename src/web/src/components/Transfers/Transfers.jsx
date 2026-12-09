@@ -266,8 +266,8 @@ const Transfers = ({ direction, server }) => {
       ? (files) => setSharing(files)
       : undefined;
 
-  // Compare, likewise: downloads only, and only where the server has it
-  // enabled with a provider. In the card view each card keeps its own
+  // Compare, likewise: downloads only, and only where the server offers it,
+  // by its own comparer or a provider. In the card view each card keeps its own
   // selection, so each reports it here -- Compare takes ticked rows from every
   // card, since copies of one track from different peers are what it is for
   const [comparing, setComparing] = useState(null);

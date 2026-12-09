@@ -263,6 +263,30 @@ public class ProfilesTests
     }
 
     [Fact]
+    public void The_desktop_options_the_page_is_sent_offer_Compare_by_the_builtin_comparer()
+    {
+        // what GET /api/v0/options and the hub send: the options redacted, then serialised as the API does. The page
+        // draws Compare from transfers.compare.usesBuiltin or usesProvider (src/web/src/lib/compare.js), which are
+        // worked out on the server, so they must survive both
+        var desktop = Bind(new ConfigurationBuilder()
+            .AddDefaultValues(typeof(slskd.Options))
+            .AddProfilePreset(Profiles.Desktop, Section)
+            .AddProfileLocks(Profiles.Desktop, Section));
+
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(desktop.Redact(), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
+        {
+            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+            Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
+        });
+        var compare = json.GetProperty("transfers").GetProperty("compare");
+
+        Assert.Equal("builtin", compare.GetProperty("source").GetString());
+        Assert.False(compare.GetProperty("enabled").GetBoolean());
+        Assert.True(compare.GetProperty("usesBuiltin").GetBoolean());
+        Assert.False(compare.GetProperty("usesProvider").GetBoolean());
+    }
+
+    [Fact]
     public void The_desktop_preset_lies_beneath_the_users_configuration()
     {
         var options = Bind(new ConfigurationBuilder()
