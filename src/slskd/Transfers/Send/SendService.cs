@@ -185,6 +185,13 @@ public class SendService
     /// </summary>
     public string StagingRoot { get; set; } = Path.Combine(Program.DataDirectory ?? Path.GetTempPath(), "send", "staging");
 
+    /// <summary>
+    ///     Gets or sets the clock the queue reads the time from where no time is handed to it: when a send is queued or
+    ///     cancelled, which ended sends are still listed, and which are pruned. Tests set it to the time they drive the
+    ///     queue at.
+    /// </summary>
+    public Func<DateTime> UtcNow { get; set; } = () => DateTime.UtcNow;
+
     private IOptionsMonitor<Options> OptionsMonitor { get; }
     private SendDestinations Destinations { get; }
     private SendStore Store { get; }
@@ -240,7 +247,7 @@ public class SendService
         var queued = new List<SendQueued>();
         var refused = new List<SendRefusal>();
         var list = items.GroupBy(i => i.Id).Select(g => g.First()).ToList();
-        var now = DateTime.UtcNow;
+        var now = UtcNow();
 
         foreach (var name in destinations.Distinct(StringComparer.OrdinalIgnoreCase))
         {
@@ -384,7 +391,7 @@ public class SendService
     /// </summary>
     /// <param name="id">The send.</param>
     /// <returns>Whether it was cancelled.</returns>
-    public bool Cancel(long id) => Store.TryCancel(id, DateTime.UtcNow);
+    public bool Cancel(long id) => Store.TryCancel(id, UtcNow());
 
     /// <summary>
     ///     A send by its id, or null.
@@ -422,7 +429,7 @@ public class SendService
     /// </summary>
     /// <returns>Where each stands.</returns>
     public List<SendStatus> Recent()
-        => Store.Recent(DateTime.UtcNow - Kept).Select(j => j.ToStatus(ProgressOf(j.Id))).ToList();
+        => Store.Recent(UtcNow() - Kept).Select(j => j.ToStatus(ProgressOf(j.Id))).ToList();
 
     /// <summary>
     ///     Each download's latest send to each destination, for the downloads list: read for the whole list in one
@@ -880,7 +887,7 @@ public class SendService
     {
         try
         {
-            Store.Prune(DateTime.UtcNow - Kept);
+            Store.Prune(UtcNow() - Kept);
         }
         catch (Exception ex)
         {
@@ -900,7 +907,7 @@ public class SendService
 
         try
         {
-            due = Store.DestinationsDue(DateTime.UtcNow);
+            due = Store.DestinationsDue(UtcNow());
         }
         catch (Exception ex)
         {
@@ -931,7 +938,7 @@ public class SendService
 
             try
             {
-                worked = await RunDestinationOnceAsync(name, DateTime.UtcNow);
+                worked = await RunDestinationOnceAsync(name, UtcNow());
             }
             catch (Exception ex)
             {
