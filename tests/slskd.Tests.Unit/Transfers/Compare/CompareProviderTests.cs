@@ -10,6 +10,8 @@ namespace slskd.Tests.Unit.Transfers.Compare
     using System.Text.Json;
     using System.Threading;
     using System.Threading.Tasks;
+    using Microsoft.Extensions.Caching.Memory;
+    using Microsoft.Extensions.Options;
     using Moq;
     using slskd.Transfers.Compare;
     using Xunit;
@@ -267,6 +269,60 @@ namespace slskd.Tests.Unit.Transfers.Compare
             Assert.Equal(CompareProvider.MaximumInFlight, Requests.Count);
         }
 
+        [Fact]
+        public async Task A_comparison_finishing_while_it_is_looked_up_is_answered_from_what_it_kept_and_not_sent_again()
+        {
+            // off the test's synchronisation context, so the comparison can finish on another thread while a look
+            // waits for it to
+            await Task.Run(async () =>
+            {
+                var gate = new TaskCompletionSource();
+                var answers = new Interrupting();
+                Responses.Enqueue(Json(HttpStatusCode.OK, Document));
+                var provider = Provider(hold: gate.Task, answers: answers);
+
+                var first = provider.GetAsync([A, B]);
+
+                // the comparison finishes, keeps its answer and leaves the ones in flight, right after a look finds
+                // nothing kept
+                answers.OnMiss = () =>
+                {
+                    gate.TrySetResult();
+                    first.Wait();
+                };
+
+                // a look that finds the comparison still in flight never misses, so it is let go here instead
+                var second = provider.GetAsync([A, B]);
+                gate.TrySetResult();
+
+                Assert.Equal(CompareState.Ready, (await first).State);
+                Assert.Equal(CompareState.Ready, (await second).State);
+                Assert.Single(Requests);
+            });
+        }
+
+        [Fact]
+        public async Task A_comparison_another_caller_starts_and_finishes_while_it_is_looked_up_is_not_sent_again()
+        {
+            await Task.Run(async () =>
+            {
+                var answers = new Interrupting();
+                Responses.Enqueue(Json(HttpStatusCode.OK, Document));
+                var provider = Provider(answers: answers);
+                CompareAnswer other = null;
+
+                // between this caller finding nothing and starting a comparison of its own, another asks for the same
+                // files and has its answer
+                answers.OnMiss = () => other = provider.GetAsync([A, B]).GetAwaiter().GetResult();
+
+                var answer = await provider.GetAsync([A, B]);
+
+                Assert.Equal(CompareState.Ready, other.State);
+                Assert.Equal(CompareState.Ready, answer.State);
+                Assert.Single(Requests);
+            });
+        }
+
         [Theory]
         [InlineData(HttpStatusCode.OK, CompareState.Ready)]
         [InlineData(HttpStatusCode.Accepted, CompareState.Pending)]
@@ -322,7 +378,7 @@ namespace slskd.Tests.Unit.Transfers.Compare
         public void Compare_is_off_until_it_is_asked_for()
             => Assert.False(Provider(enabled: false).Enabled);
 
-        private CompareProvider Provider(string url = "http://provider.invalid/contract", bool enabled = true, Task hold = null, string source = null, slskd.Transfers.Compare.Builtin.BuiltinCompare builtin = null)
+        private CompareProvider Provider(string url = "http://provider.invalid/contract", bool enabled = true, Task hold = null, string source = null, slskd.Transfers.Compare.Builtin.BuiltinCompare builtin = null, IMemoryCache answers = null)
         {
             var handler = new Handler(async request =>
             {
@@ -340,7 +396,7 @@ namespace slskd.Tests.Unit.Transfers.Compare
             var factory = new Mock<IHttpClientFactory>();
             factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(handler, disposeHandler: false));
 
-            return new CompareProvider(factory.Object, new TestOptionsMonitor<slskd.Options>(new slskd.Options
+            return new WithAnswersIn(factory.Object, new TestOptionsMonitor<slskd.Options>(new slskd.Options
             {
                 Transfers = new slskd.Options.TransfersOptions
                 {
@@ -356,13 +412,43 @@ namespace slskd.Tests.Unit.Transfers.Compare
                         },
                     },
                 },
-            }), builtin);
+            }), builtin, answers);
         }
 
         private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler
         {
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
                 => respond(request);
+        }
+
+        private sealed class WithAnswersIn(IHttpClientFactory httpClientFactory, IOptionsMonitor<slskd.Options> optionsMonitor, slskd.Transfers.Compare.Builtin.BuiltinCompare builtin, IMemoryCache answers)
+            : CompareProvider(httpClientFactory, optionsMonitor, builtin, answers);
+
+        /// <summary>
+        ///     A cache that, the first time a look finds nothing after <see cref="OnMiss"/> is set, runs it before
+        ///     answering: the place to make something happen between one look and the next.
+        /// </summary>
+        private sealed class Interrupting : IMemoryCache
+        {
+            private Action onMiss;
+
+            public Action OnMiss { set => onMiss = value; }
+            private IMemoryCache Inner { get; } = new MemoryCache(new MemoryCacheOptions { SizeLimit = 500 });
+
+            public bool TryGetValue(object key, out object value)
+            {
+                if (Inner.TryGetValue(key, out value))
+                {
+                    return true;
+                }
+
+                Interlocked.Exchange(ref onMiss, null)?.Invoke();
+                return false;
+            }
+
+            public ICacheEntry CreateEntry(object key) => Inner.CreateEntry(key);
+            public void Remove(object key) => Inner.Remove(key);
+            public void Dispose() => Inner.Dispose();
         }
     }
 }
