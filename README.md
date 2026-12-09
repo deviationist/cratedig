@@ -4,13 +4,14 @@
 >
 > It is based on [slskd/slskd](https://github.com/slskd/slskd). What this fork changes is listed in [FORK.md](FORK.md).
 
-cratedig is a client-server application for the [Soulseek](https://www.slsknet.org/news/) file-sharing network, built on slskd and extended for running it as the front of a music collection: search watches, table views of results and downloads, a built-in player, comparison of downloaded copies, share links, notifications and a phone layout.
+cratedig is a client-server application for the [Soulseek](https://www.slsknet.org/news/) file-sharing network, built on slskd and extended for running it as the front of a music collection: search watches, table views of results and downloads, a built-in player with track analysis, comparison of downloaded copies, audio conversion, sending downloads on to a folder, share links, notifications and a phone layout.
 
 Please do not report problems with cratedig to the slskd project. They are this fork's, not upstream's.
 
 ## Running it
 
-There are two ways to run cratedig: as a server in Docker, and as a Mac app.
+There are two ways to run cratedig: as a server in Docker, and as a Mac app. A Windows app is being built in
+[`windows/`](windows/README.md); it is built from source and has no release yet.
 
 ### As a server
 
@@ -20,7 +21,12 @@ No Docker image of cratedig is published. Build the image from this repository:
 docker build --build-arg VERSION=<upstream version>.65534-fork -t cratedig:local .
 ```
 
-and run it the way slskd is run, with the image name changed:
+The image turns on Compare and track analysis by itself; what it sets, and how to turn each off, is in [`docs/config.md`](docs/config.md) under [Compare](docs/config.md#compare) and [Audio Analysis](docs/config.md#audio-analysis). To measure tempo
+too, the build needs an rbx-sdk checkout as a build context: see
+[`docs/tempo-helper.md`](docs/tempo-helper.md#in-the-docker-image). Without one the image builds and runs the same,
+and measures no tempo.
+
+Run it the way slskd is run, with the image name changed:
 
 ```shell
 docker run -d \
@@ -42,7 +48,7 @@ To build from source without Docker, see [`docs/build.md`](docs/build.md).
 
 ### As a Mac app
 
-cratedig also runs as an app on a Mac, Apple silicon or Intel (macOS 14 or later), for people who want no terminal and no configuration file. It starts the server as a child process under `--profile desktop`, shows the web UI in its own window, measures each download's BPM, and updates itself. A workflow builds a signed `.dmg` and an update feed from tags named `desktop-v<version>`, as releases of this repository; none has been published yet. It is not notarized by Apple, so the first launch needs *Open Anyway* in System Settings. What it is and how it is built: [FORK.md](FORK.md#the-mac-app) and [`docs/desktop-app-plan.md`](docs/desktop-app-plan.md).
+cratedig also runs as an app on a Mac, Apple silicon or Intel (macOS 14 or later), for people who want no terminal and no configuration file. It starts the server as a child process under `--profile desktop`, shows the web UI in its own window, and updates itself. It measures each download's BPM where it carries the tempo helper; released builds leave the helper out for now ([`docs/tempo-helper.md`](docs/tempo-helper.md)). A workflow builds a signed `.dmg` and an update feed from tags named `desktop-v<version>`, as releases of this repository; none has been published yet. It is not notarized by Apple, so the first launch needs *Open Anyway* in System Settings. What it is and how it is built: [FORK.md](FORK.md#the-mac-app) and [`docs/desktop-app-plan.md`](docs/desktop-app-plan.md).
 
 ## Configuration
 

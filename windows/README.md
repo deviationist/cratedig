@@ -26,8 +26,10 @@ bin/build-windows --skip-tests --ffmpeg <folder> \
 ```
 
 `--rbx-analyze` adds the tempo helper, so downloads get their BPM: rbx-sdk's
-Windows build, its `.sha256` beside it (`docs/tempo-helper.md`). Without it the
-app works, with no BPM.
+Windows build, its `.sha256` beside it (`docs/tempo-helper.md`). Its licence
+notices come from a folder `bin/build-rbx-analyze` wrote for another target of
+the same tag: `dist/macos/rbx/<target>` when there is one, or
+`--rbx-notices <folder>`. Without the helper the app works, with no BPM.
 
 `--ffmpeg` takes a folder as `bin/build-ffmpeg-windows` makes it (on Linux),
 or the `ffmpeg-windows` artifact of `.github/workflows/ffmpeg-windows.yml`.
@@ -40,6 +42,8 @@ cratedig/
   cratedig.exe        the app, with its .NET runtime inside
   server/slskd.exe    the server, with the web UI
   ffmpeg/             ffmpeg.exe, ffprobe.exe and their licences
+  rbx/                rbx-analyze.exe, the tempo helper, with its licences
+                      (only with --rbx-analyze)
   LICENSE, NOTICE
 ```
 

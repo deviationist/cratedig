@@ -1,5 +1,11 @@
 # Running in Docker
 
+> This page is slskd's, and its examples name slskd's image, `slskd/slskd:latest`. No image of cratedig is published:
+> build one from this repository as the [README](../README.md#as-a-server) shows, and put its name (`cratedig:local`
+> there) in place of `slskd/slskd:latest`. What the cratedig image turns on by itself (Compare and track analysis,
+> with the tempo helper where the build had one) and how to turn each off is in [config.md](config.md): see
+> [Audio Analysis](config.md#audio-analysis) and [Compare](config.md#compare).
+
 You'll need to [install Docker](https://docs.docker.com/get-docker/) first.
 
 Next, you'll need to make a few choices:

@@ -7,6 +7,13 @@ an external **provider** (`provider`), asked over HTTP, or nothing (`off`).
 Where it is on by default, and how to change that, is in
 [config.md](config.md#audio-analysis).
 
+**The built-in analyser is the one to use.** It needs nothing but ffmpeg, reads
+the files where they are, and measures tempo with the helper where one is set;
+the Docker image and the `desktop` profile turn it on. A provider is optional:
+for a deployment that already runs a service which analyses these files, or
+that wants the analysis done on another machine. The rest of this page is for
+whoever writes a provider.
+
 **This contract is slskd's.** slskd defines it here, along with its schema, and
 its own analyser answers in exactly this shape. A provider is any service that
 implements it as written; one that keeps a copy of the schema keeps it in step
@@ -21,6 +28,7 @@ which a provider can test itself against.
 ```yaml
 player:
   analysis:
+    source: provider       # off, builtin or provider; the provider below is asked only with provider
     provider:
       url: http://analysis.example:8080/contract   # the provider's base; slskd appends /v1/analysis
       token: <bearer token>

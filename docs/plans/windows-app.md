@@ -1,8 +1,10 @@
 # Plan: cratedig as a Windows app
 
 Status: started 2026-12-06 (open question 1 settled as recommended). Done:
-W0 (measured, below), W1, W2 and W3 (in `main`). W4: built, on its branch
-(*W4, as built* below). Slug `windows-app`. Base branch: `main`.
+W0 (measured, below) and W1 to W7, all in `main` (W5 to W7 merged together
+with W4 in pull request 286; each slice's *as built* below). Not started: W8
+(packaging, updates and releases) and W9 (daily use). Slug `windows-app`.
+Base branch: `main`.
 
 Builds on `docs/desktop-app-plan.md`, the Mac app's plan, and its sketch under
 *Later*, *A Windows app*. That plan's *Rules that keep it agnostic* hold here
@@ -154,11 +156,11 @@ Checked against `src/slskd/Core/Profiles.cs`:
 | Preset value | On Windows | What to do |
 |---|---|---|
 | `transfers.download.destination.finder_names` (colon and leading dot replaced) | Harmless: Windows' own name rules already replace the colon (`FileSafety.SanitizeFilename`), and a leading dot does not hide a file in Explorer | Keep. |
-| `player.originals` adds `aiff`, `aif`, `m4a` | Chromium does not play AIFF (it says so, and the file is transcoded). It says it plays `audio/mp4`, but not ALAC, so an ALAC `.m4a` fails to load first and is then transcoded | The shell sets `SLSKD_PLAYER_ORIGINALS` to the list W0 measures (likely `flac,wav,mp3,ogg,opus`, plus `m4a` only if a failed first load costs little). No server change. |
+| `player.originals` adds `aiff`, `aif`, `m4a` | Chromium does not play AIFF (it says so, and the file is transcoded). It says it plays `audio/mp4`, but not ALAC, so an ALAC `.m4a` fails to load first and is then transcoded | The shell sets `SLSKD_PLAYER_ORIGINALS` to `flac,wav,mp3,ogg,opus` (`ServerEnvironment.PlayerOriginals`), from W0's measurements. No server change. |
 | The transcode codec | The page asks for AAC only on WebKit (`audioGraph.js`); everywhere else the server's default, Opus in WebM, which needs ffmpeg's `libopus` encoder and `webm` muxer | The Windows ffmpeg build adds both (W2). The Mac's build has neither. |
 | `player.analysis.builtin.write_bpm` | Needs the tempo helper; without it, nothing happens | Keep. |
 | Paths | The preset sets none; the shell passes every folder | See *Where things live*. |
-| Everything else (`web.*`, `searches.search_again`, `shares.*`, `transfers.conversion.*`, `metrics.runtime_stats`, the GC and thread pool settings) | Platform-neutral | Keep. Thread pool spinning and GC to be measured again on Windows in W9, as the Mac's Phase 0 did. |
+| Everything else (`web.*`, `searches.search_again`, `soulseek.distributed_network.disable_children`, `shares.*`, `player.analysis.source`, `transfers.compare.source`, `transfers.conversion.*`, `transfers.send.enabled`, `metrics.runtime_stats`, the GC and thread pool settings) | Platform-neutral | Keep. Thread pool spinning and GC to be measured again on Windows in W9, as the Mac's Phase 0 did. |
 
 What the server itself still needs on Windows (W1):
 
@@ -516,7 +518,7 @@ focused work.
 
 ### W0: measure (a spike, not merged)
 
-Branch `spike/windows-webview2`. **S.**
+Branch `spike/windows-webview2`. **S.** Done: its results are in this plan.
 
 **Goal.** Settle the questions the rest depends on, on the test VM, with the
 smallest WebView2 host that loads a server started by hand.
@@ -541,6 +543,7 @@ Mac feature, decided*) and open questions 4 and 5 can be answered.
 ### W1: the server on Windows
 
 Branch `feat/windows-server`. **S.** Starts any time; touches no shell.
+Done, in `main`.
 
 **Files.** `src/slskd/Player/MediaTool.cs` (priority on Windows),
 `src/slskd/Transfers/Downloads/` (the Windows names option, beside
@@ -557,7 +560,7 @@ suite passes on `windows-latest`, each fix said in the PR.
 
 ### W2: ffmpeg for Windows
 
-Branch `feat/windows-ffmpeg`. **S to M.** Starts any time.
+Branch `feat/windows-ffmpeg`. **S to M.** Starts any time. Done, in `main`.
 
 **Files.** `bin/build-ffmpeg-windows`: the Mac script's configuration (same
 demuxers, decoders, encoders, muxers, filters), plus `libopus` and the `webm`
@@ -577,7 +580,7 @@ under 20 MB each.
 ### W3: the page's contract, platform-aware
 
 Branch `feat/desktop-shell-contract`. **S to M.** After W0 (its results
-decide Media Session and drops).
+decide Media Session and drops). Done, in `main`.
 
 **Files.** `src/web/src/lib/desktopApp.js`, `src/web/src/lib/player/nativeAudio.js`,
 the components named in *The page's contract*, their tests; the Mac shell's
@@ -593,7 +596,7 @@ Windows shell's first version.
 
 ### W4: the shell's core
 
-Branch `feat/windows-shell`. **L.** After W3.
+Branch `feat/windows-shell`. **L.** After W3. Done, in `main`.
 
 **Goal.** The Windows equivalent of the Mac's Phase 3: the app starts its
 server and shows the UI logged in.
@@ -697,7 +700,8 @@ own, as the owner's app uses the test account.
 
 ### W5: setup and Settings
 
-Branch `feat/windows-settings`. **L.** After W4; beside W6 and W7.
+Branch `feat/windows-settings`. **L.** After W4; beside W6 and W7. Done, in
+`main`.
 
 **Files.** `windows/App` (the setup's screens, Settings' tabs, the folder
 pickers), `windows/Core` (the Windows folder rules, Nicotine+'s path on
@@ -770,7 +774,8 @@ What the slice decided beyond the tables and the notes above:
 
 ### W6: connectivity and the firewall
 
-Branch `feat/windows-network`. **M.** After W4; beside W5 and W7.
+Branch `feat/windows-network`. **M.** After W4; beside W5 and W7. Done, in
+`main`.
 
 **Files.** `windows/App` (port mapping through Windows' UPnP service and NAT-PMP, the firewall reading and
 its fix), `windows/Core` (the statuses and their wording, shared with the
@@ -890,7 +895,9 @@ Branch `feat/windows-connectivity`.
   rules read there.
 - **Not built**: the "open the port" switch and the listening port's field
   (W5's Settings; `openPort` in `desktop.json` is followed already), and the
-  setup's line that Windows will ask (W5).
+  setup's line that Windows will ask (W5). Since built in W5: the switch, in
+  Settings' Network, and the setup's line. The listening port is shown there,
+  with no field, as on the Mac.
 - **Measured since**: the fix works on the VM (allow rules for TCP and UDP,
   `Profiles=6`, the elevated copy answering 0), with UAC switched off there,
   so the UAC prompt itself is not yet seen.
@@ -902,7 +909,8 @@ Branch `feat/windows-connectivity`.
 
 ### W7: desktop integration
 
-Branch `feat/windows-integration`. **M.** After W4; beside W5 and W6.
+Branch `feat/windows-integration`. **M.** After W4; beside W5 and W6. Done,
+in `main`.
 
 **Files.** `windows/App`: toasts and the AppUserModelID, the taskbar number,
 flashing, the power request, Show in folder, the drag out (if W0 found it
@@ -1000,6 +1008,7 @@ What the slice decided beyond the tables and the notes:
 ### W8: packaging, updates and releases
 
 Branch `feat/windows-release`. **M.** After W4; finished after W5 to W7.
+Not started.
 
 **Files.** `bin/publish-windows`, `bin/release-windows` (Velopack's `vpk
 pack`, the notices, `THIRD-PARTY.txt`), `windows/App` (the update dialog),
@@ -1017,7 +1026,7 @@ and keeps `%APPDATA%\cratedig`.
 
 ### W9: daily use
 
-**—.** As the Mac's Phase 7: a friend's PC, a real share, downloads at full
+**—.** Not started. As the Mac's Phase 7: a friend's PC, a real share, downloads at full
 speed, the thread pool and GC settings measured again, a router that opens
 the port, Smart App Control and Defender's reaction to an unsigned build.
 
@@ -1808,8 +1817,9 @@ notes above, in place of "to measure".
 7. **Two runtimes** (shell and server, both self-contained) make the app
    large: 347 MB unpacked and a 144 MB zip, measured in W4. Velopack's delta
    updates keep updates small.
-8. **Mono.Nat is not actively released** (last in 2022). Small enough to
-   carry; the built-in UPnP interface is the fallback.
+8. ~~**Mono.Nat is not actively released**~~ Gone: Mono.Nat was dropped in
+   W6, for Windows' own UPnP service and NAT-PMP in the app's own code (*W6,
+   as built*).
 9. **The update feed has no signature of its own** (see *Installer and
    updates*).
 10. **WebView2 runtime updates** come with Windows and Edge, not with the
