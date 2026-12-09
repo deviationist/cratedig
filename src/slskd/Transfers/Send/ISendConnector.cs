@@ -84,6 +84,15 @@ public interface ISendConnector
     Task<SendReadiness> CheckAsync(SendDestination destination, CancellationToken cancellationToken = default);
 
     /// <summary>
+    ///     Forgets what the connector keeps of a destination's last check, so the next <see cref="CheckAsync"/> looks
+    ///     afresh: what "check now" asks. A connector that keeps nothing has nothing to forget.
+    /// </summary>
+    /// <param name="destination">The destination.</param>
+    void ForgetReadiness(SendDestination destination)
+    {
+    }
+
+    /// <summary>
     ///     Delivers a batch, at most <see cref="SendCapabilities.MaxBatch"/> items, and answers for each, in order.
     /// </summary>
     /// <remarks>

@@ -998,7 +998,8 @@ docker run -d \
 ```
 
 The files are written as the container's user, so the folder must be writable by it (see [docker.md](docker.md)). A
-folder that is not mounted makes its sends wait, rather than writing inside the container.
+folder that is not mounted, or that the container's user cannot write to, makes its sends wait, rather than writing
+inside the container.
 
 ## Global Upload Limits
 

@@ -33,6 +33,7 @@
 namespace slskd.Transfers.Send;
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -61,6 +62,11 @@ using Serilog;
 ///         <see cref="SendCodes.Exists"/>, unless the send asked to replace it. Never a silent "(2)" copy.
 ///     </para>
 ///     <para>
+///         <b>Ready</b> is a folder that is there and that the server can write to, found by writing a hidden probe file
+///         (<c>.cratedig-probe-*</c>, no audio extension) and removing it: on network shares, groups and ACLs decide
+///         what the mode bits do not say. The answer is kept for <see cref="ProbeKept"/>, and forgotten by "check now".
+///     </para>
+///     <para>
 ///         <b>Move</b> is a copy landed as above and then the download's file removed, so it works across disks and
 ///         mounts, and the download's file is never removed before its copy is whole.
 ///     </para>
@@ -72,7 +78,14 @@ public class FolderConnector : ISendConnector
     /// </summary>
     public const string KindName = "folder";
 
+    /// <summary>
+    ///     How long the answer of a write probe is kept before the folder is probed again.
+    /// </summary>
+    public static readonly TimeSpan ProbeKept = TimeSpan.FromSeconds(30);
+
     private const int BufferSize = 1024 * 1024;
+
+    private const string ProbePrefix = ".cratedig-probe-";
 
     // how long since its last write a hidden file in the making is taken to be one a crash left
     private static readonly TimeSpan StaleAfter = TimeSpan.FromMinutes(10);
@@ -82,12 +95,17 @@ public class FolderConnector : ISendConnector
 
     private ILogger Log { get; } = Serilog.Log.ForContext<FolderConnector>();
 
+    // each folder's last write probe: when, and its answer
+    private ConcurrentDictionary<string, (DateTime At, SendReadiness Readiness)> Probed { get; } = new(StringComparer.Ordinal);
+
     /// <summary>
-    ///     The name of the hidden file a delivery is written to before it is renamed into place.
+    ///     The name of the hidden file a send is written to before it is renamed into place: the send's own, so a send
+    ///     a restart cut short finds the one it left.
     /// </summary>
     /// <param name="name">The name it is to have.</param>
+    /// <param name="sendId">The send's id.</param>
     /// <returns>The hidden name.</returns>
-    public static string PartialName(string name) => $".{name}.{Guid.NewGuid():N}.partial";
+    public static string PartialName(string name, long sendId) => $".{name}.{sendId}.partial";
 
     /// <summary>
     ///     Whether a name is one of this connector's hidden files in the making.
@@ -155,9 +173,44 @@ public class FolderConnector : ISendConnector
     /// <inheritdoc/>
     public Task<SendReadiness> CheckAsync(SendDestination destination, CancellationToken cancellationToken = default)
     {
-        // a folder on a drive that is not connected, or a mount that is not there: waiting, never written elsewhere
         var directory = destination.Setting("directory");
-        return Task.FromResult(Directory.Exists(directory) ? SendReadiness.Yes : SendReadiness.Wait(NotThere(directory)));
+
+        // a folder on a drive that is not connected, or a mount that is not there: waiting, never written elsewhere
+        if (!Directory.Exists(directory))
+        {
+            ForgetReadiness(destination);
+            return Task.FromResult(SendReadiness.Wait(NotThere(directory)));
+        }
+
+        var key = Key(directory);
+        var now = DateTime.UtcNow;
+
+        if (Probed.TryGetValue(key, out var probed) && now - probed.At < ProbeKept)
+        {
+            return Task.FromResult(probed.Readiness);
+        }
+
+        var readiness = Probe(key);
+
+        // said once as it becomes so, not at every probe while it stays so
+        if (!readiness.Ready && probed.Readiness?.Reason != readiness.Reason)
+        {
+            Log.Warning("Send destination {Destination} cannot take files: {Reason}", destination.Name, readiness.Reason);
+        }
+
+        Probed[key] = (now, readiness);
+        return Task.FromResult(readiness);
+    }
+
+    /// <inheritdoc/>
+    public void ForgetReadiness(SendDestination destination)
+    {
+        var directory = destination.Setting("directory");
+
+        if (!string.IsNullOrWhiteSpace(directory))
+        {
+            Probed.TryRemove(Key(directory), out _);
+        }
     }
 
     /// <inheritdoc/>
@@ -174,6 +227,8 @@ public class FolderConnector : ISendConnector
     }
 
     private static string NotThere(string directory) => $"the folder {directory} is not there: is its drive connected, or its volume mounted?";
+
+    private static string Key(string directory) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
 
     private static void TryDelete(string path)
     {
@@ -267,6 +322,59 @@ public class FolderConnector : ISendConnector
     private static SendResult AlreadyThere(string target, SendItem item, SendDestination destination)
         => SendResult.Already(target, item.Name, $"{item.Name} was in {destination.Label} already");
 
+    // a hidden file written to the folder and removed again: whether the server can write there, as the share's
+    // groups and ACLs decide, which the mode bits do not tell
+    private SendReadiness Probe(string folder)
+    {
+        var probe = Path.Combine(folder, $"{ProbePrefix}{Guid.NewGuid():N}");
+        string problem = null;
+
+        try
+        {
+            using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+            }
+        }
+        catch (UnauthorizedAccessException)
+        {
+            problem = "permission denied";
+        }
+        catch (IOException ex)
+        {
+            problem = ex.Message;
+        }
+        finally
+        {
+            // gone, however far the write got: a network share may report its error only as the file is closed
+            if (RemoveProbe(probe) is { } left && problem is null)
+            {
+                problem = $"files written there cannot be removed ({left})";
+            }
+        }
+
+        return problem is null
+            ? SendReadiness.Yes
+            : SendReadiness.Wait($"cannot write to the folder {folder}: {problem}; the server's user needs write access to it");
+    }
+
+    private string RemoveProbe(string probe)
+    {
+        try
+        {
+            if (File.Exists(probe))
+            {
+                File.Delete(probe);
+            }
+
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warning("Could not remove the write probe {Probe}: {Message}", probe, ex.Message);
+            return ex is UnauthorizedAccessException ? "permission denied" : ex.Message;
+        }
+    }
+
     private async Task<SendResult> DeliverAsync(SendDestination destination, SendItem item, IProgress<SendProgress> progress, CancellationToken cancellationToken)
     {
         var directory = destination.Setting("directory");
@@ -319,8 +427,17 @@ public class FolderConnector : ISendConnector
             }
         }
 
-        // a hidden file a crash left for this name is this connector's own, and goes. One still being written (by
-        // another destination with the same folder) has been written to within the last minutes, and stays
+        var partial = Path.Combine(folder, PartialName(item.Name, item.SendId));
+
+        // this send's own hidden file, left by an attempt a restart cut short: it goes, however recent
+        if (File.Exists(partial))
+        {
+            Log.Information("Removing the hidden file an earlier attempt to send {Name} to {Destination} left", item.Name, destination.Name);
+            TryDelete(partial);
+        }
+
+        // one a crash left for this name, from another send, is this connector's own too, and goes. One still being
+        // written (by another destination with the same folder) has been written to within the last minutes, and stays
         foreach (var stale in Directory.EnumerateFiles(folder, $".{item.Name}.*.partial"))
         {
             if (File.GetLastWriteTimeUtc(stale) < DateTime.UtcNow - StaleAfter)
@@ -328,8 +445,6 @@ public class FolderConnector : ISendConnector
                 TryDelete(stale);
             }
         }
-
-        var partial = Path.Combine(folder, PartialName(item.Name));
 
         try
         {
@@ -355,6 +470,8 @@ public class FolderConnector : ISendConnector
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            // the folder probed afresh before the next attempt: one that cannot be written to makes its sends wait
+            Probed.TryRemove(folder, out _);
             Log.Warning("Could not send {Name} to {Destination}: {Message}", item.Name, destination.Name, ex.Message);
             return SendResult.Failed(ex.Message);
         }

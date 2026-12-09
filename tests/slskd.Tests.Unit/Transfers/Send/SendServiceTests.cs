@@ -161,6 +161,10 @@ public sealed class SendServiceTests : IDisposable
         cut.State = SendStates.Sending;
         store.Update(cut);
 
+        // with half its file written under its hidden name, seconds ago
+        var left = Path.Combine(Ingress, FolderConnector.PartialName("01 Track.flac", cut.Id));
+        File.WriteAllBytes(left, [1, 2, 3]);
+
         // a new service over the same database, as after a restart
         var after = Service();
 
@@ -172,8 +176,56 @@ public sealed class SendServiceTests : IDisposable
         await after.RunOnceAsync(T0);
 
         Assert.All(after.Recent(), s => Assert.Equal(SendStates.Sent, s.State));
-        Assert.True(File.Exists(Path.Combine(Ingress, "01 Track.flac")));
+        Assert.Equal(File.ReadAllBytes(first.LocalFilename), File.ReadAllBytes(Path.Combine(Ingress, "01 Track.flac")));
         Assert.True(File.Exists(Path.Combine(Ingress, "02 Track.flac")));
+
+        // the resumed send removed the hidden file its first attempt left
+        Assert.Equal(["01 Track.flac", "02 Track.flac"], Directory.GetFiles(Ingress).Select(Path.GetFileName).Order());
+    }
+
+    [Fact]
+    public async Task A_folder_the_server_cannot_write_to_makes_sends_wait_until_it_can()
+    {
+        // the mode bits cannot take writing away on Windows, nor from root
+        if (OperatingSystem.IsWindows() || Environment.UserName == "root")
+        {
+            return;
+        }
+
+        var download = Finished("01 Track.flac");
+        var service = Service();
+
+        try
+        {
+            File.SetUnixFileMode(Ingress, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+
+            var id = service.Enqueue([new SendRequestItem(download.Id)], ["ingress"]).Queued.Single().SendId;
+            Assert.Equal(1, await service.RunOnceAsync(T0));
+
+            // waiting, with why, and no attempt spent
+            var status = service.Find(id);
+            Assert.Equal(SendStates.Waiting, status.State);
+            Assert.Contains("cannot write to the folder", status.Message);
+            Assert.Contains("permission denied", status.Message);
+            Assert.Equal(0, status.Attempts);
+
+            var (_, readiness) = (await service.DestinationsAsync()).Single(d => d.Destination.Destination.Name == "ingress");
+            Assert.False(readiness.Ready);
+            Assert.Contains("permission denied", readiness.Reason);
+
+            // the folder made writable, and "check now": probed afresh, and the send goes
+            File.SetUnixFileMode(Ingress, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            Assert.Equal(1, service.CheckNow());
+            Assert.Equal(1, await service.RunOnceAsync(T0));
+
+            Assert.Equal(SendStates.Sent, service.Find(id).State);
+            Assert.True((await service.DestinationsAsync()).Single(d => d.Destination.Destination.Name == "ingress").Readiness.Ready);
+            Assert.Equal(["01 Track.flac"], Directory.GetFiles(Ingress).Select(Path.GetFileName));
+        }
+        finally
+        {
+            File.SetUnixFileMode(Ingress, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
     }
 
     [Fact]

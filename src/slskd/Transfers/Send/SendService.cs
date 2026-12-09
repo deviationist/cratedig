@@ -394,11 +394,24 @@ public class SendService
     public SendStatus Find(long id) => Store.Get(id) is { } job ? job.ToStatus(ProgressOf(job.Id)) : null;
 
     /// <summary>
-    ///     Asks every destination with sends waiting again now, rather than at the next minute.
+    ///     Asks every destination with sends waiting again now, rather than at the next minute, and afresh: what a
+    ///     connector keeps of its last check is forgotten.
     /// </summary>
     /// <returns>How many sends were waiting.</returns>
     public int CheckNow()
     {
+        foreach (var destination in Destinations.All().Where(d => d.Usable))
+        {
+            try
+            {
+                destination.Connector.ForgetReadiness(destination.Destination);
+            }
+            catch (Exception ex)
+            {
+                Log.Warning("Could not ask {Destination} to check afresh: {Message}", destination.Destination.Name, ex.Message);
+            }
+        }
+
         var woken = Store.WakeWaiting();
         Kick();
         return woken;

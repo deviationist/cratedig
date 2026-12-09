@@ -119,6 +119,89 @@ public sealed class FolderConnectorTests : IDisposable
     }
 
     [Fact]
+    public async Task A_send_cut_short_removes_its_own_hidden_file_and_lands()
+    {
+        // a restart cut this send short seconds ago: its hidden file is recent, and still goes
+        var file = Make("01 Track.flac", 3000);
+        var own = Path.Combine(Ingress, FolderConnector.PartialName("01 Track.flac", 1));
+        File.WriteAllBytes(own, [1, 2, 3]);
+
+        var result = await SendOne(Item(file));
+
+        Assert.Equal(SendResultKinds.Sent, result.Kind);
+        Assert.False(File.Exists(own));
+        Assert.Equal(File.ReadAllBytes(file), File.ReadAllBytes(Path.Combine(Ingress, "01 Track.flac")));
+        Assert.Equal(["01 Track.flac"], Directory.GetFiles(Ingress).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task A_folder_it_can_write_to_is_ready_and_the_probe_leaves_nothing()
+    {
+        var readiness = await Connector.CheckAsync(Destination());
+
+        Assert.True(readiness.Ready);
+        Assert.Null(readiness.Reason);
+        Assert.Empty(Directory.GetFiles(Ingress));
+    }
+
+    [Fact]
+    public async Task A_folder_it_cannot_write_to_is_not_ready_with_why_and_the_probe_leaves_nothing()
+    {
+        if (CannotTakeWritingAway)
+        {
+            return;
+        }
+
+        try
+        {
+            ReadOnly(Ingress);
+
+            var readiness = await Connector.CheckAsync(Destination());
+
+            Assert.False(readiness.Ready);
+            Assert.Contains($"cannot write to the folder {Ingress}: permission denied", readiness.Reason);
+            Assert.Empty(Directory.GetFiles(Ingress));
+        }
+        finally
+        {
+            Writable(Ingress);
+        }
+    }
+
+    [Fact]
+    public async Task The_answer_is_kept_briefly_and_forgetting_it_probes_afresh()
+    {
+        if (CannotTakeWritingAway)
+        {
+            return;
+        }
+
+        var destination = Destination();
+
+        try
+        {
+            Assert.True((await Connector.CheckAsync(destination)).Ready);
+
+            ReadOnly(Ingress);
+            Assert.True((await Connector.CheckAsync(destination)).Ready, "kept, not probed on every check");
+
+            Connector.ForgetReadiness(destination);
+            Assert.False((await Connector.CheckAsync(destination)).Ready);
+
+            Writable(Ingress);
+            Assert.False((await Connector.CheckAsync(destination)).Ready, "kept, not probed on every check");
+
+            Connector.ForgetReadiness(destination);
+            Assert.True((await Connector.CheckAsync(destination)).Ready);
+            Assert.Empty(Directory.GetFiles(Ingress));
+        }
+        finally
+        {
+            Writable(Ingress);
+        }
+    }
+
+    [Fact]
     public async Task The_same_file_already_there_is_already_and_nothing_is_written()
     {
         var file = Make("01 Track.flac", 2000);
@@ -331,6 +414,25 @@ public sealed class FolderConnectorTests : IDisposable
         Assert.Null(copy.Formats);
         Assert.Equal([SendModes.Copy, SendModes.Move], copy.Modes);
         Assert.Equal([SendModes.Move, SendModes.Copy], move.Modes);
+    }
+
+    // the mode bits cannot take writing away on Windows, nor from root
+    private static bool CannotTakeWritingAway => OperatingSystem.IsWindows() || Environment.UserName == "root";
+
+    private static void ReadOnly(string folder)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        }
+    }
+
+    private static void Writable(string folder)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
     }
 
     private SendDestination Destination(string directory = null, string mode = null)
