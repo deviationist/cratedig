@@ -1,8 +1,17 @@
 import {
+  describeGroup,
+  groupCheckState,
+  toggleGroup,
+} from '../../lib/grouping';
+import {
   COLUMNS,
+  describeSources,
   downloadStateOf,
+  GROUP_PRESETS,
+  GROUP_PROPERTIES,
   groupByUser,
   pathOf,
+  rankSources,
   rowActionOf,
   SORT_COLUMNS,
 } from '../../lib/searches';
@@ -34,9 +43,12 @@ import {
 import {
   ColumnPicker,
   EmptyTableRow,
+  GroupControl,
+  GroupRow,
   MeasuredRow,
   SortHint,
   SortRank,
+  useGrouping,
 } from '../Shared';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -195,6 +207,20 @@ const storeColumns = (columns) => {
 };
 
 /*
+ * Whether the table groups files that look alike, and by what. Per browser,
+ * like the columns.
+ */
+const GROUPING_KEY = 'slskd-search-grouping';
+
+/*
+ * Ticking a group's box ticks its best source only. The same file from twenty
+ * peers is one file to download, and the Download button downloads every row
+ * that is ticked -- ticking all twenty would fetch it twenty times.
+ */
+const GROUP_CHECK_TIP =
+  'Select the best copy: a free slot first, then the fastest peer';
+
+/*
  * The order the table opens in when the address names none, from
  * `searches.default_sort` -- written in the address's own `column:direction`
  * form, so it is read the same way and unknown columns are dropped the same
@@ -246,6 +272,15 @@ const FlatFileList = ({
     () => sortRows({ columns: SORT_COLUMNS, rows: unsorted, sort }),
     [sort, unsorted],
   );
+
+  const { drawnRows, expanded, grouping, items, setGrouping, toggleExpanded } =
+    useGrouping({
+      presets: GROUP_PRESETS,
+      properties: GROUP_PROPERTIES,
+      rank: rankSources,
+      rows,
+      storageKey: GROUPING_KEY,
+    });
 
   const sortBy = (key, append) => {
     const next = nextSort({ append, column: key, sort });
@@ -329,9 +364,10 @@ const FlatFileList = ({
    * follows its row through a re-sort instead of staying at the position.
    */
   const virtualizer = useVirtualizer({
-    count: rows.length,
+    // the rows as drawn: group headers, and the members of open groups
+    count: items.length,
     estimateSize: () => ROW_H,
-    getItemKey: (index) => rows[index].key,
+    getItemKey: (index) => items[index].key,
     getScrollElement: () => scroller,
     overscan: 15,
     scrollMargin,
@@ -372,7 +408,7 @@ const FlatFileList = ({
   const toggle = (key, checked, event) => {
     if (event?.shiftKey && anchor !== undefined && anchor !== key) {
       setSelected((old) =>
-        selectRange({ anchor, checked, key, rows, selected: old }),
+        selectRange({ anchor, checked, key, rows: drawnRows, selected: old }),
       );
 
       return;
@@ -397,6 +433,42 @@ const FlatFileList = ({
   // control to reach the rest; there are no pages now
   const toggleAll = (checked) =>
     setSelected(checked ? new Set(rows.map((row) => row.key)) : new Set());
+
+  const groupRow = (item, virtual) => (
+    <GroupRow
+      check={groupCheckState({
+        group: item.group,
+        mode: 'best',
+        selected,
+      })}
+      checkTip={GROUP_CHECK_TIP}
+      columns={shown.length}
+      described={describeGroup({
+        by: grouping.by,
+        group: item.group,
+        properties: GROUP_PROPERTIES,
+      })}
+      disabled={disabled}
+      expanded={expanded.has(item.group.key)}
+      group={item.group}
+      index={virtual.index}
+      key={item.key}
+      measureRef={virtualizer.measureElement}
+      onCheck={(checked) =>
+        setSelected((old) =>
+          toggleGroup({
+            checked,
+            group: item.group,
+            mode: 'best',
+            selected: old,
+          }),
+        )
+      }
+      onToggle={() => toggleExpanded(item.group.key)}
+      summary={describeSources(item.group)}
+      title={getFileName(item.group.best.filename)}
+    />
+  );
 
   /*
    * One row, on its own. Goes through `groupByUser` like the bulk download so
@@ -552,6 +624,12 @@ const FlatFileList = ({
             />
           }
         />
+        <GroupControl
+          grouping={grouping}
+          onChange={setGrouping}
+          presets={GROUP_PRESETS}
+          properties={GROUP_PROPERTIES}
+        />
       </div>
       {/*
        * Into the footer, which is the one strip always on screen and has room
@@ -672,7 +750,13 @@ const FlatFileList = ({
               </Table.Row>
             )}
             {virtualRows.map((virtual) => {
-              const row = rows[virtual.index];
+              const item = items[virtual.index];
+
+              if (item.kind === 'group') {
+                return groupRow(item, virtual);
+              }
+
+              const { row } = item;
               const mark = MARKS[downloadStateOf({ index: downloads, row })];
               const action = rowActionOf({
                 index: downloads,
@@ -684,6 +768,7 @@ const FlatFileList = ({
                 <Table.Row
                   active={mark?.row === 'active'}
                   as={MeasuredRow}
+                  className={item.member ? 'flatlist-member' : undefined}
                   /*
                    * The row's identity, for scripts injected into this
                    * page. They used to read the peer and the folder

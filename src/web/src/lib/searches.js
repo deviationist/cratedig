@@ -1,7 +1,10 @@
 import api from './api';
+import { positive } from './grouping';
 import { defaultColumns } from './tables';
 import {
   formatAttributes,
+  formatBytes,
+  formatSeconds,
   getDirectoryName,
   getFileExtension,
   getFileName,
@@ -644,6 +647,125 @@ export const COLUMNS = [
  * The columns shown to someone who has never touched the setting.
  */
 export const DEFAULT_COLUMNS = defaultColumns(COLUMNS);
+
+/*
+ * Grouping the table into files that look alike. The machinery is
+ * `lib/grouping`; what is here is which properties a search result reports,
+ * and how a group picks the copy worth taking.
+ */
+
+/**
+ * The properties a search row can be grouped by, in the order they are
+ * offered and described.
+ */
+export const GROUP_PROPERTIES = [
+  {
+    format: (value) => value.toUpperCase(),
+    key: 'ext',
+    label: 'Extension',
+    of: (row) => getFileExtension(row.filename ?? ''),
+  },
+  {
+    format: (value) => formatBytes(value),
+    key: 'size',
+    label: 'Size (exact)',
+    of: (row) => row.size,
+  },
+  {
+    format: (value) => `${value} Kbps`,
+    key: 'bitRate',
+    label: 'Bitrate',
+    of: (row) => positive(row.bitRate),
+  },
+  {
+    format: (value) => `${value}-bit`,
+    key: 'bitDepth',
+    label: 'Bit depth',
+    of: (row) => positive(row.bitDepth),
+  },
+  {
+    format: (value) => `${value / 1_000}kHz`,
+    key: 'sampleRate',
+    label: 'Sample rate',
+    of: (row) => positive(row.sampleRate),
+  },
+  {
+    format: (value) => formatSeconds(value),
+    key: 'length',
+    kind: 'length',
+    label: 'Length',
+    of: (row) => positive(row.length),
+  },
+  {
+    format: (value) => value,
+    key: 'vbr',
+    label: 'VBR or CBR',
+    of: (row) =>
+      typeof row.isVariableBitRate === 'boolean'
+        ? row.isVariableBitRate
+          ? 'VBR'
+          : 'CBR'
+        : undefined,
+  },
+];
+
+/**
+ * The two questions grouping is usually asked. The first is the default: the
+ * same file offered by many peers, which is most of any search.
+ */
+export const GROUP_PRESETS = [
+  {
+    by: ['ext', 'size', 'bitRate', 'bitDepth', 'sampleRate', 'length'],
+    key: 'file',
+    label: 'Same file',
+    tip: 'Extension, exact size, bitrate, bit depth, sample rate and length',
+  },
+  {
+    by: ['ext', 'bitRate', 'bitDepth', 'sampleRate', 'vbr'],
+    key: 'format',
+    label: 'Same format',
+    tip: 'Extension, bitrate, bit depth, sample rate, and VBR or CBR',
+  },
+];
+
+/**
+ * Which copy of a file to take: from a peer who can send it now, then the
+ * fastest, then the shortest queue. The same order a person scanning the
+ * Speed, Free Slot and Queue columns would weigh them in.
+ * @param {object} a - A row.
+ * @param {object} b - Another.
+ * @returns {number} Negative where `a` is the better source.
+ */
+export const rankSources = (a, b) =>
+  Number(Boolean(b.hasFreeUploadSlot)) - Number(Boolean(a.hasFreeUploadSlot)) ||
+  (b.uploadSpeed ?? 0) - (a.uploadSpeed ?? 0) ||
+  (a.queueLength ?? Number.POSITIVE_INFINITY) -
+    (b.queueLength ?? Number.POSITIVE_INFINITY);
+
+/**
+ * What a group's header says about where the file can come from.
+ * @param {object} group - A group from `groupRows`, ranked with `rankSources`.
+ * @returns {string} The sentence.
+ */
+export const describeSources = (group) => {
+  const free = new Set(
+    group.members
+      .filter((member) => member.hasFreeUploadSlot)
+      .map((member) => member.username),
+  ).size;
+  const queues = group.members
+    .map((member) => member.queueLength)
+    .filter((queue) => Number.isFinite(queue));
+  const parts = [
+    group.best.uploadSpeed
+      ? `best ${group.best.username} at ${formatBytes(group.best.uploadSpeed)}/s`
+      : `best ${group.best.username}`,
+    `${free} free slot${free === 1 ? '' : 's'}`,
+    queues.length > 0 && `shortest queue ${Math.min(...queues)}`,
+  ];
+
+  return parts.filter(Boolean).join(' · ');
+};
 
 /**
  * What the action on a search row should offer, and why.

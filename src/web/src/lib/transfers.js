@@ -6,8 +6,9 @@ import {
   shownPathOf,
 } from './conversionHistory';
 import { errorMessage, responseText } from './errors';
+import { positive } from './grouping';
 import { tagBpmText, tagDisagrees, tempoRange } from './player/tempo';
-import { downloadFile, parseInstant } from './util';
+import { downloadFile, formatBytes, formatSeconds, parseInstant } from './util';
 
 export const getAll = async ({ direction, signal }) => {
   const response = (
@@ -1284,6 +1285,73 @@ export const TRANSFER_SORT_COLUMNS = {
   took: { kind: 'number', of: (row) => timingOf(row).took },
   waited: { kind: 'number', of: (row) => timingOf(row).waited },
 };
+
+/*
+ * Grouping the table into files that look alike -- here, to spot the same
+ * file downloaded twice. A transfer reports less than a search result does:
+ * its extension and size always, its length once the finished file has been
+ * read, and no bitrate or sample rate at all. The machinery is `lib/grouping`.
+ */
+
+/**
+ * The properties a transfer can be grouped by.
+ */
+export const TRANSFER_GROUP_PROPERTIES = [
+  {
+    // the header already shows a member's name, so this one draws nothing
+    format: () => '',
+    key: 'name',
+    label: 'Name (without extension)',
+    of: (row) => {
+      const name = currentNameOf(row) ?? '';
+      const dot = name.lastIndexOf('.');
+
+      return (dot > 0 ? name.slice(0, dot) : name)
+        .toLowerCase()
+        .replaceAll(/\s+/gu, ' ')
+        .trim();
+    },
+  },
+  {
+    format: (value) => value.toUpperCase(),
+    key: 'ext',
+    label: 'Extension',
+    // the file as it is now, as the Ext column shows it
+    of: (row) => currentExtensionOf(row),
+  },
+  {
+    format: (value) => formatBytes(value),
+    key: 'size',
+    label: 'Size (exact)',
+    of: (row) => row.size,
+  },
+  {
+    format: (value) => formatSeconds(value),
+    key: 'length',
+    kind: 'length',
+    label: 'Length',
+    of: (row) => positive(row.length),
+  },
+];
+
+/**
+ * The questions grouping is asked of the Downloads list. "Same track" is the
+ * one that finds a track downloaded twice in two formats.
+ */
+export const TRANSFER_GROUP_PRESETS = [
+  {
+    by: ['ext', 'size', 'length'],
+    key: 'file',
+    label: 'Same file',
+    tip: 'Extension, exact size and length',
+  },
+  {
+    by: ['name', 'length'],
+    key: 'track',
+    label: 'Same track',
+    tip: 'Name and length, whatever the format: the same track downloaded twice in two formats',
+  },
+];
 
 /**
  * The transfers a query matches, in the shape the page already holds them.

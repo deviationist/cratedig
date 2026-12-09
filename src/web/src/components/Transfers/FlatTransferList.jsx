@@ -2,6 +2,11 @@ import { urlBase } from '../../config';
 import * as conversion from '../../lib/conversion';
 import { currentExtensionOf, currentNameOf } from '../../lib/conversionHistory';
 import { fileDragProps } from '../../lib/desktopApp';
+import {
+  describeGroup,
+  groupCheckState,
+  toggleGroup,
+} from '../../lib/grouping';
 import * as shareLinks from '../../lib/shareLinks';
 import {
   describeEmpty,
@@ -35,10 +40,13 @@ import { SendButton, SendRowButton } from '../Send/Send';
 import {
   ColumnPicker,
   EmptyTableRow,
+  GroupControl,
+  GroupRow,
   MeasuredRow,
   SortHint,
   SortRank,
   Timestamp,
+  useGrouping,
 } from '../Shared';
 import ConvertedMark from './ConvertedMark';
 import CopiesMark from './CopiesMark';
@@ -107,6 +115,18 @@ const storeColumns = (direction, columns) => {
     // a preference that cannot be saved is still a preference for this tab
   }
 };
+
+// whether the table groups files that look alike, and by what; per direction
+// like the columns
+const groupingKey = (direction) => `slskd-transfers-grouping-${direction}`;
+
+/*
+ * Ticking a group's box ticks every file in it. Here a group is the same file
+ * downloaded more than once, and what is done with a selection -- Compare,
+ * Convert, Send, Remove -- is done to the copies together: comparing them is
+ * how the keeper is chosen, and removing them is how the rest go.
+ */
+const GROUP_CHECK_TIP = 'Select every file in this group';
 
 /**
  * When a download was asked for, or finished.
@@ -502,6 +522,14 @@ const FlatTransferList = ({
     [sort, users],
   );
 
+  const { drawnRows, expanded, grouping, items, setGrouping, toggleExpanded } =
+    useGrouping({
+      presets: transfersLibrary.TRANSFER_GROUP_PRESETS,
+      properties: transfersLibrary.TRANSFER_GROUP_PROPERTIES,
+      rows,
+      storageKey: groupingKey(direction),
+    });
+
   // in the order they are shown, not the library's: the order is a choice now,
   // and rebuilding the list from the canonical one would quietly undo it
   const shown = columns
@@ -554,9 +582,10 @@ const FlatTransferList = ({
    * follows its row through a re-sort instead of staying at the position.
    */
   const virtualizer = useVirtualizer({
-    count: rows.length,
+    // the rows as drawn: group headers, and the members of open groups
+    count: items.length,
     estimateSize: () => ROW_H,
-    getItemKey: (index) => rows[index].key,
+    getItemKey: (index) => items[index].key,
     getScrollElement: () => scroller,
     overscan: 15,
     scrollMargin,
@@ -611,7 +640,7 @@ const FlatTransferList = ({
   const toggle = (key, checked, event) => {
     if (event?.shiftKey && anchor !== undefined && anchor !== key) {
       setSelected((old) =>
-        selectRange({ anchor, checked, key, rows, selected: old }),
+        selectRange({ anchor, checked, key, rows: drawnRows, selected: old }),
       );
 
       return;
@@ -851,6 +880,40 @@ const FlatTransferList = ({
     }
   };
 
+  const groupRow = (item, virtual) => (
+    <GroupRow
+      check={groupCheckState({
+        group: item.group,
+        mode: 'members',
+        selected,
+      })}
+      checkTip={GROUP_CHECK_TIP}
+      columns={shown.length}
+      described={describeGroup({
+        by: grouping.by,
+        group: item.group,
+        properties: transfersLibrary.TRANSFER_GROUP_PROPERTIES,
+      })}
+      expanded={expanded.has(item.group.key)}
+      group={item.group}
+      index={virtual.index}
+      key={item.key}
+      measureRef={virtualizer.measureElement}
+      onCheck={(checked) =>
+        setSelected((old) =>
+          toggleGroup({
+            checked,
+            group: item.group,
+            mode: 'members',
+            selected: old,
+          }),
+        )
+      }
+      onToggle={() => toggleExpanded(item.group.key)}
+      title={currentNameOf(item.group.best)}
+    />
+  );
+
   const removalPlan = confirming
     ? transfersLibrary.planRowRemoval({ deleteFileOnRemoval, file: confirming })
     : null;
@@ -902,6 +965,12 @@ const FlatTransferList = ({
                 size="tiny"
               />
             }
+          />
+          <GroupControl
+            grouping={grouping}
+            onChange={setGrouping}
+            presets={transfersLibrary.TRANSFER_GROUP_PRESETS}
+            properties={transfersLibrary.TRANSFER_GROUP_PROPERTIES}
           />
         </div>
         {/*
@@ -1010,7 +1079,13 @@ const FlatTransferList = ({
                 </Table.Row>
               )}
               {virtualRows.map((virtual) => {
-                const row = rows[virtual.index];
+                const item = items[virtual.index];
+
+                if (item.kind === 'group') {
+                  return groupRow(item, virtual);
+                }
+
+                const { row } = item;
                 const plan = transfersLibrary.planRowRemoval({
                   deleteFileOnRemoval,
                   file: row,
@@ -1022,6 +1097,7 @@ const FlatTransferList = ({
                 return (
                   <Table.Row
                     as={MeasuredRow}
+                    className={item.member ? 'flatlist-member' : undefined}
                     /*
                      * The row's identity, for scripts injected into this
                      * page. They used to read the peer and the folder
