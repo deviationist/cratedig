@@ -1,6 +1,6 @@
 # Plan: cratedig as a Windows app
 
-Status: started 2026-12-06 (open question 1 settled as recommended). Done:
+Status: started 2026-12-06 (open question 1 settled, then overtaken by choice). Done:
 W0 (measured, below) and W1 to W7, all in `main` (W5 to W7 merged together
 with W4 in pull request 286; each slice's *as built* below). Not started: W8
 (packaging, updates and releases) and W9 (daily use). Slug `windows-app`.
@@ -28,8 +28,10 @@ From the Mac plan (*A Windows app*) and its Phase 6:
    Actions, and updates that ask before they install.
 5. **The tempo helper stays out of releases** until its complete source can be
    offered with them, the same rule as the Mac's (`docs/tempo-helper.md`).
-6. **Not before the Mac app has reached a friend** (its Phases 6 and 7). See
-   open question 1 for which slices can go earlier.
+6. **No Windows release before the Mac app has reached a friend** (its
+   Phases 6 and 7). The building went earlier by choice: W0 to W7 were built
+   and merged before the Mac's first release (by 2026-12-07). What still
+   waits is W8, the releases. See open question 1.
 
 ## Goal
 
@@ -1830,9 +1832,11 @@ notes above, in place of "to measure".
 
 Ranked by how much they change the plan; each with a recommendation.
 
-1. **When to start.** The Mac plan says after the Mac app has reached a
-   friend. *Recommendation:* W0 to W3 now (small, and W1 and W3 improve the
-   Mac app's code too); the shell (W4 on) after the Mac's first release.
+1. **When to start.** *Settled, then overtaken by choice.* The
+   recommendation was W0 to W3 at once and the shell (W4 on) after the Mac's
+   first release. The shell was built earlier, by choice: W4 to W7 were
+   merged on 2026-12-07, before any Mac release. Releases still wait for the
+   Mac's (W8).
 2. **One release for both platforms, with one version number?**
    *Recommendation:* yes. One `desktop-v*` tag, one GitHub Release with the
    `.dmg`, `appcast.xml` and Velopack's files, built by two jobs and
