@@ -117,6 +117,10 @@ public sealed class SendServiceTests : IDisposable
     private FakeConnector Library { get; }
     private SendOptions Send { get; set; }
 
+    // the service's clock: the time the queue is driven at, never the wall clock, so what is still listed does not
+    // depend on the hour the tests run
+    private DateTime Now { get; set; } = T0;
+
     public void Dispose()
     {
         anchor.Dispose();
@@ -656,6 +660,28 @@ public sealed class SendServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task An_ended_send_is_listed_for_an_hour_and_one_not_ended_for_as_long_as_it_waits()
+    {
+        Library.Readiness = SendReadiness.Wait("the library's program is open");
+        var sent = Finished("01 Track.flac");
+        var waiting = Finished("02 Track.flac");
+        var service = Service();
+
+        var sentId = service.Enqueue([new SendRequestItem(sent.Id)], ["ingress"]).Queued.Single().SendId;
+        var waitingId = service.Enqueue([new SendRequestItem(waiting.Id)], ["library"]).Queued.Single().SendId;
+        await service.RunOnceAsync(T0);
+
+        Assert.Equal(SendStates.Sent, service.Find(sentId).State);
+        Assert.Equal(SendStates.Waiting, service.Find(waitingId).State);
+
+        Now = T0 + SendService.Kept;
+        Assert.Equal([sentId, waitingId], service.Recent().Select(s => s.Id));
+
+        Now = T0 + SendService.Kept + TimeSpan.FromSeconds(1);
+        Assert.Equal([waitingId], service.Recent().Select(s => s.Id));
+    }
+
+    [Fact]
     public void The_migration_makes_a_table_the_store_reads_and_writes()
     {
         var file = Path.Combine(Root, "transfers.db");
@@ -746,6 +772,7 @@ public sealed class SendServiceTests : IDisposable
             background: false)
         {
             StagingRoot = Path.Combine(Root, "staging"),
+            UtcNow = () => Now,
         };
     }
 
