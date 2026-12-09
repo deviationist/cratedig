@@ -14,6 +14,7 @@ import {
   createApplicationHubConnection,
   createMetricsHubConnection,
 } from '../lib/hubFactory';
+import { HubStatus, superviseHub } from '../lib/hubSupervisor';
 import { isWide } from '../lib/layout';
 import { isStandaloneIos } from '../lib/navigation';
 import { installPullToRefresh, isStandalone } from '../lib/pullToRefresh';
@@ -29,6 +30,7 @@ import AppLogin from './AppLogin';
 import Browse from './Browse/Browse';
 import Chat from './Chat/Chat';
 import UnreadBadge from './Chat/UnreadBadge';
+import ConnectionNotice from './ConnectionNotice';
 import ConvertFiles from './Conversion/ConvertFiles';
 import ConvertPage from './Conversion/ConvertPage';
 import Dashboard from './Dashboard/Dashboard';
@@ -181,12 +183,12 @@ const initialState = {
   applicationOptions: {},
   applicationState: {},
   error: false,
+  hubStatus: HubStatus.stopped,
   initialized: false,
   login: {
     error: undefined,
     pending: false,
   },
-  retriesExhausted: false,
   transferMetrics: {},
 };
 
@@ -423,29 +425,40 @@ class App extends Component {
             optionsArrived();
           });
 
-          appHub.onreconnecting(() => {
-            this.setState({ error: true, retriesExhausted: false });
-            // in an app that logs the page in: should the server refuse the
-            // page's login, a new one is there for the hub's next try
-            this.renewLoginInApp();
-          });
-          appHub.onclose(() => {
-            this.setState({ error: true, retriesExhausted: true });
-            // not for a hub this page stopped itself, to start another
-            if (this.hubConnections.appHub === appHub) {
-              this.reconnectInApp();
-            }
-          });
-          appHub.onreconnected(() => {
-            this.setState({ error: false, retriesExhausted: false });
-            // a deploy restarts slskd, so coming back is when to look
-            this.updateWatch?.check();
+          /*
+            A dropped connection is reconnected by the supervisor, for as long
+            as it takes, with the page left as it is: the server sends state
+            and options again to the new connection, which brings the page up
+            to date. Only the notice says anything, and only once it has been
+            down a while (ConnectionNotice). A failed try asks the server
+            whether the page's login still holds -- which, in an app that logs
+            the page in, gets a new one from the app (lib/api) -- and a server
+            that says no ends it here, at sign-in.
+          */
+          const appSupervisor = superviseHub(appHub, {
+            checkSession: session.check,
+            onReconnected: () => {
+              // a deploy restarts slskd, so coming back is when to look
+              this.updateWatch?.check();
+            },
+            onStatus: (hubStatus) => {
+              // not for a hub this page has replaced with another
+              if (this.hubConnections.appHub === appSupervisor) {
+                this.setState({ hubStatus });
+              }
+            },
+            onUnauthorized: () => {
+              if (this.hubConnections.appHub === appSupervisor) {
+                this.stopHubs();
+                this.setState({ hubStatus: HubStatus.stopped });
+              }
+            },
           });
 
           const previous = this.hubConnections.appHub;
-          this.hubConnections.appHub = appHub;
+          this.hubConnections.appHub = appSupervisor;
           await previous?.stop();
-          await appHub.start();
+          await appSupervisor.start();
 
           await Promise.race([
             firstPush,
@@ -460,9 +473,13 @@ class App extends Component {
             this.setState({ transferMetrics: metrics });
           });
 
+          // reconnected the same way, silently: the application hub's notice
+          // speaks for the connection, and its login check for the login
+          const metricsSupervisor = superviseHub(metricsHub);
+
           await this.hubConnections.metricsHub?.stop();
-          this.hubConnections.metricsHub = metricsHub;
-          await metricsHub.start();
+          this.hubConnections.metricsHub = metricsSupervisor;
+          await metricsSupervisor.start();
         }
 
         const stored = savedTheme();
@@ -476,7 +493,7 @@ class App extends Component {
         });
       } catch (error) {
         console.error(error);
-        this.setState({ error: true, retriesExhausted: true });
+        this.setState({ error: true });
       } finally {
         this.setState({ initialized: true });
       }
@@ -536,53 +553,29 @@ class App extends Component {
     );
   };
 
-  // in an app that logs the page in (lib/appLogin): asks the server whether
-  // the page's login still holds, which gets a new one from the app if not
-  renewLoginInApp = async () => {
-    if (!offers('login')) {
-      return;
-    }
-
-    try {
-      await session.check();
-    } catch {
-      // the server does not answer: the hub keeps trying
-    }
-  };
-
-  /*
-   * In an app that logs the page in (lib/appLogin): the hub gave up, which
-   * it also does when the server refuses the page's login. If the server
-   * answers, with the login the page has or a new one from the app, the hubs
-   * are started again; if it does not, the page stays as it is, and the app
-   * shows its own message for a server that has stopped.
-   */
-  reconnectInApp = async () => {
-    if (!offers('login')) {
-      return;
-    }
-
-    try {
-      if (await session.check()) {
-        this.init();
-      } else {
-        // no login: "Connecting…" asks the app for one
-        this.setState({ error: false });
-      }
-    } catch (error) {
-      console.error(error);
-    }
-  };
-
-  logout = () => {
-    session.logout();
-
+  // stops the hubs' connections, and their reconnecting
+  stopHubs = () => {
     const { appHub, metricsHub } = this.hubConnections ?? {};
     this.hubConnections = {};
     appHub?.stop();
     metricsHub?.stop();
+  };
 
-    this.setState({ login: { ...initialState.login } });
+  // the notice's Retry now: both hubs, as both went down together
+  handleRetryConnection = () => {
+    const { appHub, metricsHub } = this.hubConnections ?? {};
+    appHub?.retryNow();
+    metricsHub?.retryNow();
+  };
+
+  logout = () => {
+    session.logout();
+    this.stopHubs();
+
+    this.setState({
+      hubStatus: HubStatus.stopped,
+      login: { ...initialState.login },
+    });
   };
 
   handleLoggedIn = () => this.init();
@@ -615,10 +608,10 @@ class App extends Component {
       applicationState = {},
       clientUpdate,
       error,
+      hubStatus,
       initialized,
       login,
       navOpen,
-      retriesExhausted,
       theme,
       transferMetrics = {},
       wide,
@@ -647,6 +640,8 @@ class App extends Component {
       );
     }
 
+    // the page could not start: a connection that drops once started is
+    // reconnected under the page instead (ConnectionNotice)
     if (error) {
       return (
         <ErrorSegment
@@ -654,9 +649,7 @@ class App extends Component {
             <>
               <span>Lost connection to cratedig</span>
               <br />
-              <span>
-                {retriesExhausted ? 'Refresh to reconnect' : 'Retrying...'}
-              </span>
+              <span>Refresh to reconnect</span>
             </>
           }
           icon="attention"
@@ -1104,6 +1097,10 @@ class App extends Component {
             transferMetrics={transferMetrics}
             user={user}
             version={version}
+          />
+          <ConnectionNotice
+            onRetry={this.handleRetryConnection}
+            status={hubStatus}
           />
           <ToastContainer
             autoClose={5_000}

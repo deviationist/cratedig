@@ -1,5 +1,6 @@
 import '../System.css';
 import { createLogsHubConnection } from '../../../lib/hubFactory';
+import { superviseHub } from '../../../lib/hubSupervisor';
 import { LoaderSegment } from '../../Shared';
 import LogTable from './LogTable';
 import { Component } from 'react';
@@ -20,7 +21,6 @@ class Live extends Component {
 
   componentDidMount() {
     const logsHub = createLogsHubConnection();
-    this.logsHub = logsHub;
 
     logsHub.on('buffer', (buffer) => {
       this.setState({
@@ -38,16 +38,23 @@ class Live extends Component {
       }));
     });
 
-    logsHub.onreconnecting(() => this.setState({ connected: false }));
-    logsHub.onclose(() => this.setState({ connected: false }));
-    logsHub.onreconnected(() => this.setState({ connected: true }));
-
-    logsHub.start();
+    // a drop is reconnected with the logs left on screen; the server sends
+    // its buffer again to the new connection, which replaces them
+    this.supervisor = superviseHub(logsHub);
+    this.connect();
   }
 
   componentWillUnmount() {
-    this.logsHub?.stop();
+    this.supervisor?.stop();
   }
+
+  connect = async () => {
+    try {
+      await this.supervisor.start();
+    } catch (error) {
+      console.error(error);
+    }
+  };
 
   nextId = 0;
 

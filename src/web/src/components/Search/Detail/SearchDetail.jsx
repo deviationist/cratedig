@@ -343,6 +343,7 @@ const SearchDetail = ({
   creating,
   disabled,
   hub,
+  hubReconnects = 0,
   onCreate,
   onRemove,
   onRerun,
@@ -505,10 +506,11 @@ const SearchDetail = ({
       hub.off('responses', apply);
     };
     // started once per run of the search -- a search run again in place keeps
-    // its id, and gets a new start time -- and it follows the search's state
-    // through refs
+    // its id, and gets a new start time -- and again after the hub reconnects,
+    // since the subscription belonged to the connection that dropped; it
+    // follows the search's state through refs
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hub, id, search.startedAt]);
+  }, [hub, hubReconnects, id, search.startedAt]);
 
   // leaving the search ends the subscription. Kept apart from the run above
   // so that a run starting again in place does not unsubscribe: the server

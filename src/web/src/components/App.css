@@ -2127,6 +2127,47 @@ time {
     margin-top: 8px;
 }
 
+/* The page's connection to the server while it is down (ConnectionNotice): a
+   small pill at the top that takes no room from the page. Nothing shows for a
+   short drop, and it goes as soon as the connection is back. Above the
+   menus and any modal's dimmer: it is about the whole page. */
+.connection-notice {
+    position: fixed;
+    top: calc(8px + env(safe-area-inset-top, 0px));
+    left: 50%;
+    z-index: 1004;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: calc(100% - 16px);
+    padding: 6px 12px;
+    border-radius: 16px;
+    border: 1px solid rgba(127, 127, 127, 0.35);
+    background: #fff;
+    color: rgba(0, 0, 0, 0.87);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+    font-size: 13px;
+    transform: translateX(-50%);
+}
+
+.dark .connection-notice {
+    background: #161b22;
+    color: #c9d1d9;
+}
+
+.connection-notice > .icon {
+    margin: 0;
+    height: auto;
+}
+
+.connection-notice-lost {
+    border-color: rgba(219, 40, 40, 0.5);
+}
+
+.connection-notice > .ui.button {
+    margin: 0 0 0 6px;
+}
+
 /* No double-tap zoom: a second tap on a button lands as a second tap on it,
    not as a zoom. Pinch and the rest are handled in `lib/preventZoom.js`. */
 html {

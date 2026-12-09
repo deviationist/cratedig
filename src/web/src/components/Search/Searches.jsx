@@ -1,6 +1,7 @@
 import './Search.css';
 import { errorMessage } from '../../lib/errors';
 import { createSearchHubConnection } from '../../lib/hubFactory';
+import { superviseHub } from '../../lib/hubSupervisor';
 import { usePullRefresh } from '../../lib/pullToRefresh';
 import { createEnterToSearch } from '../../lib/searchEnter';
 import * as library from '../../lib/searches';
@@ -34,6 +35,9 @@ const Searches = ({ server } = {}) => {
   // the hub connection, shared with the detail view so it can subscribe to
   // the responses of the search it shows
   const [hub, setHub] = useState(undefined);
+  // counts the hub's reconnects: a search's responses go to the connection
+  // that subscribed to them, so the detail view subscribes again on each
+  const [reconnects, setReconnects] = useState(0);
 
   const inputRef = useRef();
 
@@ -120,18 +124,17 @@ const Searches = ({ server } = {}) => {
       onUpdate((old) => ({ ...old, [search.id]: search }));
     });
 
-    searchHub.onreconnecting((connectionError) =>
-      onConnectionError(connectionError?.message ?? 'Disconnected'),
-    );
-    searchHub.onreconnected(() => onConnected());
-    searchHub.onclose((connectionError) =>
-      onConnectionError(connectionError?.message ?? 'Disconnected'),
-    );
+    // a drop is reconnected under the page, which stays as it is: the server
+    // sends the list again to the new connection, and the application's
+    // notice says so if it takes a while (lib/hubSupervisor)
+    const supervisor = superviseHub(searchHub, {
+      onReconnected: () => setReconnects((count) => count + 1),
+    });
 
     const connect = async () => {
       try {
         onConnecting();
-        await searchHub.start();
+        await supervisor.start();
       } catch (connectionError) {
         // the page's own connection, also shown on the page: a toast only
         // (lib/toast)
@@ -147,7 +150,7 @@ const Searches = ({ server } = {}) => {
     loadWatches();
 
     return () => {
-      searchHub.stop();
+      supervisor.stop();
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -387,6 +390,7 @@ const Searches = ({ server } = {}) => {
           creating={creating}
           disabled={!server?.isConnected}
           hub={hub}
+          hubReconnects={reconnects}
           onCreate={create}
           onRemove={remove}
           onRerun={rerun}
