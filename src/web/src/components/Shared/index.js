@@ -6,6 +6,7 @@ export { default as EmptyTableRow } from './EmptyTableRow';
 export { default as ErrorSegment } from './ErrorSegment';
 export { default as FileList } from './FileList';
 export { default as Graph, useDarkMode } from './Graph';
+export { GroupControl, GroupPicker, GroupRow, useGrouping } from './Grouping';
 export { default as LoaderSegment } from './LoaderSegment';
 export { default as MeasuredRow } from './MeasuredRow';
 export { default as Nbsp } from './Nbsp';
