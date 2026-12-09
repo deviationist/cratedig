@@ -16,12 +16,12 @@
 
 ## What this fork adds
 
-### [Audio Conversion](audio-conversion.md)
+### [Audio conversion](audio-conversion.md)
 ### [Send](send.md)
 ### [Tempo: the rbx-analyze helper](tempo-helper.md)
-### [Player Analysis Provider](player-analysis-provider.md)
-### [Transfers Compare Provider](transfers-compare-provider.md)
-### [The Mac App (plan and status)](desktop-app-plan.md)
+### [Player analysis provider](player-analysis-provider.md)
+### [Transfers compare provider](transfers-compare-provider.md)
+### [The Mac app (plan and status)](desktop-app-plan.md)
 
 ## Plans
 
