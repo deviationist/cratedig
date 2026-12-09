@@ -523,17 +523,22 @@
 }
 
 /* OneTagger's mark as a row's action, sized and coloured like the grey icons
-   beside it: those are the row text's own size, and their glyphs fill less of
-   their box than the mark does of its own, so the mark is a little larger. */
+   beside it. Those icons are font glyphs: the row centres their 1em boxes, but
+   each glyph sits in the lower part of its box, below the line's half-leading.
+   The mark fills its own box, so at 1em it is as tall as the glyphs, and it
+   moves down by the same amount to line up with them (measured: same rows of
+   pixels at 14px). */
 .onetagger-row {
   color: #767676;
   margin: 0 0.25rem 0 0;
   cursor: pointer;
   display: inline-block;
-  height: 1.143em;
+  height: 1em;
   opacity: 0.9;
+  position: relative;
+  top: 0.21em;
   vertical-align: middle;
-  width: 1.143em;
+  width: 1em;
 }
 
 .onetagger-row:hover,
