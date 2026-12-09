@@ -23,6 +23,8 @@ jest.mock('../Shared', () => ({
   ColumnPicker: jest.requireActual('../Shared/ColumnPicker').default,
   Div: jest.requireActual('../Shared/Div').default,
   EmptyTableRow: jest.requireActual('../Shared/EmptyTableRow').default,
+  GroupControl: jest.requireActual('../Shared/Grouping').GroupControl,
+  GroupRow: jest.requireActual('../Shared/Grouping').GroupRow,
   LoaderSegment: jest.requireActual('../Shared/LoaderSegment').default,
   MeasuredRow: jest.requireActual('../Shared/MeasuredRow').default,
   PlaceholderSegment: jest.requireActual('../Shared/PlaceholderSegment')
@@ -30,6 +32,7 @@ jest.mock('../Shared', () => ({
   SortHint: jest.requireActual('../Shared/SortHint').default,
   SortRank: jest.requireActual('../Shared/SortRank').default,
   Timestamp: () => null,
+  useGrouping: jest.requireActual('../Shared/Grouping').useGrouping,
 }));
 
 /*
