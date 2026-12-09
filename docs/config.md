@@ -117,6 +117,7 @@ The **preset** holds defaults suited to the desktop. Each is an ordinary option,
 | `transfers.compare.source`                      | `builtin`                            | Compare is offered, judged by slskd's own comparer with the same ffmpeg; nothing is compared until asked |
 | `player.analysis.builtin.write_bpm`             | `true`                               | The measured BPM goes into the tags of downloads that have none, for the DJ software that reads them; the files are the user's own |
 | `transfers.conversion.enabled`                  | `true`                               | The app is for DJs: Convert is offered (nothing converts by itself; `on_completion` stays off) |
+| `transfers.send.enabled`                        | `true`                               | Send is on; its controls appear once a destination is configured, and nothing is sent until then |
 | `player.originals`                              | `flac,wav,mp3,ogg,opus,aiff,aif,m4a` | The Mac's web view plays AIFF and M4A as they are           |
 | `metrics.runtime_stats`                         | `false`                              | Nothing scrapes Prometheus on a desktop                     |
 
@@ -933,6 +934,71 @@ transfers:
     destination: beside     # or folder, with directory
     original: keep          # keep, replace or remove
 ```
+
+## Send
+
+Finished downloads can be sent on to named destinations: a folder another program watches, a USB stick. It is **off
+by default**; on, with a destination configured, the Downloads page offers **Send** for ticked downloads and on each
+finished row, and every send is queued and delivered on the server, with retries, and kept across a restart. Each
+destination names a **connector**
+(`folder` in this version) and carries that connector's own settings, which the connector checks; a destination it
+refuses is listed as not usable, with why. What a user sees, how a send behaves, the API and the connectors are in
+[send.md](send.md).
+
+| Command-Line      | Environment Variable  | Description                                                    |
+| ----------------- | --------------------- | -------------------------------------------------------------- |
+| `--send`          | `SLSKD_SEND`          | Allow finished downloads to be sent to the destinations        |
+| `--send-folders`  | `SLSKD_SEND_FOLDERS`  | Folder destinations on one line (below)                        |
+
+`SLSKD_SEND_FOLDERS` and `--send-folders` take folder destinations on one line: destinations separated by `;`, each
+`<name>: <folder>` followed by any of `label=`, `convert=`, `mode=`, `on_completion=` and `remove_row=`, separated by
+spaces. A folder or a value with spaces goes in double quotes. For example
+`ingress: /ingress; usb: "/media/usb stick/inbox" mode=move label="USB stick" convert=pioneer-xdj-rx2`. It is read
+strictly: an empty destination, a name used twice, a missing folder, an unknown or repeated setting, or a flag that is
+not `true` or `false` refuses the configuration with what is wrong. A destination in the YAML map wins over the same
+name on the line.
+
+A destination's name is 1 to 64 letters, digits, `-` or `_`. Validation refuses a destination with no `connector` and
+a `convert` that is not a device profile ([audio-conversion.md](audio-conversion.md)); the connector checks the rest
+when the destination is listed or used. For `folder`: `directory`, an absolute path, is required; `mode` is `copy` (the
+default) or `move`, the choice the Send dialog starts from.
+
+#### **YAML**
+```yaml
+transfers:
+  send:
+    enabled: false
+    destinations:
+      ingress:                   # the name, used by the API
+        connector: folder
+        label: Ingress folder    # shown in the dialog; the name when unset
+        convert: ~               # a device profile to convert for first; unset sends the file as it is
+        on_completion: false     # send each download here as it finishes
+        remove_row: false        # remove the download's row once sent (the dialog can change it per send)
+        settings:                # the connector's own
+          directory: /ingress    # absolute
+          mode: copy             # copy or move
+    folders_line: ~              # the one-line form, as SLSKD_SEND_FOLDERS
+```
+
+### Sending to a folder from Docker
+
+The `folder` connector runs inside the server, so in Docker it writes into whatever folder is mounted into the
+container. Mount the folder another program watches, and name the path inside the container:
+
+```shell
+docker run -d \
+  -p 5030:5030 \
+  -v <path/to/application/data>:/app \
+  -v <path/to/the/watched/folder>:/ingress \
+  -e SLSKD_SEND=true \
+  -e SLSKD_SEND_FOLDERS="ingress: /ingress" \
+  --name slskd \
+  slskd/slskd:latest
+```
+
+The files are written as the container's user, so the folder must be writable by it (see [docker.md](docker.md)). A
+folder that is not mounted makes its sends wait, rather than writing inside the container.
 
 ## Global Upload Limits
 

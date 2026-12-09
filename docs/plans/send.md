@@ -1,8 +1,96 @@
 # Plan: Send, a finished download sent on to a destination (Rekordbox first)
 
-Status: proposed 2026-12-06, parked until rbx-sdk can write a library and its
-command-line tool is ready for use; to be assessed again then. Slug `send`.
-Base branch: `main`. Planning only: nothing here is built.
+Status: **phase 1 (core and folder connector) in progress**, 2026-12-09. The
+Rekordbox connector stays parked until rbx-sdk can write a library and its
+command-line tool is ready for use. Slug `send`. Base branch: `main`. What
+phase 1 ships and what waits: *Phase 1* below. The user docs are
+[`docs/send.md`](../send.md), which is the home of every option, state and
+route that has shipped; where this plan and that page differ, the page is
+right.
+
+## Phase 1: the core and the `folder` connector
+
+**Ships now** (slices C0, A, K and W below, in one branch):
+
+- The core: the `Sends` table (migration `Z2026_12_09_SendsMigration`), one
+  worker per destination, the states, retries (1, 5, 30, 120 minutes),
+  waiting at no cost, cancel, send again, restart recovery, pruning with the
+  download, `on_completion` per destination, the conversion first through the
+  conversion service (`ConversionService.ConvertCopyAsync`, sharing its one
+  ffmpeg slot), and the API under `/api/v0/send`.
+- Connectors as **adapters behind one interface** (`ISendConnector`), found in
+  a registry keyed by kind (`SendConnectors`, filled from dependency
+  injection). A destination names its connector and carries a `settings`
+  block that the connector validates itself; the core holds no
+  connector-specific logic. Each connector reports its capabilities, and the
+  dialog shows only the choices that apply.
+- The `folder` connector, inside the server, so it works in Docker with the
+  folder mounted.
+- The web UI: the Send button for a selection, the row's paper plane and its
+  states, the Send dialog, the `sends` on each downloads row.
+- Options under `transfers.send` (`enabled`, `destinations`, `folders_line` /
+  `SLSKD_SEND_FOLDERS`); the desktop preset turns `enabled` on.
+
+**Added in phase 1** (decided 2026-12-09, beyond the plan below):
+
+1. **A name per file** in the Send dialog: each file can be renamed before it
+   goes, the extension kept (the field edits the stem; the extension is shown
+   beside it and cannot change). The default is the file's own name. Programs
+   that watch a folder often match on file names when the tags are thin. With
+   a conversion first, the name keeps the chosen stem and takes the converted
+   file's extension.
+2. **Copy or move, per destination**, with a per-send choice in the dialog.
+   The `folder` connector defaults to copy. Move is copy, check, then remove
+   the download's file through the file service, so it works across disks and
+   never removes the original before the copy is whole; the row then shows the
+   existing "file moved away" mark. **Remove the row once sent** is a
+   per-destination default (`remove_row`) and a per-send choice: the download's
+   row leaves the list (the record only; the file goes only with a move).
+3. **Safe landing**: the file is written to `.<name>.<id>.partial` in the
+   destination folder (hidden, so a watcher ignores it), flushed to the disk
+   (`fsync`), checked by size, then renamed into place in one step. A hidden
+   file a crash left for the same name is removed when the name is sent again.
+4. **Already there**: a file with the name and the same size and SHA-256 is
+   `already`, nothing written. A different one **refuses** the send (code
+   `exists`) with the reason; never a silent "(2)" copy. The dialog offers
+   **Rename** and **Replace** (`POST /send/{id}/retry` with a `name` or
+   `replace: true`). This replaces the `exists: skip|number` setting below.
+5. **Large files do not depend on one request**: `POST /send` queues and
+   answers 202 at once; the dialog polls `GET /send` (as the conversion
+   watcher polls), and the rows carry `sends` from the downloads list's own
+   poll.
+
+**Waits** for later phases:
+
+- The **Rekordbox connector** (slices P, R1, R2): it needs rbx-sdk's library
+  writer (X1 to X10) and experiment E2.
+- **`http` and `ftp` connectors** (*Later*).
+- The **Send settings page** (slice P): the Mac app's Send tab, the web
+  System section, the Rekordbox folder pickers and inspect route.
+- A `DownloadSentEvent` for notifications, webhooks and scripts, and a
+  `DownloadConvertedEvent` (a send now waits while the download's own
+  conversion is queued or running, which covers `original: replace`).
+- **Same audio under another download** (`AudioChecksum`): not recorded yet;
+  "already" is the destination's own check by name and content.
+- The Transfers header's "Sending" indicator, the details popup's "Sent" part
+  and Show in Finder for a sent file. The row's tooltip and the dialog carry
+  the state meanwhile.
+- Files that are not downloads.
+
+**How the Rekordbox connector plugs in**: a class `RekordboxConnector :
+ISendConnector` with `Kind` `rekordbox`, registered in `Program.cs` beside
+`FolderConnector`; nothing else in the core changes. Its capabilities:
+`Names` off (the library keeps its own titles), `Modes` copy only, `Replace`
+off, `MaxBatch` above one (one staged-copy swap per batch: the core already
+hands a connector up to `MaxBatch` due sends at once), `Formats` from the
+device profile. `CheckAsync` answers waiting while Rekordbox runs or the
+library is not at rest; `SendAsync` copies each file into the music folder
+(the safe landing above, shared), then runs `rbx-send add` once for the
+batch and maps its JSON lines onto `sent`, `already` and `failed`. Its
+destination is the fixed `transfers.send.rekordbox` block (it has
+environment names, which a map cannot), turned into a destination with
+`connector: rekordbox` and its settings by `SendDestinations`. The dialog
+needs no change: it reads the capabilities.
 
 **Reconciled with what exists.** No earlier plan covers sending files on or
 writing a Rekordbox library, so this plan extends nothing and supersedes
@@ -81,8 +169,9 @@ USB copies them, so a wrong or missing waveform there shows on the deck.
   writing or syncing it. Send waits instead.
 - **Deleting anything at a destination.** Files sent are the user's, as
   conversion copies are. Removing a download never removes what was sent.
-- **Moving a download.** Send copies; the download stays where it is, shared
-  and playable.
+- ~~**Moving a download.**~~ Reversed in phase 1: a destination may offer
+  move (copy, check, then remove the download's file); copy stays the
+  default.
 - **Cue points, hot cues, comments or ratings** written into Rekordbox.
 - **Phrase analysis (`PSSI`) of cratedig's own**: upstream's is a placeholder.
   What Rekordbox does without it is an experiment (*E2*), and the answer
@@ -286,6 +375,10 @@ Unknown fields are ignored, as in every contract of this fork.
 
 ### Idempotence: sending twice
 
+> Phase 1: point 2's `number` is dropped; a different file is refused with the
+> code `exists`, and the dialog offers Rename and Replace. Point 1's check
+> across downloads by `AudioChecksum` waits (see *Phase 1*).
+
 1. **cratedig's own record**: a send for (download, destination) that ended
    `sent` is not queued again unless `again` is set. The dialog and the API say
    so ("Sent to Rekordbox on 6 December"). The same audio from another download
@@ -321,6 +414,12 @@ Unknown fields are ignored, as in every contract of this fork.
 
 Read/write role for all; 404 for all while `transfers.send.enabled` is off.
 
+> Phase 1 (shipped; [`docs/send.md`](../send.md#api) is its home): `POST /send`
+> takes `items` (`id` and an optional `name`) beside `ids`, and `mode`,
+> `replace`, `removeRow`; `retry` takes an optional `name` and `replace`;
+> destinations carry `capabilities` and `removeRow`. The `rekordbox/inspect`
+> and `settings` routes wait for slice P.
+
 | Route | What it does |
 |---|---|
 | `GET /api/v0/send/destinations` | Each destination: `name`, `label`, `connector`, `ready`, `reason`, `convert` (the target or null), `onCompletion`, `formats` it takes |
@@ -339,6 +438,16 @@ query, `[]` for a download never sent.
 ### Options
 
 Under `transfers.send`. Each is read when used, like conversion's.
+
+> **Phase 1 shape** (shipped; [`docs/config.md`](../config.md#send) is its
+> home): folder destinations are not a `folders` map of their own but entries
+> of a generic `destinations` map, each with `connector`, `label`, `convert`,
+> `on_completion`, `remove_row` and a `settings` block the connector validates
+> (`folder`: `directory`, `mode`). `exists` is gone: a different file is
+> refused, and the send can be retried under another name or to replace it.
+> `folders_line` / `SLSKD_SEND_FOLDERS` is as below without `exists`, plus
+> `mode=`, `label=`, `on_completion=` and `remove_row=`. The `rekordbox`
+> block below is unchanged, for its slice.
 
 ```yaml
 transfers:

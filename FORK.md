@@ -30,6 +30,9 @@ adds* have the detail, branch by branch; the options are in
 - **Audio conversion** with ffmpeg, by rules per file type (FLAC and WAV to
   AIFF, M4A to MP3 ...) or for a named DJ player, on demand or as a download
   finishes. Off by default.
+- **Send** hands finished downloads on to named destinations (a folder another program watches, a USB stick):
+  queued on the server, with retries, a name per file, copy or move, and a check for a file already there. Off by
+  default; see [`docs/send.md`](docs/send.md).
 - **Share links** let people without an account download copies of finished
   downloads, until the link expires; links can be mailed.
 - **Mail and notifications** (ntfy, Pushbullet and mail) by event, plus
