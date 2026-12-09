@@ -629,6 +629,28 @@ var bpmOptions = asSent
 bpmOptions["player"] = ["analysis": ["builtin": ["writeBpm": false]]]
 check(shown.overridden(by: bpmOptions) == ["writeBpm": "off"], "slskd.yml turning it off is flagged")
 
+// MARK: - The filter search results open with
+
+var searchFilter = DesktopSettings(port: 5030, webUsername: "u", webPassword: "p", jwtKey: "k")
+check(searchFilter.searchDefaultFilter == nil && searchFilter.environment(timeZone: "")["SLSKD_SEARCH_DEFAULT_FILTER"] == nil,
+      "with nothing chosen nothing is sent: the desktop preset's filter, images hidden, applies")
+check(DesktopSettings.searchFilterChoice(" \(DesktopSettings.presetSearchFilter) ") == nil,
+      "the field left at the preset's filter is kept as no choice")
+check(DesktopSettings.searchFilterChoice(" islossless ") == "islossless", "a filter of the user's own is kept, trimmed")
+check(DesktopSettings.searchFilterChoice("  ") == "", "an empty field is kept as empty: no filter")
+searchFilter.searchDefaultFilter = DesktopSettings.searchFilterChoice("")
+check(searchFilter.environment(timeZone: "")["SLSKD_SEARCH_DEFAULT_FILTER"] == "",
+      "and sent as an empty variable, which replaces the preset's on the server")
+searchFilter.searchDefaultFilter = "islossless -.jpg"
+check(searchFilter.environment(timeZone: "")["SLSKD_SEARCH_DEFAULT_FILTER"] == "islossless -.jpg", "a filter is sent as it is")
+let filterRead = try! JSONDecoder().decode(DesktopSettings.self, from: JSONEncoder().encode(searchFilter))
+check(filterRead.searchDefaultFilter == "islossless -.jpg", "and kept")
+var filterOptions = asSent
+filterOptions["searches"] = ["defaultFilter": DesktopSettings.presetSearchFilter]
+check(shown.overridden(by: filterOptions).isEmpty, "the server opening with the preset's filter is no override")
+filterOptions["searches"] = ["defaultFilter": ""]
+check(shown.overridden(by: filterOptions) == ["searchDefaultFilter": "no filter"], "slskd.yml setting it otherwise is flagged")
+
 // MARK: - How long lists keep their entries
 
 var tidy = DesktopSettings(port: 5030, webUsername: "u", webPassword: "p", jwtKey: "k")

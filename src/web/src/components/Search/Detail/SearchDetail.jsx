@@ -38,6 +38,7 @@ import {
   Dropdown,
   Icon,
   Input,
+  Popup,
   Segment,
 } from 'semantic-ui-react';
 
@@ -158,6 +159,126 @@ const useStoredToggle = (key, fallback) => {
   return [on, set];
 };
 
+/*
+ * The filter new searches open with, saved in this browser with Save as
+ * default. It wins over the server's (searches.default_filter) until Reset
+ * clears it. Written as JSON so that a saved empty filter -- open with none --
+ * reads back as itself, and anything that is not a string the page wrote reads
+ * as nothing saved.
+ */
+const DEFAULT_FILTER_STORAGE_KEY = 'slskd-search-default-filter';
+
+// null where none is saved, or what is stored is not what this writes
+const readStoredFilter = () => {
+  try {
+    const stored = window.localStorage.getItem(DEFAULT_FILTER_STORAGE_KEY);
+    if (stored === null) {
+      return null;
+    }
+
+    const filter = JSON.parse(stored);
+    return typeof filter === 'string' ? filter : null;
+  } catch {
+    return null;
+  }
+};
+
+const storeFilter = (filter) => {
+  try {
+    if (filter === null) {
+      window.localStorage.removeItem(DEFAULT_FILTER_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(
+        DEFAULT_FILTER_STORAGE_KEY,
+        JSON.stringify(filter),
+      );
+    }
+  } catch {
+    // a default that cannot be saved still applies to this tab
+  }
+};
+
+/**
+ * The filter saved as the default in this browser, as useStoredToggle keeps a
+ * toggle.
+ * @returns {Array} The saved filter or null, and a setter that also stores it
+ * (null clears it).
+ */
+const useStoredFilter = () => {
+  const [saved, setSaved] = useState(readStoredFilter);
+
+  const set = useCallback((next) => {
+    setSaved(next);
+    storeFilter(next);
+  }, []);
+
+  return [saved, set];
+};
+
+// a filter as a popup names it
+const describeFilter = (filter) => (filter ? `"${filter}"` : 'no filter');
+
+/**
+ * Save as default and Reset, beside the filter box. The bookmark is filled
+ * while a default saved in this browser applies, and outlined while the
+ * server's does; its popup says which, and what it is.
+ * @param {object} params
+ * @param {string} params.filter - The filter box's contents.
+ * @param {string|null} params.savedFilter - The default saved in this browser.
+ * @param {string} params.serverFilter - The server's default.
+ * @param {Function} params.setSavedFilter - Saves a default, or clears it with null.
+ * @returns {object} The buttons.
+ */
+const DefaultFilterButtons = ({
+  filter,
+  savedFilter,
+  serverFilter,
+  setSavedFilter,
+}) => {
+  const saved = savedFilter !== null;
+  const applies = saved
+    ? `New searches open with your saved default: ${describeFilter(savedFilter)}.`
+    : `New searches open with the server's default: ${describeFilter(serverFilter)}.`;
+
+  return (
+    <Button.Group
+      basic
+      className="search-filter-defaults"
+    >
+      <Popup
+        content={`Save this filter as the default for new searches, in this browser. ${applies}`}
+        trigger={
+          <Button
+            aria-label="Save as default"
+            className="search-filter-save"
+            icon={saved ? 'bookmark' : 'bookmark outline'}
+            onClick={() => {
+              setSavedFilter(filter);
+              toast.success('Saved as the default filter');
+            }}
+          />
+        }
+      />
+      {saved && (
+        <Popup
+          content={`Reset to the server's default: ${describeFilter(serverFilter)}.`}
+          trigger={
+            <Button
+              aria-label="Reset to the server's default"
+              className="search-filter-reset"
+              icon="undo"
+              onClick={() => {
+                setSavedFilter(null);
+                toast.success("The server's default filter applies again");
+              }}
+            />
+          }
+        />
+      )}
+    </Button.Group>
+  );
+};
+
 /**
  * What has been downloaded, so a result can say that it already has been.
  *
@@ -220,12 +341,15 @@ const useDownloads = (active) => {
  * @param {boolean} params.hideNoFreeSlots - Whether peers with no free slot are hidden.
  * @param {string} params.resultFilters - The filter box's contents.
  * @param {string} params.resultSort - Which peer ordering is chosen.
+ * @param {string|null} params.savedFilter - The default filter saved in this browser.
+ * @param {string} params.serverFilter - The server's default filter.
  * @param {Function} params.setFlatResults - Switches between the two views.
  * @param {Function} params.setFoldResults - Folds or unfolds the cards.
  * @param {Function} params.setHideLocked - Shows or hides locked results.
  * @param {Function} params.setHideNoFreeSlots - Shows or hides peers with no free slot.
  * @param {Function} params.setResultFilters - Sets the filter.
  * @param {Function} params.setResultSort - Sets the peer ordering.
+ * @param {Function} params.setSavedFilter - Saves the default filter, or clears it with null.
  * @returns {object} The options segment.
  */
 const SearchOptions = ({
@@ -235,12 +359,15 @@ const SearchOptions = ({
   hideNoFreeSlots,
   resultFilters,
   resultSort,
+  savedFilter,
+  serverFilter,
   setFlatResults,
   setFoldResults,
   setHideLocked,
   setHideNoFreeSlots,
   setResultFilters,
   setResultSort,
+  setSavedFilter,
 }) => (
   <Segment
     className="search-options"
@@ -315,40 +442,51 @@ const SearchOptions = ({
         />
       )}
     </div>
-    <Input
-      action={
-        Boolean(resultFilters) && {
-          color: 'red',
-          icon: 'x',
-          onClick: () => setResultFilters(''),
+    <div className="search-filter-row">
+      <Input
+        action={
+          Boolean(resultFilters) && {
+            color: 'red',
+            icon: 'x',
+            onClick: () => setResultFilters(''),
+          }
         }
-      }
-      className="search-filter"
-      label={{ content: 'Filter', icon: 'filter' }}
-      onChange={(_event, data) => setResultFilters(data.value)}
-      placeholder="
-                  lackluster container -bothersome iscbr|isvbr islossless|islossy 
-                  minbitrate:320 minbitdepth:24 minfilesize:10 minfilesinfolder:8 minlength:5000
-                "
-      value={resultFilters}
-    />
+        className="search-filter"
+        label={{ content: 'Filter', icon: 'filter' }}
+        onChange={(_event, data) => setResultFilters(data.value)}
+        placeholder="
+                    lackluster container -bothersome iscbr|isvbr islossless|islossy 
+                    minbitrate:320 minbitdepth:24 minfilesize:10 minfilesinfolder:8 minlength:5000
+                  "
+        value={resultFilters}
+      />
+      <DefaultFilterButtons
+        filter={resultFilters}
+        savedFilter={savedFilter}
+        serverFilter={serverFilter}
+        setSavedFilter={setSavedFilter}
+      />
+    </div>
   </Segment>
 );
 
 /**
- * The filter box's contents, starting from `searches.default_filter`.
+ * The filter box's contents, starting from the default saved in this browser,
+ * or else `searches.default_filter`.
  *
  * Undefined until the box is touched, so that until then it follows the
- * default -- which arrives over the options hub, after the first render. Once
- * edited, even to empty, the edit is what applies: clearing a default filter
- * has to stay cleared.
- * @param {string} [defaultFilter] - The configured starting filter.
+ * default -- the server's arrives over the options hub, after the first render,
+ * and a saved one can be saved or reset while the page is open. Once edited,
+ * even to empty, the edit is what applies: clearing a default filter has to
+ * stay cleared.
+ * @param {string|null} savedFilter - The default saved in this browser, or null.
+ * @param {string} [defaultFilter] - The server's starting filter.
  * @returns {Array} The filter in force, and its setter.
  */
-const useResultFilters = (defaultFilter) => {
+const useResultFilters = (savedFilter, defaultFilter) => {
   const [edited, setEdited] = useState(undefined);
 
-  return [edited ?? defaultFilter ?? '', setEdited];
+  return [edited ?? savedFilter ?? defaultFilter ?? '', setEdited];
 };
 
 // how long a gap in the streamed responses may stay before subscribing again
@@ -426,7 +564,9 @@ const SearchDetail = ({
   const [storedFlat, setStoredFlat] = useState(readStoredFlat);
   const flatResults = tableView(storedFlat, options);
   const downloads = useDownloads(flatResults);
+  const [savedFilter, setSavedFilter] = useStoredFilter();
   const [resultFilters, setResultFilters] = useResultFilters(
+    savedFilter,
     options?.searches?.defaultFilter,
   );
   const [displayCount, setDisplayCount] = useState(5);
@@ -810,12 +950,15 @@ const SearchDetail = ({
             hideNoFreeSlots={hideNoFreeSlots}
             resultFilters={resultFilters}
             resultSort={resultSort}
+            savedFilter={savedFilter}
+            serverFilter={options?.searches?.defaultFilter ?? ''}
             setFlatResults={setStoredFlat}
             setFoldResults={setFoldResults}
             setHideLocked={setHideLocked}
             setHideNoFreeSlots={setHideNoFreeSlots}
             setResultFilters={setResultFilters}
             setResultSort={setResultSort}
+            setSavedFilter={setSavedFilter}
           />
         )}
         {loaded && flatResults && (

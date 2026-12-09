@@ -546,7 +546,8 @@ folders needs Finder's picker and macOS's folder permissions.
   In tabs along the toolbar, as a Mac's settings have them (`SettingsTab`),
   each as wide as the widest (every item given all the labels to size for):
   General (appearance, whether closing the window leaves the app running in
-  the menu bar, Open Advanced), Account, Sharing, Downloads, Conversion
+  the menu bar, how long lists keep their entries, the filter search results
+  open with, Open Advanced), Account, Sharing, Downloads, Conversion
   (whether Convert is offered, converting each download as it finishes, what
   for: a DJ player or the user's rules, one section per rule with the file
   types it converts, the format and its ceilings, a type in one rule only;
@@ -637,8 +638,11 @@ nothing else, not even the other folders' names.
   at once (Network), deleting the file when a download is removed (Downloads),
   retries for a failed download (Downloads; the server gained
   `SLSKD_DOWNLOAD_RETRY_ATTEMPTS`), the profile's description and picture
-  (Account; the picture copied into the app's folder), and rooms joined at
-  start (Account). The Mac's time zone goes with them, unasked, so search
+  (Account; the picture copied into the app's folder), rooms joined at
+  start (Account), and the filter search results open with (General, *Default
+  search filter*: the preset's, images hidden, until changed; empty is no
+  filter, sent as an empty `SLSKD_SEARCH_DEFAULT_FILTER`, which replaces the
+  preset's). The Mac's time zone goes with them, unasked, so search
   watches are not scheduled in UTC. Where `slskd.yml` overrides one of these
   (it sits above the environment), Settings says so under it, with the
   value the server has, from `GET /api/v0/options`. Not brought over, and

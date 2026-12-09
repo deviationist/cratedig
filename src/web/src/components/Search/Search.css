@@ -127,9 +127,22 @@
   margin-top: 50px !important;
 }
 
-.search-filter {
-  width: 100%;
+/* The filter box, then Save as default and Reset beside it: the box takes
+   what the buttons leave. */
+.search-filter-row {
+  display: flex;
+  align-items: stretch;
+  gap: 0.5rem;
   margin-top: 1rem;
+}
+
+.search-filter {
+  flex: 1;
+  min-width: 0;
+}
+
+.search-filter-defaults.ui.buttons {
+  flex: none;
 }
 
 .search-list-icon {

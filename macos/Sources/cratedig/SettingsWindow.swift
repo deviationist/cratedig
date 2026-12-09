@@ -69,6 +69,7 @@ final class SettingsModel: ObservableObject {
     @Published var profilePicture: String?
     @Published var rooms: [String]
     @Published var newRoom = ""
+    @Published var searchDefaultFilter: String
     @Published var keepDownloadsDays: Int?
     @Published var keepUploadsDays: Int?
     @Published var keepSearchesDays: Int?
@@ -143,6 +144,7 @@ final class SettingsModel: ObservableObject {
         profileDescription = settings.profileDescription ?? ""
         profilePicture = settings.profilePicture
         rooms = settings.rooms
+        searchDefaultFilter = settings.searchDefaultFilter ?? DesktopSettings.presetSearchFilter
         keepDownloadsDays = settings.keepDownloadsDays
         keepUploadsDays = settings.keepUploadsDays
         keepSearchesDays = settings.keepSearchesDays
@@ -211,6 +213,7 @@ final class SettingsModel: ObservableObject {
         settings.profileDescription = description.isEmpty ? nil : description
         settings.profilePicture = profilePicture
         settings.rooms = rooms
+        settings.searchDefaultFilter = DesktopSettings.searchFilterChoice(searchDefaultFilter)
         settings.keepDownloadsDays = keepDownloadsDays
         settings.keepUploadsDays = keepUploadsDays
         settings.keepSearchesDays = keepSearchesDays
@@ -337,6 +340,7 @@ final class SettingsModel: ObservableObject {
         profilePicture = saved.profilePicture
         rooms = saved.rooms
         newRoom = ""
+        searchDefaultFilter = saved.searchDefaultFilter ?? DesktopSettings.presetSearchFilter
         keepDownloadsDays = saved.keepDownloadsDays
         keepUploadsDays = saved.keepUploadsDays
         keepSearchesDays = saved.keepSearchesDays
@@ -510,6 +514,24 @@ private struct GeneralSettings: View {
                 KeepPicker(title: "Keep searches", days: $model.keepSearchesDays)
                 OverrideNote(model: model, setting: "keepSearchesDays")
                 Explanation("How long each stays in its list before it is taken off. Only the list: a downloaded file stays where it is.")
+            }
+
+            // the filter search results open with: a starting value, which the page's filter box changes for the search
+            // on screen, and its Save as default for this app's page
+            Section("Search results") {
+                LabeledContent("Default search filter") {
+                    TextField("No filter, when left empty", text: $model.searchDefaultFilter)
+                        .font(.body.monospaced())
+                        .multilineTextAlignment(.leading)
+                }
+                OverrideNote(model: model, setting: "searchDefaultFilter")
+                HStack {
+                    Explanation("The filter new searches open with, in the filter box\u{2019}s own words: -.jpg hides files ending in .jpg, islossless keeps lossless files only. Empty opens them unfiltered. Save as default beside the filter box, in the window, wins over this.")
+                    Spacer()
+                    Button("Hide Images") { model.searchDefaultFilter = DesktopSettings.presetSearchFilter }
+                        .disabled(model.searchDefaultFilter == DesktopSettings.presetSearchFilter)
+                        .help("Go back to cratedig\u{2019}s own: images hidden")
+                }
             }
 
             // whether they show, and how, is the Mac's to say: its own page for the app, a click away

@@ -53,6 +53,42 @@
       "sampleRate": 0,
       "length": 10,
       "isVariableBitRate": null
+    },
+    "cover_jpg": {
+      "filename": "Artist - Album/cover.jpg",
+      "size": 250000,
+      "bitRate": null,
+      "bitDepth": null,
+      "sampleRate": null,
+      "length": null,
+      "isVariableBitRate": null
+    },
+    "scan_tiff": {
+      "filename": "Artist - Album/Scans/back.TIFF",
+      "size": 9000000,
+      "bitRate": null,
+      "bitDepth": null,
+      "sampleRate": null,
+      "length": null,
+      "isVariableBitRate": null
+    },
+    "dotted_folder": {
+      "filename": "Artist-The.Gift-WEB-2001/01-artist-track.flac",
+      "size": 30000000,
+      "bitRate": null,
+      "bitDepth": 16,
+      "sampleRate": 44100,
+      "length": 210,
+      "isVariableBitRate": null
+    },
+    "jpg_then_flac": {
+      "filename": "Odd/cover.jpg.flac",
+      "size": 20000000,
+      "bitRate": null,
+      "bitDepth": null,
+      "sampleRate": null,
+      "length": null,
+      "isVariableBitRate": null
     }
   },
   "cases": [
@@ -273,6 +309,65 @@
       "rejects": [
         "bare",
         "mp3_320_cbr"
+      ]
+    },
+    {
+      "name": "an excluded extension hides the image and keeps the audio beside it",
+      "filter": "-.jpg",
+      "passes": [
+        "flac",
+        "mp3_320_cbr"
+      ],
+      "rejects": [
+        "cover_jpg"
+      ]
+    },
+    {
+      "name": "a term that starts with a dot matches the end of the name, not the middle of the path",
+      "filter": "-.gif -.jpg",
+      "passes": [
+        "dotted_folder",
+        "jpg_then_flac"
+      ]
+    },
+    {
+      "name": "so -.tif does not hide .tiff, and matching is case insensitive",
+      "filter": "-.tif",
+      "passes": [
+        "scan_tiff"
+      ]
+    },
+    {
+      "name": "-.tiff does",
+      "filter": "-.TIFF",
+      "rejects": [
+        "scan_tiff"
+      ]
+    },
+    {
+      "name": "a term without a leading dot still matches anywhere in the path",
+      "filter": "-gift",
+      "passes": [
+        "flac"
+      ],
+      "rejects": [
+        "dotted_folder"
+      ]
+    },
+    {
+      "name": "the image filter the Docker image and the desktop preset open with hides images only",
+      "filter": "-.jpg -.jpeg -.png -.gif -.webp -.bmp -.tif -.tiff -.heic -.jfif",
+      "passes": [
+        "flac",
+        "mp3_320_cbr",
+        "mp3_192_vbr",
+        "bare",
+        "dotted_folder",
+        "jpg_then_flac"
+      ],
+      "rejects": [
+        "cover_jpg",
+        "scan_tiff"
       ]
     }
   ],

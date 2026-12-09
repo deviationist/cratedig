@@ -72,6 +72,12 @@ public static class Profiles
     public const string Desktop = "desktop";
 
     /// <summary>
+    ///     The search results filter that hides images: the desktop preset's, and the Docker image's
+    ///     (<c>SLSKD_SEARCH_DEFAULT_FILTER</c> in the Dockerfile, which says the same).
+    /// </summary>
+    public const string ImageFilter = "-.jpg -.jpeg -.png -.gif -.webp -.bmp -.tif -.tiff -.heic -.jfif";
+
+    /// <summary>
     ///     The profiles, by name.
     /// </summary>
     public static readonly IReadOnlyList<string> Names = [Server, Desktop];
@@ -107,6 +113,13 @@ public static class Profiles
 
         // a column per detail, sortable, is how a collection is looked through on a screen this size
         ["web:defaulttableview"] = "true",
+
+        // search results open with images hidden: cover art and scans sit beside the tracks in nearly every shared
+        // album, and a DJ looking for a track has no use for them. Only a starting value: the filter box changes it for
+        // the search on screen, its Save as default for every search in that browser, and the app's Settings for the
+        // app (SLSKD_SEARCH_DEFAULT_FILTER, above this; empty for no filter). A term that starts with a dot is matched
+        // against the end of the file's name, so a folder named like Artist-The.Gift-2001 keeps its audio
+        ["searches:defaultfilter"] = ImageFilter,
 
         // Search Again runs the same search again, in place: one row per search, its counts brought up to date, rather
         // than a second row beside it each time
