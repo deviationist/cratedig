@@ -43,6 +43,7 @@ import {
   GroupControl,
   GroupRow,
   MeasuredRow,
+  memberClass,
   SortHint,
   SortRank,
   Timestamp,
@@ -1097,7 +1098,7 @@ const FlatTransferList = ({
                 return (
                   <Table.Row
                     as={MeasuredRow}
-                    className={item.member ? 'flatlist-member' : undefined}
+                    className={memberClass(item)}
                     /*
                      * The row's identity, for scripts injected into this
                      * page. They used to read the peer and the folder

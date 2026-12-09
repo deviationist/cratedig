@@ -46,6 +46,7 @@ import {
   GroupControl,
   GroupRow,
   MeasuredRow,
+  memberClass,
   SortHint,
   SortRank,
   useGrouping,
@@ -768,7 +769,7 @@ const FlatFileList = ({
                 <Table.Row
                   active={mark?.row === 'active'}
                   as={MeasuredRow}
-                  className={item.member ? 'flatlist-member' : undefined}
+                  className={memberClass(item)}
                   /*
                    * The row's identity, for scripts injected into this
                    * page. They used to read the peer and the folder

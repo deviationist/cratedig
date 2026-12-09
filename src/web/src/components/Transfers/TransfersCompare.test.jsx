@@ -32,6 +32,7 @@ jest.mock('../Shared', () => ({
   SortHint: jest.requireActual('../Shared/SortHint').default,
   SortRank: jest.requireActual('../Shared/SortRank').default,
   Timestamp: () => null,
+  memberClass: jest.requireActual('../Shared/Grouping').memberClass,
   useGrouping: jest.requireActual('../Shared/Grouping').useGrouping,
 }));
 

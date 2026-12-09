@@ -275,6 +275,27 @@ body {
     border-color: rgba(240, 246, 252, 0.25);
 }
 
+/* The table bar's Group switch, when on: Semantic marks an active basic
+   button with a pale grey that, in dark, sits under light text. The hover
+   background instead, so on and off are told apart in both themes. */
+:root.dark .ui.basic.button.flatlist-group-toggle.active {
+    background: var(--slskd-hover-background) !important;
+}
+
+/* And in both themes, blue text and icon while on: the background alone does
+   not tell on from off right after a click, since a focused basic button gets
+   the same background. On the label's own element (Grouping.jsx), which the
+   dark theme's text rule for the button does not reach. */
+.ui.basic.button.flatlist-group-toggle.active .flatlist-group-label,
+.ui.basic.button.flatlist-group-toggle.active i.icon {
+    color: rgb(33, 133, 208) !important;
+}
+
+:root.dark .ui.basic.button.flatlist-group-toggle.active .flatlist-group-label,
+:root.dark .ui.basic.button.flatlist-group-toggle.active i.icon {
+    color: rgb(88, 166, 255) !important;
+}
+
 /* Semantic's row states are a pale tint meant for a white table: `positive` is
    `#fcfff5` with `#2c662d` text and `active` is `#e0e0e0` with near-black,
    which in a dark table is a near-white band across it. The theme patch
@@ -1151,6 +1172,46 @@ time {
     margin-left: auto !important;
 }
 
+/* Group and its arrow, joined edge to edge like a button group but each a
+   plain basic button, so both themes draw them the way they draw Columns. */
+.flatlist-group {
+    display: inline-flex;
+    margin-left: 0.5em;
+}
+
+.flatlist-group > .ui.button {
+    margin: 0 !important;
+}
+
+.flatlist-group > .ui.button.flatlist-group-toggle {
+    border-top-right-radius: 0 !important;
+    border-bottom-right-radius: 0 !important;
+}
+
+.flatlist-group > .ui.button.flatlist-group-options {
+    border-top-left-radius: 0 !important;
+    border-bottom-left-radius: 0 !important;
+    margin-left: -1px !important;
+}
+
+/* In light the theme draws a basic button with no outline until hovered, so
+   the switch and its arrow read as a grey block and a loose caret. One
+   outline round the pair, and a divider between, makes them one control;
+   dark already outlines each button. */
+:root:not(.dark) .flatlist-group {
+    border: 1px solid rgba(34, 36, 38, 0.15);
+    border-radius: 0.28571429rem;
+}
+
+:root:not(.dark) .flatlist-group > .ui.button {
+    box-shadow: none !important;
+}
+
+:root:not(.dark) .flatlist-group > .ui.button.flatlist-group-options {
+    border-left: 1px solid rgba(34, 36, 38, 0.15) !important;
+    margin-left: 0 !important;
+}
+
 /* The selection's actions, in the footer's slot.
 
    The footer is inverted and Semantic only lights its `.item` children, so a
@@ -1252,14 +1313,45 @@ time {
     opacity: 0.65;
 }
 
-.flatlist-group-row > td {
-    background: rgba(127, 127, 127, 0.06);
+/* A group reads as one block: its header tinted blue with a bar down its
+   left edge and a line above, its open members on a fainter tint of the same
+   blue with the bar carried down and their names set in, and a line under
+   the last of them. The blue is Semantic's primary, laid over what is behind
+   so one rule serves both themes. */
+.ui.table.flatlist > tbody > tr.flatlist-group-row > td {
+    background: rgba(33, 133, 208, 0.14) !important;
+    border-top: 1px solid rgba(33, 133, 208, 0.45) !important;
 }
 
-/* The members of an open group, set in under their header by a bar down the
-   box column, so an open group reads as one block however long it is. */
+.ui.table.flatlist > tbody > tr.flatlist-group-row > td.flatlist-selector {
+    box-shadow: inset 4px 0 0 rgb(33, 133, 208);
+}
+
+.ui.table.flatlist > tbody > tr.flatlist-group-row .flatlist-name {
+    font-weight: 700;
+}
+
+.flatlist-group-count {
+    padding: 0 0.6em;
+    border-radius: 1em;
+    background: rgba(33, 133, 208, 0.25);
+    font-size: 0.9em;
+}
+
+.ui.table.flatlist > tbody > tr.flatlist-member > td {
+    background-color: rgba(33, 133, 208, 0.06);
+}
+
 .ui.table.flatlist > tbody > tr.flatlist-member > td.flatlist-selector {
-    box-shadow: inset 3px 0 0 rgba(33, 133, 208, 0.55);
+    box-shadow: inset 4px 0 0 rgba(33, 133, 208, 0.7);
+}
+
+.ui.table.flatlist > tbody > tr.flatlist-member .flatlist-name {
+    padding-left: 1.25em;
+}
+
+.ui.table.flatlist > tbody > tr.flatlist-member-last > td {
+    border-bottom: 1px solid rgba(33, 133, 208, 0.45) !important;
 }
 
 .flatlist-selector,
