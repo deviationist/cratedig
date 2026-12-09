@@ -1,0 +1,169 @@
+name: Compare on the desktop platforms
+
+# Runs the server's Compare tests, with the end-to-end ones (BuiltinCompareFfmpegTests) against the ffmpeg each desktop
+# app ships, on each platform an app runs on: Windows x64, a Mac with Apple silicon, and an Intel Mac. The ffmpegs are
+# built by the same scripts the apps' builds use (bin/build-ffmpeg-windows, and bin/build-ffmpeg-macos, which
+# bin/publish-macos --ffmpeg runs), and kept in the cache until a script changes. The Mac's is the universal file the
+# app carries, so the Intel run uses its x86_64 slice and the Apple silicon run its arm64 one. ci.yml's server jobs run
+# the same tests on every pull request, with Ubuntu's ffmpeg on Linux and none on Windows.
+
+on:
+  pull_request:
+    paths:
+      - src/slskd/Transfers/Compare/**
+      - src/slskd/Player/MediaTool.cs
+      - src/slskd/Player/Builtin/Fft.cs
+      - src/slskd/Core/Profiles.cs
+      - tests/slskd.Tests.Unit/Transfers/Compare/**
+      - bin/build-ffmpeg-macos
+      - bin/build-ffmpeg-windows
+      - .github/workflows/compare.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compare-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  ffmpeg-macos:
+    name: ffmpeg for the Mac app
+    runs-on: macos-15
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/cache@v6
+        id: cache
+        with:
+          path: ${{ runner.temp }}/ffmpeg
+          key: ffmpeg-macos-universal-${{ hashFiles('bin/build-ffmpeg-macos') }}
+
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: bin/build-ffmpeg-macos --output "$RUNNER_TEMP/ffmpeg" --arch universal
+
+      - name: Both architectures
+        run: |
+          archs=$(lipo -archs "$RUNNER_TEMP/ffmpeg/ffmpeg")
+          echo "ffmpeg: $archs"
+          for arch in arm64 x86_64; do
+            echo " $archs " | grep -q " $arch " || { echo "::error::ffmpeg has no $arch slice"; exit 1; }
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-macos
+          path: ${{ runner.temp }}/ffmpeg
+          if-no-files-found: error
+          retention-days: 3
+
+  ffmpeg-windows:
+    name: ffmpeg for the Windows app
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/cache@v6
+        id: cache
+        with:
+          path: ${{ runner.temp }}/ffmpeg
+          key: ffmpeg-windows-${{ hashFiles('bin/build-ffmpeg-windows') }}
+
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mingw-w64 make pkg-config xz-utils curl
+          bin/build-ffmpeg-windows --output "$RUNNER_TEMP/ffmpeg"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-windows
+          path: ${{ runner.temp }}/ffmpeg
+          if-no-files-found: error
+          retention-days: 3
+
+  tests:
+    name: "Compare on ${{ matrix.name }}"
+    needs: [ffmpeg-macos, ffmpeg-windows]
+    # each platform as far as its own ffmpeg allows: a Mac build that failed, or got no runner, still leaves Windows
+    # tested (and the Mac entries fail at the download, so nothing passes unseen)
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-latest
+            artifact: ffmpeg-windows
+            ffmpeg: ffmpeg.exe
+            arch: X64
+          - name: macOS Apple silicon
+            os: macos-15
+            artifact: ffmpeg-macos
+            ffmpeg: ffmpeg
+            arch: Arm64
+          # the last Intel image GitHub offers (runner-images); the x86_64 slice of the same universal ffmpeg
+          - name: macOS Intel
+            os: macos-15-intel
+            artifact: ffmpeg-macos
+            ffmpeg: ffmpeg
+            arch: X64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10'
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/slskd/slskd.csproj', 'tests/slskd.Tests.Unit/slskd.Tests.Unit.csproj') }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.artifact }}
+          path: ffmpeg-bin
+
+      # an artifact keeps no file modes. The path as Windows writes it there (pwd -W, Git Bash's), for the test host
+      - name: ffmpeg
+        run: |
+          ffmpeg="$(pwd -W 2> /dev/null || pwd)/ffmpeg-bin/${{ matrix.ffmpeg }}"
+          chmod +x "$ffmpeg"
+          if command -v lipo > /dev/null; then echo "slices: $(lipo -archs "$ffmpeg")"; fi
+          echo "machine: $(uname -m)"
+          "$ffmpeg" -hide_banner -version | head -1
+          echo "CRATEDIG_TEST_FFMPEG=$ffmpeg" >> "$GITHUB_ENV"
+
+      - name: Compare tests
+        env:
+          CRATEDIG_TEST_EXPECT_ARCH: ${{ matrix.arch }}
+        run: |
+          dotnet test tests/slskd.Tests.Unit \
+            --filter "FullyQualifiedName~slskd.Tests.Unit.Transfers.Compare|FullyQualifiedName~slskd.Tests.Unit.Core.ProfilesTests" \
+            --logger "console;verbosity=detailed" | tee "$RUNNER_TEMP/tests.log"
+          # the end-to-end tests return early without an ffmpeg: four must have passed, here, with this one
+          passed=$(grep -cE '^\s*Passed slskd\.Tests\.Unit\.Transfers\.Compare\.BuiltinCompareFfmpegTests\.' "$RUNNER_TEMP/tests.log" || true)
+          echo "end-to-end tests passed: $passed"
+          test "$passed" -ge 4 || { echo "::error::expected 4 end-to-end Compare tests to pass, $passed did"; exit 1; }
+          grep -q "${{ matrix.arch }}; " "$RUNNER_TEMP/tests.log" || { echo "::error::the tests did not run as ${{ matrix.arch }}"; exit 1; }
