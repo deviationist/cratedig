@@ -387,6 +387,28 @@ public class SendService
     }
 
     /// <summary>
+    ///     A name for each download built from its file's own tags, for the dialog to offer: only for a download whose
+    ///     file Send would send, found by the same rules. Tags are read, never written.
+    /// </summary>
+    /// <param name="ids">The downloads.</param>
+    /// <returns>One suggestion per download, in order, each with a name or why there is none.</returns>
+    public List<SendNameSuggestion> SuggestNames(IEnumerable<Guid> ids)
+        => (ids ?? []).Distinct().Select(id =>
+        {
+            var why = WhyNot(id, out _, out var file, out _);
+
+            if (why is not null)
+            {
+                return new SendNameSuggestion(id, null, null, why);
+            }
+
+            var tags = SendNameSuggestions.Read(file.FullName);
+            var (stem, reason) = SendNameSuggestions.Suggest(tags, file.Extension);
+
+            return new SendNameSuggestion(id, stem is null ? null : stem + file.Extension, tags, reason);
+        }).ToList();
+
+    /// <summary>
     ///     Cancels a send that has not started.
     /// </summary>
     /// <param name="id">The send.</param>

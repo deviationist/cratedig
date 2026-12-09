@@ -346,6 +346,38 @@ export const send = async ({
   ).data;
 
 /**
+ * A name for each download built from its file's own tags ("Artist - Title",
+ * the mix in brackets where the file keeps it apart), with the tags behind
+ * it, or why there is none. The server reads the tags and writes nothing.
+ * @param {string[]} ids - The downloads.
+ * @returns {Promise<object[]>} Each: id, name (extension included, or null), tags and reason.
+ */
+export const suggest = async (ids) =>
+  (await api.post('/send/suggest', { ids })).data;
+
+const TAG_WORDS = ['artist', 'title', 'mix'];
+
+/**
+ * What a suggestion was built from, or why there is none, in words for the
+ * line under a name field.
+ * @param {object} [suggestion] - The server's suggestion for a file.
+ * @returns {string} The words; '' for no suggestion asked.
+ */
+export const describeSuggestion = (suggestion) => {
+  if (!suggestion) return '';
+
+  if (!suggestion.name) {
+    return `No name from its tags: ${suggestion.reason ?? 'they say too little'}. The name stays as it is.`;
+  }
+
+  const parts = TAG_WORDS.filter((word) => suggestion.tags?.[word]).map(
+    (word) => `${word} “${suggestion.tags[word]}”`,
+  );
+
+  return `From its tags: ${parts.join(', ')}`;
+};
+
+/**
  * The sends not ended, and those ended in the last hour.
  * @returns {Promise<object[]>} The sends.
  */

@@ -105,11 +105,22 @@ const DestinationChoice = ({ checked, destination, onChange }) => (
 );
 
 // one file's row in the list of names: its name now, the name it will have,
-// and its extension, which stays as it is
-const NameRow = ({ file, onChange, sentBefore, showName, stem }) => {
+// and its extension, which stays as it is. Where names are taken, a name can
+// be suggested from the file's tags, with the tags behind it said under it
+const NameRow = ({
+  file,
+  onChange,
+  onSuggest,
+  sentBefore,
+  showName,
+  stem,
+  suggesting,
+  suggestion,
+}) => {
   const name = sendLibrary.fileNameOf(file);
   const extension = sendLibrary.extensionOf(name);
   const problem = showName ? sendLibrary.nameProblem(stem) : null;
+  const hint = sendLibrary.describeSuggestion(suggestion);
 
   return (
     <Table.Row>
@@ -128,17 +139,38 @@ const NameRow = ({ file, onChange, sentBefore, showName, stem }) => {
       </Table.Cell>
       {showName && (
         <Table.Cell className="send-name">
-          <Input
-            aria-label={`Name for ${name}`}
-            error={Boolean(problem)}
-            fluid
-            label={{ basic: true, content: extension }}
-            labelPosition="right"
-            onChange={(_, { value }) => onChange(value)}
-            size="small"
-            value={stem}
-          />
+          <div className="send-name-field">
+            <Input
+              aria-label={`Name for ${name}`}
+              error={Boolean(problem)}
+              fluid
+              label={{ basic: true, content: extension }}
+              labelPosition="right"
+              onChange={(_, { value }) => onChange(value)}
+              size="small"
+              value={stem}
+            />
+            <Button
+              aria-label={`Suggest from tags for ${name}`}
+              basic
+              className="send-suggest"
+              disabled={suggesting}
+              icon="tag"
+              loading={suggesting}
+              onClick={onSuggest}
+              size="small"
+              title="Suggest from tags"
+              type="button"
+            />
+          </div>
           {problem && <div className="send-name-problem">{problem}</div>}
+          {hint && (
+            <div
+              className={`send-name-hint${suggestion.name ? '' : ' send-name-none'}`}
+            >
+              {hint}
+            </div>
+          )}
         </Table.Cell>
       )}
     </Table.Row>
@@ -244,6 +276,9 @@ export const SendDialog = ({ files, onClose }) => {
       ]),
     ),
   );
+  const [suggestions, setSuggestions] = useState({});
+  const [suggesting, setSuggesting] = useState([]);
+  const [suggestError, setSuggestError] = useState(null);
   const [mode, setMode] = useState(null);
   const [removeRow, setRemoveRow] = useState(null);
   const [again, setAgain] = useState(false);
@@ -358,6 +393,33 @@ export const SendDialog = ({ files, onClose }) => {
     }
   };
 
+  // names from the files' tags, filled into their fields; a file with no
+  // usable tags keeps the name it has, and its hint says why
+  const suggestFor = async (ids) => {
+    setSuggesting((previous) => [...previous, ...ids]);
+    setSuggestError(null);
+
+    try {
+      const found = await sendLibrary.suggest(ids);
+      const named = found.filter((each) => each.name);
+
+      setSuggestions((previous) => ({
+        ...previous,
+        ...Object.fromEntries(found.map((each) => [each.id, each])),
+      }));
+      setStems((previous) => ({
+        ...previous,
+        ...Object.fromEntries(
+          named.map((each) => [each.id, sendLibrary.stemOf(each.name)]),
+        ),
+      }));
+    } catch (error) {
+      setSuggestError(errorMessage(error));
+    } finally {
+      setSuggesting((previous) => previous.filter((id) => !ids.includes(id)));
+    }
+  };
+
   const retry = async (id, changes) => {
     try {
       const status = await sendLibrary.retry(id, changes);
@@ -420,6 +482,27 @@ export const SendDialog = ({ files, onClose }) => {
             />
           ))}
         </div>
+        {offers.names && sendable.length > 1 && (
+          <div className="send-suggest-all">
+            <Button
+              basic
+              content="Suggest all from tags"
+              disabled={suggesting.length > 0}
+              icon="tags"
+              loading={suggesting.length === sendable.length}
+              onClick={() => suggestFor(sendable.map((file) => file.id))}
+              size="small"
+              type="button"
+            />
+          </div>
+        )}
+        {suggestError && (
+          <Message
+            content={suggestError}
+            header="Names could not be suggested"
+            warning
+          />
+        )}
         <Table
           className="send-files"
           compact
@@ -441,9 +524,12 @@ export const SendDialog = ({ files, onClose }) => {
                 onChange={(value) =>
                   setStems((previous) => ({ ...previous, [file.id]: value }))
                 }
+                onSuggest={() => suggestFor([file.id])}
                 sentBefore={before.has(file.id)}
                 showName={offers.names}
                 stem={stems[file.id]}
+                suggesting={suggesting.includes(file.id)}
+                suggestion={suggestions[file.id]}
               />
             ))}
           </Table.Body>

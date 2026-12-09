@@ -63,6 +63,14 @@ const library = (extra = {}) =>
     ...extra,
   });
 
+// what the server suggests for a file whose tags say enough
+const tagged = (id) => ({
+  id,
+  name: `Artist - Title (Dub Mix)${id.slice(id.lastIndexOf('.'))}`,
+  reason: null,
+  tags: { artist: 'Artist', mix: 'Dub Mix', title: 'Title' },
+});
+
 let container = null;
 
 const settle = async () => {
@@ -83,6 +91,7 @@ const settle = async () => {
  * @param {object[]} [params.files] - The rows.
  * @param {Function} [params.answer] - Answers the request to send.
  * @param {Function} [params.statuses] - Answers the list of sends, from the queued ones.
+ * @param {Function} [params.suggest] - Answers the request for names from tags, from the ids.
  * @returns {Promise} Done once the dialog has settled.
  */
 const mount = async ({
@@ -107,6 +116,7 @@ const mount = async ({
       name: 'landed.flac',
       state: 'sent',
     })),
+  suggest = (ids) => ids.map(tagged),
 } = {}) => {
   let made = [];
 
@@ -123,6 +133,10 @@ const mount = async ({
       const data = await answer(request);
       made = data.queued;
       return { data };
+    }
+
+    if (url === '/send/suggest') {
+      return { data: suggest(request.ids) };
     }
 
     return { data: { id: 1, state: 'queued' } };
@@ -186,6 +200,13 @@ const nameField = (file) =>
 
 const sentBody = () =>
   api.post.mock.calls.find(([url]) => url === '/send')?.[1];
+
+const suggestButton = (file) =>
+  body().querySelector(`button[aria-label="Suggest from tags for ${file}"]`);
+
+// the downloads names were last asked for
+const suggestedFor = () =>
+  api.post.mock.calls.findLast(([url]) => url === '/send/suggest')?.[1].ids;
 
 describe('SendDialog', () => {
   beforeEach(() => {
@@ -469,6 +490,90 @@ describe('SendDialog', () => {
     await press(submitButton());
 
     expect(sentBody().items.map((item) => item.id)).toEqual(['01 Track.flac']);
+  });
+
+  it('suggests a file’s name from its tags, says which tags, and leaves it editable', async () => {
+    expect.hasAssertions();
+
+    await mount();
+
+    await press(suggestButton('01 Track.flac'));
+
+    expect(suggestedFor()).toEqual(['01 Track.flac']);
+    expect(nameField('01 Track.flac').value).toBe('Artist - Title (Dub Mix)');
+    expect(body().querySelector('.send-name-hint').textContent).toBe(
+      'From its tags: artist “Artist”, title “Title”, mix “Dub Mix”',
+    );
+    // one file: its own control is the whole of it
+    expect(buttonWith('Suggest all from tags')).toBeUndefined();
+
+    await type(nameField('01 Track.flac'), 'Artist - Title (Edited)');
+    await press(submitButton());
+
+    expect(sentBody().items).toEqual([
+      { id: '01 Track.flac', name: 'Artist - Title (Edited).flac' },
+    ]);
+  });
+
+  it('suggests names for every file at once, and a file with no usable tags keeps its name and says why', async () => {
+    expect.hasAssertions();
+
+    await mount({
+      files: [finished('01 Track.flac'), finished('02 Track.aiff')],
+      suggest: () => [
+        tagged('01 Track.flac'),
+        {
+          id: '02 Track.aiff',
+          name: null,
+          reason: 'it has no title tag',
+          tags: { artist: 'Artist', mix: null, title: null },
+        },
+      ],
+    });
+
+    await press(buttonWith('Suggest all from tags'));
+
+    expect(suggestedFor()).toEqual(['01 Track.flac', '02 Track.aiff']);
+    expect(nameField('01 Track.flac').value).toBe('Artist - Title (Dub Mix)');
+    expect(nameField('02 Track.aiff').value).toBe('02 Track');
+    expect(body().querySelector('.send-name-none').textContent).toBe(
+      'No name from its tags: it has no title tag. The name stays as it is.',
+    );
+
+    await press(submitButton());
+
+    expect(sentBody().items).toEqual([
+      { id: '01 Track.flac', name: 'Artist - Title (Dub Mix).flac' },
+      { id: '02 Track.aiff', name: '02 Track.aiff' },
+    ]);
+  });
+
+  it('says so when names cannot be suggested, and keeps the names', async () => {
+    expect.hasAssertions();
+
+    await mount({
+      suggest: () => {
+        throw new Error('The tags could not be read');
+      },
+    });
+
+    await press(suggestButton('01 Track.flac'));
+
+    expect(body().textContent).toContain('Names could not be suggested');
+    expect(nameField('01 Track.flac').value).toBe('01 Track');
+  });
+
+  it('offers no suggestions where the destination takes no names', async () => {
+    expect.hasAssertions();
+
+    await mount({
+      destinations: [library()],
+      files: [finished('01 Track.flac'), finished('02 Track.flac')],
+    });
+
+    expect(suggestButton('01 Track.flac')).toBeNull();
+    expect(buttonWith('Suggest all from tags')).toBeUndefined();
+    expect(body().querySelector('.send-suggest')).toBeNull();
   });
 });
 
