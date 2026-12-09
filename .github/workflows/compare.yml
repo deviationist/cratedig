@@ -100,6 +100,9 @@ jobs:
   tests:
     name: "Compare on ${{ matrix.name }}"
     needs: [ffmpeg-macos, ffmpeg-windows]
+    # each platform as far as its own ffmpeg allows: a Mac build that failed, or got no runner, still leaves Windows
+    # tested (and the Mac entries fail at the download, so nothing passes unseen)
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
