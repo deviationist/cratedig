@@ -48,8 +48,9 @@ right.
    row leaves the list (the record only; the file goes only with a move).
 3. **Safe landing**: the file is written to `.<name>.<id>.partial` in the
    destination folder (hidden, so a watcher ignores it), flushed to the disk
-   (`fsync`), checked by size, then renamed into place in one step. A hidden
-   file a crash left for the same name is removed when the name is sent again.
+   (`fsync`), checked by size, then renamed into place in one step. The `<id>`
+   is the send's, so a send a restart cut short removes its own hidden file
+   when it starts again (see [send.md](../send.md)).
 4. **Already there**: a file with the name and the same size and SHA-256 is
    `already`, nothing written. A different one **refuses** the send (code
    `exists`) with the reason; never a silent "(2)" copy. The dialog offers

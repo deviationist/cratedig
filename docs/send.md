@@ -77,14 +77,20 @@ How it writes:
 2. **Safe landing.** The file is written under a hidden temporary name in the destination folder
    (`.<name>.<id>.partial`; a name starting with a dot is ignored by programs that watch a folder), flushed to the
    disk, and checked by size. Only then is it renamed to its name, in one step. A program watching the folder never
-   sees half a file under the final name. A temporary file a crash left for the same name is removed when that name is sent again.
+   sees half a file under the final name. The `<id>` is the send's, so a send cut short by a restart removes its own
+   temporary file when it starts again. One that another send of the same name left is removed when that name is
+   sent, once it has not been written to for 10 minutes (one written to more recently may still be in progress).
 3. **Move** is that copy, then the download's file removed through the server's file service (which deletes only
    inside its own folders). The download's file is never removed before its copy is whole, and a move works across
    disks and mounts.
 4. **Never through a link.** A name in the destination that is a link or a folder stops the send.
 
-A folder that is not there (a drive not connected, a volume not mounted) makes its sends **wait** rather than fail;
-nothing is written anywhere else.
+A folder that is not there (a drive not connected, a volume not mounted), or one the server cannot write to, makes
+its sends **wait** rather than fail; nothing is written anywhere else. Whether it can write is found by trying: a
+hidden probe file (`.cratedig-probe-<random>`, no audio extension) is written to the folder and removed at once,
+because on network shares groups and ACLs decide what the mode bits do not say. The answer is kept for 30 seconds;
+`POST /api/v0/send/check` probes again at once. A folder that cannot be written to is shown as not ready with the
+reason ("cannot write to the folder /ingress: permission denied").
 
 ## How a send behaves
 
@@ -130,7 +136,7 @@ id: no route takes a path.
 | `GET /api/v0/send` | The sends not ended, and those ended in the last hour |
 | `POST /api/v0/send/{id}/retry` | `{ "name": "...", "replace": true }`, both optional: an ended send queued again from the start. 409 while it has not ended |
 | `DELETE /api/v0/send/{id}` | Cancel a queued or waiting send. 409 once it has started |
-| `POST /api/v0/send/check` | Check every waiting destination now, rather than at the next minute |
+| `POST /api/v0/send/check` | Check every waiting destination now, and afresh, rather than at the next minute |
 
 A choice a destination does not offer (a name, `move`, `replace`) is left at the destination's own default, which is
 never the riskier choice. The codes a page can act on: `exists` (a different file has the name: offer another name,
@@ -157,6 +163,7 @@ knows no connector. A connector implements `ISendConnector` (`src/slskd/Transfer
 | `Validate(destination)` | Its own settings checked, problems in words |
 | `Capabilities(destination)` | What it does: `Formats` it takes as they are (else refused unless the destination converts first), `MaxBatch` (a folder takes one at a time; a library can take many in one write), `Names` (a send may name the file), `Modes` (`copy`, `move`; the first is the default), `Replace` (a send may replace a different file), and `Available` with a reason |
 | `CheckAsync(destination)` | Ready now, or waiting with a reason a user can act on |
+| `ForgetReadiness(destination)` | Optional: forget what is kept of the last check, so the next one looks afresh (what `POST /send/check` asks) |
 | `SendAsync(destination, batch, progress)` | Delivers a batch and answers per item: `sent` or `already` (with a reference and the name it landed under), `waiting`, `refused` (with a code) or `failed`. Each delivery must be safe to do twice |
 
 It is registered in dependency injection as one more `ISendConnector` (`Program.cs`, beside `FolderConnector`), and
