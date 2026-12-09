@@ -1,8 +1,25 @@
 # Plan: a track's BPM from the bundled `rbx-analyze` helper (cratedig side)
 
-Status: proposed 2026-12-03; revised 2026-12-04 after review, with the
-operator's decisions on its open questions. Slug `bpm-helper`. Base branch:
-`main`.
+Status: **partly done, partly overtaken** (checked 2026-12-09). Proposed
+2026-12-03; revised 2026-12-04 after review, with the operator's decisions on
+its open questions. Slug `bpm-helper`. Base branch: `main`.
+
+- **Done**: C0; S; from H, `bin/build-rbx-analyze` and a `tempo.yml` that
+  builds the helper itself (no reusable workflow); from M, the helper in the
+  Mac app for builds of one's own (bundled, signed, checked, About line); and
+  the three rounds under *What the tempo is for*.
+- **Not done**: the source archive and `--check-source`, `THIRD-PARTY.txt`,
+  `rbx-analyze.yml`, all of F (fixtures, `expected-tempo.json`, the guard),
+  and a release that carries the helper (`macos.yml` still releases with
+  `--no-tempo`).
+- **Overtaken**: decisions 1 and 6 and the non-goals on Windows and on an
+  Intel or universal build (the Mac app is universal, and the Windows app
+  carries the Windows x64 helper), and decision 9 and *Later, the Docker
+  image* (the image builds the helper from an `rbx-sdk` build context and
+  measures tempo).
+
+What is built, and how it works now, is in `docs/tempo-helper.md` (*What is
+built so far*); this plan is kept for the reasons and the slices not done.
 
 Builds on `docs/plans/bpm-analysis-options.md`: its *Helper executable* path,
 *How it plugs into what exists* and *First steps*. The helper itself

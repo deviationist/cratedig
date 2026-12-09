@@ -15,8 +15,11 @@ Status (2026-12-04): Phases 0 to 5 are built.
 - **Phase 6:** the release workflow is being tried with a draft
   (`desktop-v0.1.0-test`). The first release will be 0.1.0, but the owner is
   not shipping yet.
-- **BPM** from the `rbx-analyze` helper is built on a branch of its own, kept
-  out of releases until its source can be offered with it (see Phase 6).
+- **BPM** from the `rbx-analyze` helper is in `main`; releases are built
+  without it (`--no-tempo`) until its source can be offered with it (see
+  Phase 6).
+- **Windows:** the app has its own plan, `docs/plans/windows-app.md`; its
+  slices W0 to W7 are built and in `main`.
 - **Intel Macs** (2026-12-06): the app is universal. The shell, ffmpeg and the
   tempo helper are each one file holding both architectures; the server is
   built twice (`server/arm64`, `server/x86_64`) and the shell starts its own.
@@ -50,7 +53,8 @@ no Developer ID and no notarization. On first launch, whoever installs it clicks
    Docker deployment never sets. Its default keeps that deployment exactly as it
    is.
 2. **`desktop` is a preset, chosen at startup.** `--profile desktop` applies a
-   set of option values (the tables below) beneath anything the user configures,
+   set of option values ([config.md, *Profiles*](config.md#profiles)) beneath
+   anything the user configures,
    and locks the server-only features off. `server`, the default, applies
    nothing. Running the Docker image is unchanged, and a test proves that
    `server` resolves to exactly today's defaults.
@@ -104,8 +108,9 @@ At launch the shell:
 3. Waits for `/health`, then logs the window in with credentials generated at
    first run and kept in a file only the user can read. The friend never sees a
    login page, and the web interface is not open to anyone else on the network.
-   (Today it listens on every network the Mac is on, with login `slskd`/`slskd`:
-   `Core/Options.cs:2741`.)
+   (Without the profile it listens on every network the Mac is on, with login
+   `slskd`/`slskd`: the defaults of `web.ip_address` and
+   `web.authentication.username` and `password` in `Core/Options.cs`.)
 4. Shows the web UI in a `WKWebView`. That is Safari's engine, which the phone
    version was already tested against.
 5. When the window closes, **destroys the web view**, so no UI polls, draws or
@@ -183,28 +188,37 @@ table views, player, comparison, and removing a download together with its file.
 
 ### The desktop preset
 
-Each row is an option. *Exists* means the option is already there and only the
-preset sets it; *new* means it has to be added, with today's behaviour as its
-default.
+The preset's options, their desktop values and why each is set have one home:
+[config.md, *Profiles*](config.md#profiles). Each option it sets keeps its own
+default for a server, and `ProfilesTests` pins those defaults. What this plan
+adds to that page:
 
-| Option | Today (and in Docker) | Desktop preset | Why |
-|---|---|---|---|
-| `soulseek.distributed_network.disable_children` (exists) | relays to up to 25 (`Options.cs:2697-2706`) | doesn't relay | Fewer wakeups and less traffic. Other users can still search the friend's files. |
-| `web.ip_address` (exists) | every interface | `127.0.0.1` | Nobody else on the network reaches the web UI. |
-| `web.https.disabled`, `web.https.ip_address` (exist) | on, every interface | off, and `127.0.0.1` if turned back on | HTTPS has its own listener and address (`Program.cs:653`); left alone it would put the UI on the network over HTTPS whatever `web.ip_address` says. |
-| `shares.cache.workers` (exists) | one per CPU core | 2 | A first scan shouldn't spin the fans. |
-| `player.ffmpeg`, `player.ffprobe` (exist) | found on the `PATH` | the bundled binaries' full paths | Friends don't have ffmpeg. |
-| `player.originals` (new) | flac, mp3, ogg, opus, wav | adds aiff, aif, m4a | See *Player: original files*. |
-| `transfers.conversion.enabled` (new) | off: no Convert, API 404 | on, on demand only (`on_completion` stays off) | The app is for DJs: Convert to a format or to what a DJ player takes (`docs/audio-conversion.md`). Settings can turn it off ("Offer to convert finished downloads"). |
-| `player.analysis.builtin.write_bpm` (new) | off: nothing is written to a downloaded file | on | DJ software reads the BPM from the file. Only into files with no BPM tag, in whole beats with a marker; see `docs/tempo-helper.md`. Settings can turn it off ("Write the measured BPM into downloads that have none", shown where the app carries the tempo helper). |
-| `metrics.runtime_stats` (new) | on (`Program.cs:1535` starts them whatever `metrics.enabled` says) | off | Listening to runtime events costs CPU and nobody reads them on a Mac. Checked: the dashboard does not use them; it reads `process_*` and `dotnet_total_memory_bytes`, which come from the default collectors. |
-| `transfers.download.destination.exists` (exists, new value `number`) | `rename`: `Track_638712345678901234.flac` | `number`: `Track (2).flac` | See *Phase 2*. |
-| `transfers.download.destination.finder_names` (new) | off | on | See *Phase 2*. |
-| `web.default_table_view` (new) | off: cards, and grouped results | on | Results and transfers start in the Table View. A default, not an instruction: a browser where the toggle has been used keeps its own choice, as with transfers' default sort. |
-| `transfers.compare.source` (exists) | unset: no Compare button | `builtin` | Which finished downloads are the same recording, judged from the audio by slskd's own comparer with the app's ffmpeg. Only when asked. See [config.md](config.md#compare). |
-| `searches.search_again` (exists) | `new`: a second row with the same search, beside the old one | `rerun`: the same search run again, in place | One row per search, its counts brought up to date. Search Again from a search or from the list of searches. |
-| Thread pool spinning (runtime setting, not an option): `System.Threading.ThreadPool.UnfairSemaphoreSpinLimit=0` | workers spin before they sleep | built into the Mac server (`-p:CratedigDesktop=true`) | Measured: idle CPU 3.2% → 1.9% (see *Where the idle CPU goes*). |
-| Garbage collector (runtime settings, not options) | the Web SDK turns on server GC; the Docker image switches it off with environment variables | workstation GC with `ConserveMemory=9`, built into the Mac server (`-p:CratedigDesktop=true`) | Measured: a native build left on server GC grows to 677 MB after one search and stays there. See *Phase 0*. |
+- **Set by the app, not the preset:** the bundled ffmpeg and ffprobe
+  (`player.ffmpeg`, `player.ffprobe`; friends don't have ffmpeg), the folders,
+  and the choices in Settings, as `SLSKD_*` variables (*Phase 4*). Settings
+  can turn off two things the preset turns on: Convert ("Offer to convert
+  finished downloads") and the BPM written into files ("Write the measured
+  BPM into downloads that have none", shown where the app carries the tempo
+  helper).
+- **`web.https.*`:** HTTPS has its own listener and address (`Program.cs`);
+  left alone it would put the UI on the network over HTTPS whatever
+  `web.ip_address` says.
+- **`metrics.runtime_stats` off:** the server listens to runtime events
+  whatever `metrics.enabled` says, which costs CPU. Checked: the dashboard does
+  not use them; it reads `process_*` and `dotnet_total_memory_bytes`, which
+  come from the default collectors.
+- **`web.default_table_view`** is a default, not an instruction: a browser
+  where the toggle has been used keeps its own choice, as with transfers'
+  default sort.
+- **Runtime settings, not options,** built into the Mac server with
+  `-p:CratedigDesktop=true` (the Docker image sets the GC ones with
+  environment variables):
+  - thread pool spinning off
+    (`System.Threading.ThreadPool.UnfairSemaphoreSpinLimit=0`). Measured: idle
+    CPU 3.2% → 1.9% (see *Where the idle CPU goes*);
+  - workstation GC with `ConserveMemory=9`, where the Web SDK turns on server
+    GC. Measured: a native build left on server GC grows to 677 MB after one
+    search and stays there (see *Phase 0*).
 
 Exit criteria, met: under `--profile desktop` the locked endpoints answer 404
 and the preset is in place; with no profile everything is as before; the full
@@ -216,7 +230,7 @@ goes is found and mostly fixed (see *Phase 0* → *Where the idle CPU goes*).
 
 | Location | What | Visible to the friend |
 |---|---|---|
-| `~/Downloads/cratedig/<album folder>/` | Finished downloads, in a folder named after the other user's folder. This is today's `${SOURCE_DIRECTORY}` pattern (`Options.cs:1598`). | Yes: Finder, the Downloads stack in the Dock |
+| `~/Downloads/cratedig/<album folder>/` | Finished downloads, in a folder named after the other user's folder. This is today's `${SOURCE_DIRECTORY}` pattern (`transfers.download.destination.subdirectory`'s default, in `Options.cs`). | Yes: Finder, the Downloads stack in the Dock |
 | `~/Library/Application Support/cratedig/` | Settings, database, logs, partial downloads, player cache | No |
 | Folders they share, e.g. `~/Music` | Only read | Their own files |
 
@@ -711,7 +725,8 @@ this is what makes the app as reachable as Nicotine+ is for them.
 
 - **A router that does open the port** (UPnP or NAT-PMP on): a friend's, most
   likely. What to look for: the menu bar's second line reading "Router port
-  50300: open".
+  <port>: open", the outside port the router gave (the app listens on one of
+  50301-50399, never 50300).
 - **That "open" means reachable.** The router saying yes is not proof that others
   get through (some ISPs filter inbound). A check from outside would settle it;
   Soulseek's own port test (`tools.slsknet.org`) is one, at the cost of telling
@@ -1022,10 +1037,18 @@ install.
   recording and, beside each copy, its format, size, length and analysis
   verdict. Nothing is compared until asked, and nothing is stored: what each
   file was reduced to is held in memory for five minutes. It is a preset, so
-  `transfers.compare.source: off` in the configuration file turns it off. A
-  server (the Docker image) is unchanged: off unless `source` is set, now also
-  by `SLSKD_COMPARE_SOURCE`. Before this, comparisons came from an external
-  comparison provider; none is needed now.
+  `transfers.compare.source: off` in the configuration file turns it off. On
+  a server it is off unless `source` is set (`SLSKD_COMPARE_SOURCE`); the
+  Docker image sets `builtin`, as it does for analysis
+  ([config.md, *Compare*](config.md#compare)). An external provider is
+  optional, for either.
+- **Send.** Phase 1 is in `main` (`docs/send.md`; the plan is
+  `docs/plans/send.md`): finished downloads sent on to a destination, a
+  folder for now; the Rekordbox connector is not built yet. The preset turns
+  Send on, but nothing shows in the page and nothing is sent until a
+  destination is configured, which today is done in `slskd.yml` or
+  `SLSKD_SEND_FOLDERS`: the app's Settings has no Send tab yet (that plan's
+  slice P).
 - ~~**Search Again from the list of searches.**~~ Done, in `main` (pull request
   205): a Search Again icon left of the delete icon on each finished search,
   following `searches.search_again`.
@@ -1073,9 +1096,16 @@ install.
   (`.chats`, `.rooms`, from upstream) that wide mode did not lift; they are now
   among the containers it widens to 2400px (`App.css`, `:root.wide`), in both
   profiles.
-- **A Windows app.** Not now: after the Mac app has reached a friend (Phases 6
-  and 7). The server, the web UI and the `desktop` profile carry over as they
-  are; the shell and the packaging are new:
+- **A Windows app.** Under way in its own plan, `docs/plans/windows-app.md`,
+  which settles each point below again: W0 to W7 (the shell, setup and
+  Settings, connectivity, desktop integration) are in `main`; the installer
+  and updates (W8) and daily use (W9) are to come. Two points changed there:
+  the router port goes through Windows' own UPnP service and NAT-PMP (Mono.Nat
+  was dropped in W6), and the firewall rule is added by the app, from
+  Settings, after one administrator prompt. The sketch as it was, first
+  planned for after the Mac app has reached a friend (Phases 6 and 7): the
+  server, the web UI and the `desktop` profile carry over as they are; the
+  shell and the packaging are new:
   - a C# shell (WinForms or WPF) around WebView2, which Windows 10 and 11 come
     with, keeping the Mac shell's contract: the server as a child process under
     `--profile desktop`, the same `SLSKD_*` settings, the window logged in;

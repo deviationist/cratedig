@@ -1,8 +1,10 @@
 # Plan: Send, a finished download sent on to a destination (Rekordbox first)
 
-Status: **phase 1 (core and folder connector) in progress**, 2026-12-09. The
-Rekordbox connector stays parked until rbx-sdk can write a library and its
-command-line tool is ready for use. Slug `send`. Base branch: `main`. What
+Status: **phase 1 (core and folder connector) done**, in `main` since
+2026-12-09 (pull requests 296 and 297: the write probe for readiness, and a
+resumed send removing its own `.partial`). Later phases (*Waits*, below) are
+not started. The Rekordbox connector stays parked until rbx-sdk can write a
+library and its command-line tool is ready for use. Slug `send`. Base branch: `main`. What
 phase 1 ships and what waits: *Phase 1* below. The user docs are
 [`docs/send.md`](../send.md), which is the home of every option, state and
 route that has shipped; where this plan and that page differ, the page is
@@ -10,7 +12,7 @@ right.
 
 ## Phase 1: the core and the `folder` connector
 
-**Ships now** (slices C0, A, K and W below, in one branch):
+**Shipped** (slices C0, A, K and W below):
 
 - The core: the `Sends` table (migration `Z2026_12_09_SendsMigration`), one
   worker per destination, the states, retries (1, 5, 30, 120 minutes),

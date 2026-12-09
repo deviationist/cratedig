@@ -1,7 +1,12 @@
 # Measuring a track's BPM inside cratedig: options
 
-Status: **decided 2026-12-03; the cratedig side is planned in
-`docs/plans/bpm-helper.md`.** The helper (`tools/rbx-analyze`,
+Status: **decided 2026-12-03, and built** (checked 2026-12-09). The helper
+approach was chosen and ships in the Mac app, the Windows app and the Docker
+image, in builds of one's own; what is built is in `docs/tempo-helper.md`, and
+what is left in `docs/plans/bpm-helper.md`. Overtaken since: items 2 and 7 on
+Windows and Intel (the Mac app is universal, and the Windows app carries the
+Windows x64 helper) and item 10 (the Docker image measures tempo). *What
+exists today* below is the state on 2026-12-03. The helper (`tools/rbx-analyze`,
 `scripts/build-helper.sh`, `docs/helper.md` in rbx-sdk) and the calibration
 are done. This page keeps the comparison and the reasons. One question: how
 can cratedig measure a track's tempo itself.

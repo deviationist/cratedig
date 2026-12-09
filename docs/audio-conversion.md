@@ -8,12 +8,13 @@ play on, and only what that device cannot play is converted, to the best it can
 use.
 
 Off by default. With the defaults a server converts nothing, draws no control,
-and answers the API with 404. The Mac app's desktop preset turns `enabled` on
-(on demand only; `on_completion` stays off), and its Settings has a Conversion
-tab for the rest: whether Convert is offered, converting each download as it
-finishes, what for (a DJ player, or the rules), where copies go, what becomes
-of the original, tags and cover. The app hands only the choices that differ
-from the defaults to the server, as environment variables.
+and answers the API with 404. The desktop preset, which the Mac and Windows
+apps run, turns `enabled` and `files` on (on demand only; `on_completion` stays
+off; see [config.md](config.md#profiles)), and each app's Settings has a
+Conversion tab for the rest: whether Convert is offered, converting each
+download as it finishes, what for (a DJ player, or the rules), where copies go,
+what becomes of the original, tags and cover. The app hands only the choices
+that differ from the defaults to the server, as environment variables.
 
 Status: built -- options, profiles, rules, decision rule, service, API with a
 target per request, the Convert dialog starting each file type from its rule,
@@ -56,8 +57,8 @@ for a lossless format or outside 96 to 320, and **a source format in two
 rules**, named with both rules ("The Rules field puts 'flac' in rule 1 (flac, wav
 to aiff) and in rule 3 (flac to mp3); a source format may be in one rule only");
 a rule that sends a lossy type (`mp3`, `aac`, `ogg`, `opus`, `wma`) to a lossless
-format, which could only ever leave its files as they are. In the Mac app's Settings
-a rule with a lossy type ticked offers only MP3 and AAC as its format (ticking one
+format, which could only ever leave its files as they are. In the Mac and Windows
+apps' Settings a rule with a lossy type ticked offers only MP3 and AAC as its format (ticking one
 in a rule to AIFF turns it to MP3), and the Convert dialog offers lossy files only
 the lossy formats.
 A `rules_line` that cannot be read is refused with where it went wrong.
@@ -410,8 +411,8 @@ No outcome, from a profile, a rule or a choice made in the dialog, may claim
 more than the source has. Enforced in `Decide` (and held again over the plan it
 returns, by `ConversionRule.Upscale`), and checked once more on the finished
 copy, which is refused if its rate or depth is above its source's or it is
-lossless and its source is not. The UI says so once, at the top of the Mac
-app's Conversion tab, rather than beside every setting:
+lossless and its source is not. The UI says so once, at the top of the Mac and
+Windows apps' Conversion tab, rather than beside every setting:
 
 - **No higher sample rate or bit depth than the source.** A 16-bit/44.1 kHz
   file never becomes 24-bit or 48 kHz. A rule's `sample_rate` or `bit_depth` is a
@@ -498,7 +499,7 @@ ffmpeg arguments do (`ConversionRule.Arguments`):
 |---|---|
 | MP3, AAC | Length x bitrate. Both are written at a set bitrate (`-b:a`), never by a quality setting, so there is no variable-bitrate case. An AAC adds the M4A's index, 4 bytes for each frame of 1024 samples. |
 | WAV, AIFF | Length x sample rate x channels x bit depth: plain PCM (`pcm_s16le`, `pcm_s24be` ...), 16 bits where the plan names no depth. |
-| FLAC, ALAC from a FLAC or an ALAC | The source's own size, scaled by the sample rate; where the depth comes down, the bits dropped come off each sample whole (they are mostly noise, which does not pack), and the copy is taken to be no less than 0.4 of its PCM size. The source's size already holds its tags and cover. An ALAC adds its index, 4 bytes for each frame of 4096 samples. |
+| FLAC, ALAC from a FLAC or an ALAC | The source's own size, scaled by the sample rate; where the depth comes down, the bits dropped come off each sample whole (they are mostly noise, which does not pack). The copy is taken to be no less than 0.4 of its PCM size and no more than all of it. The source's size already holds its tags and cover. An ALAC adds its index, 4 bytes for each frame of 4096 samples. |
 | FLAC, ALAC from anything else (a WAV, an AIFF, a lossy file, or a FLAC or an ALAC whose size or figures are not known) | None. The copy shows its size once it is made. |
 
 To an MP3, AAC, WAV or AIFF estimate: 2 KB for a header and tags, and 150 KB
@@ -563,10 +564,11 @@ conversion comes with tests for what it changes, in the file for its layer:
 | Web | `src/web/src/components/Conversion/ConvertButton.test.jsx`, `src/web/src/components/Transfers/TransferListConvert.test.jsx` | The selection's Convert button, and a row's Convert control and status in the Downloads table |
 | Web | `src/web/src/lib/conversionHistory.test.js`, `src/web/src/components/Transfers/ConvertedMark.test.jsx`, `TransferDetailsHistory.test.jsx`, `TransferDetailsCopies.test.jsx` | A replaced row's name, type, sort and filter from the file now, its mark and tooltip, unconverted rows unchanged, the player's track and the dialog's groups; the details popup's history in order, only what changed repeated; the copies mark, the popup's Copies with Show in Finder in the app and Download in a browser, a copy gone |
 | Mac app | `macos/Checks/main.swift` (`bin/check-macos`) | The Conversion tab's model: rules, one type in one rule, formats offered by what is ticked, what is sent to the server, settings saved before rules existed |
+| Windows app | `windows/Tests/SettingsChoicesTests.cs` | The Conversion tab's choices as the variables sent to the server, the rules on one line |
 
 Run them with `dotnet test tests/slskd.Tests.Unit --filter "FullyQualifiedName~Conversion"`,
 `CI=true npx craco test --watchAll=false src/lib/conversion src/components/Conversion src/components/Transfers/TransferListConvert src/components/Transfers/ConvertedMark src/components/Transfers/TransferDetailsHistory src/components/Transfers/TransferDetailsCopies`
-(in `src/web`) and `bin/check-macos`. The tests on real files need `ffmpeg` and
+(in `src/web`), `bin/check-macos` and `dotnet test windows/Tests`. The tests on real files need `ffmpeg` and
 `ffprobe` on the `PATH` and return early without them; CI installs both, so they
 always run there.
 
@@ -744,7 +746,7 @@ rule. Each group gets its own choice, made one of three ways:
   AAC), Sample rate ("Same as the source", or a rate the format takes), and for
   a lossless format Bit depth ("Same as the source", 16, 24, and 32 for AIFF and
   WAV) or for a lossy one Bitrate (320 down to 96 kbps). That the server never
-  raises a file to meet a value is said once, in the Mac app's Conversion tab.
+  raises a file to meet a value is said once, in the apps' Conversion tab.
 - **Compatible with**: a device, from `GET /conversions/profiles` (so a profile
   added later appears with no change here). The Device menu has a heading per
   brand (AlphaTheta, Denon DJ, Pioneer DJ, then Software) and that brand's
@@ -855,6 +857,10 @@ Settings saved by an older app, with one format and a bitrate, are read as the
 one rule it always sent: FLAC to that format, at that bitrate. Where
 `slskd.yml` sets rules of its own (`transfers.conversion.custom.rules`), which
 win, the tab says so under "Convert for", with the rules the server has.
+
+The Windows app's Settings has the same Conversion tab, and sends the same
+variables the same way (`windows/App/SettingsConversion.cs`,
+`windows/Core/Conversion.cs`).
 
 ## On completion
 
@@ -976,6 +982,9 @@ for covers `mjpeg` and the `scale` filter (swscale); and `aresample`.
   rate; a 24-bit AIFF and a 320 kbps MP3 left), and a 45-minute 16-bit FLAC
   became an AIFF in about 6 s, the same length, title, artist and album kept, its
   600 x 603 cover kept as a JPEG, the original untouched, and the row saying so.
+- **Windows app**: its bundled ffmpeg is built by `bin/build-ffmpeg-windows`,
+  also with LAME 4.0 linked statically, and enables the same encoders and
+  muxers for conversion.
 - **Any other build** missing an encoder or muxer fails cleanly: ffmpeg's
   "Unknown encoder" or "format not known" on the row, and the original
   untouched.
@@ -984,7 +993,9 @@ for covers `mjpeg` and the `scale` filter (swscale); and `aresample`.
 
 Converting any audio file on the Mac, not only downloads, in the Mac app. Built
 in slices (below): the server, the shell and the dialog are built; the list of
-converted files is planned.
+converted files is planned. The Windows app does the same with its own shell
+(drops on the window and its file pickers; "Show in folder" where the Mac says
+"Show in Finder"): see [plans/windows-app.md](plans/windows-app.md).
 
 ### What the user does
 

@@ -18,9 +18,17 @@
 
 ### [Audio Conversion](audio-conversion.md)
 ### [Send](send.md)
+### [Tempo: the rbx-analyze helper](tempo-helper.md)
 ### [Player Analysis Provider](player-analysis-provider.md)
 ### [Transfers Compare Provider](transfers-compare-provider.md)
 ### [The Mac App (plan and status)](desktop-app-plan.md)
+
+## Plans
+
+### [Send](plans/send.md)
+### [The Windows app](plans/windows-app.md)
+### [The tempo helper](plans/bpm-helper.md)
+### [BPM analysis options](plans/bpm-analysis-options.md)
 
 ## Running slskd
 

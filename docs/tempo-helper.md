@@ -25,6 +25,7 @@ image*).
 | The file's own BPM tag: read, and shown before the measured tempo; the measured BPM written into files with none, behind `write_bpm` (*The BPM tag*) | Done |
 | `bin/build-rbx-analyze`: `--print-tag`, `--prebuilt`, a build from source, `--verify`, `--target` | Done |
 | The Mac app: bundled, signed, checked, handed to the server, About line | Done, for builds of one's own |
+| The Windows app: laid out by `bin/build-windows --rbx-analyze`, handed to the server | Done, for builds of one's own |
 | The Docker image: built from source in the image's build for `linux/amd64` and `linux/arm64`, checked, set as the image's default | Done, for builds of one's own |
 | `THIRD-PARTY.txt`, the source archive and `--check-source` | Not yet |
 | CI: `tempo.yml`, the helper built from rbx-sdk and the tempo tests run against it | Done |
@@ -34,7 +35,8 @@ image*).
 
 Until the source archive is attached to a release, a published app does not
 carry the helper: `bin/release-macos --publish` refuses one that does, and
-`macos.yml` releases with `--no-tempo`. A GPL-3.0 binary has to come with an
+`macos.yml` releases with `--no-tempo`. The Windows app's workflow,
+`windows.yml`, builds without `--rbx-analyze` and publishes nothing. A GPL-3.0 binary has to come with an
 offer of its complete source, and rbx-sdk's repository is not public. The same
 holds for a Docker image: no image of cratedig is published, and one built with
 the helper is for the person who built it, who has the source it came from.

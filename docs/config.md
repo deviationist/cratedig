@@ -117,6 +117,7 @@ The **preset** holds defaults suited to the desktop. Each is an ordinary option,
 | `transfers.compare.source`                      | `builtin`                            | Compare is offered, judged by slskd's own comparer with the same ffmpeg; nothing is compared until asked |
 | `player.analysis.builtin.write_bpm`             | `true`                               | The measured BPM goes into the tags of downloads that have none, for the DJ software that reads them; the files are the user's own |
 | `transfers.conversion.enabled`                  | `true`                               | The app is for DJs: Convert is offered (nothing converts by itself; `on_completion` stays off) |
+| `transfers.conversion.files`                    | `true`                               | Files on the Mac that are not downloads, dropped on the window or picked in the app, can be converted too; always as copies |
 | `transfers.send.enabled`                        | `true`                               | Send is on; its controls appear once a destination is configured, and nothing is sent until then |
 | `player.originals`                              | `flac,wav,mp3,ogg,opus,aiff,aif,m4a` | The Mac's web view plays AIFF and M4A as they are           |
 | `metrics.runtime_stats`                         | `false`                              | Nothing scrapes Prometheus on a desktop                     |
@@ -894,6 +895,7 @@ automatic rule converts for. Every option, the device profiles and their sources
 | ----------------------------- | --------------------------------- | ------------------------------------------------ |
 | `--conversion`                | `SLSKD_CONVERSION`                | Allow finished downloads to be converted         |
 | `--conversion-on-completion`  | `SLSKD_CONVERSION_ON_COMPLETION`  | Convert each download as it finishes             |
+| `--conversion-files`          | `SLSKD_CONVERSION_FILES`          | Allow files that are not downloads to be converted, by path (as copies). Off by default; on in the `desktop` profile |
 | `--conversion-target`         | `SLSKD_CONVERSION_TARGET`         | `custom` (the rules), or the device profile to convert for |
 | `--conversion-rules`          | `SLSKD_CONVERSION_RULES`          | The rules on one line (below), or `none`         |
 | `--conversion-format`         | `SLSKD_CONVERSION_FORMAT`         | The single rule's format, where no rules are set |
@@ -993,8 +995,8 @@ docker run -d \
   -v <path/to/the/watched/folder>:/ingress \
   -e SLSKD_SEND=true \
   -e SLSKD_SEND_FOLDERS="ingress: /ingress" \
-  --name slskd \
-  slskd/slskd:latest
+  --name cratedig \
+  cratedig:local
 ```
 
 The files are written as the container's user, so the folder must be writable by it (see [docker.md](docker.md)). A
