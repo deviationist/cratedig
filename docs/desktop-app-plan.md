@@ -169,7 +169,7 @@ so the user can still turn it on.
 
 | Not locked: off unless configured | Note |
 |---|---|
-| Mail, ntfy, Pushbullet, webhooks, scripts, FTP, OneTagger, Loki, Swagger | They all work while the app is open. Friends will never configure them, and the desktop UI won't offer them. The "ignore this file" link in a watch mail points at the web UI's address, which on the desktop is `127.0.0.1`, so it only works on that Mac. |
+| Mail, ntfy, Pushbullet, webhooks, scripts, FTP, OneTagger, Loki, Swagger | They all work while the app is open. Friends will never configure them, and the desktop UI won't offer them. OneTagger inside the app is a later plan: [`plans/onetagger-desktop.md`](plans/onetagger-desktop.md). The "ignore this file" link in a watch mail points at the web UI's address, which on the desktop is `127.0.0.1`, so it only works on that Mac. |
 
 | For the app's own UI (Phases 3 and 4) | |
 |---|---|
