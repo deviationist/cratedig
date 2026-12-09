@@ -149,10 +149,25 @@ public class CompareProvider
     /// <param name="optionsMonitor">The options monitor.</param>
     /// <param name="builtin">slskd's own comparer, for <c>transfers.compare.source: builtin</c>.</param>
     public CompareProvider(IHttpClientFactory httpClientFactory, IOptionsMonitor<Options> optionsMonitor, Builtin.BuiltinCompare builtin = null)
+        : this(httpClientFactory, optionsMonitor, builtin, answers: null)
+    {
+    }
+
+    /// <summary>
+    ///     Initializes a new instance of the <see cref="CompareProvider"/> class that keeps its answers in
+    ///     <paramref name="answers"/>, for tests that step in between its looks. Not public, so dependency injection
+    ///     never hands it the application's shared cache.
+    /// </summary>
+    /// <param name="httpClientFactory">The HTTP client factory.</param>
+    /// <param name="optionsMonitor">The options monitor.</param>
+    /// <param name="builtin">slskd's own comparer, for <c>transfers.compare.source: builtin</c>.</param>
+    /// <param name="answers">Where answers are kept; a cache of its own when null.</param>
+    protected CompareProvider(IHttpClientFactory httpClientFactory, IOptionsMonitor<Options> optionsMonitor, Builtin.BuiltinCompare builtin, IMemoryCache answers)
     {
         HttpClientFactory = httpClientFactory;
         OptionsMonitor = optionsMonitor;
         Builtin = builtin;
+        Answers = answers ?? new MemoryCache(new MemoryCacheOptions { SizeLimit = 500 });
     }
 
     /// <summary>
@@ -167,7 +182,7 @@ public class CompareProvider
     private IHttpClientFactory HttpClientFactory { get; }
     private IOptionsMonitor<Options> OptionsMonitor { get; }
     private Options.TransfersOptions.CompareOptions Settings => OptionsMonitor.CurrentValue.Transfers.Compare;
-    private IMemoryCache Answers { get; } = new MemoryCache(new MemoryCacheOptions { SizeLimit = 500 });
+    private IMemoryCache Answers { get; }
     private ConcurrentDictionary<string, Lazy<Task<CompareAnswer>>> InFlight { get; } = new();
     private SemaphoreSlim Limit { get; } = new(1, 1);
     private ILogger Log { get; } = Serilog.Log.ForContext<CompareProvider>();
@@ -264,17 +279,24 @@ public class CompareProvider
         // by source too, so switching between them is never answered from what the other said
         var key = (builtin ? "builtin\n" : "provider\n") + string.Join('\n', files.Select(f => $"{f.FullName}|{f.Length}|{f.LastWriteTimeUtc.Ticks}"));
 
-        if (Answers.TryGetValue(key, out CompareAnswer cached))
+        // in flight first, then kept: a comparison keeps its answer before it leaves InFlight, so one that finishes
+        // between the two looks is found in the second. the other order would miss both, and ask the provider again
+        // or turn the caller away as busy
+        if (!InFlight.TryGetValue(key, out var lazy))
         {
-            return cached;
+            if (Answers.TryGetValue(key, out CompareAnswer cached))
+            {
+                return cached;
+            }
+
+            if (!InFlight.ContainsKey(key) && InFlight.Count >= MaximumInFlight)
+            {
+                return new CompareAnswer(CompareState.Unavailable, Reason: $"cratedig is already comparing {MaximumInFlight} sets of files; try again shortly");
+            }
+
+            lazy = InFlight.GetOrAdd(key, _ => new Lazy<Task<CompareAnswer>>(() => AskAndKeepAsync(key, located, files)));
         }
 
-        if (!InFlight.ContainsKey(key) && InFlight.Count >= MaximumInFlight)
-        {
-            return new CompareAnswer(CompareState.Unavailable, Reason: $"cratedig is already comparing {MaximumInFlight} sets of files; try again shortly");
-        }
-
-        var lazy = InFlight.GetOrAdd(key, _ => new Lazy<Task<CompareAnswer>>(() => AskAndKeepAsync(key, located, files)));
         var task = lazy.Value;
 
         if (!wait && !task.IsCompleted)
@@ -314,6 +336,12 @@ public class CompareProvider
     {
         try
         {
+            // another caller's comparison of these files may have started and finished since this caller looked
+            if (Answers.TryGetValue(key, out CompareAnswer kept))
+            {
+                return kept;
+            }
+
             var (answer, keepFor) = located is null ? await CompareHereAsync(files) : await AskAsync(located, files);
 
             if (keepFor is not null)
