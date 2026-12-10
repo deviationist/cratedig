@@ -4,3 +4,7 @@
 @background: var(--smui-segment-background, @white);
 
 @border: var(--smui-segment-border, @borderWidth solid @borderColor);
+/* A placeholder segment (an empty state, a drop zone) keeps Semantic's pale
+   grey and edge unless the theme names its own: the dark theme does (App.css) */
+@placeholderBackground: var(--smui-segment-placeholder-background, @offWhite);
+@placeholderBorderColor: var(--smui-segment-placeholder-border-color, @borderColor);
