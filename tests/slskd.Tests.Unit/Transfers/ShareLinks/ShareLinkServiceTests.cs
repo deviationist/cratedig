@@ -96,7 +96,7 @@ public sealed class ShareLinkServiceTests : IDisposable
             .Setup(d => d.Find(It.IsAny<Expression<Func<Transfer, bool>>>()))
             .Returns((Expression<Func<Transfer, bool>> e) => downloads.FirstOrDefault(e.Compile()));
 
-        Service = new ShareLinkService(
+        Service = new ManuallySweptShareLinkService(
             factory.Object,
             downloadService.Object,
             new FileService(monitor),
@@ -574,6 +574,20 @@ public sealed class ShareLinkServiceTests : IDisposable
         var link = context.ShareLinks.Single(l => l.Id == id);
         link.ExpiresAt = DateTime.UtcNow.AddSeconds(-1);
         context.SaveChanges();
+    }
+
+    /// <summary>
+    ///     Sweeps only when a test calls <see cref="ShareLinkService.SweepAsync"/>: a sweep of its own, at startup or
+    ///     on the shared minute clock, could delete a link a test has just expired before the test reaches it.
+    /// </summary>
+    private sealed class ManuallySweptShareLinkService(
+        IDbContextFactory<TransfersDbContext> contextFactory,
+        IDownloadService downloadService,
+        FileService fileService,
+        MailService mailService,
+        Microsoft.Extensions.Options.IOptionsMonitor<slskd.Options> optionsMonitor)
+        : ShareLinkService(contextFactory, downloadService, fileService, mailService, optionsMonitor, sweepOnItsOwn: false)
+    {
     }
 
     private sealed class FakeMailAdapter : IMailAdapter

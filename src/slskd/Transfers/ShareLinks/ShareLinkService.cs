@@ -112,6 +112,26 @@ public class ShareLinkService
         FileService fileService,
         MailService mailService,
         IOptionsMonitor<Options> optionsMonitor)
+        : this(contextFactory, downloadService, fileService, mailService, optionsMonitor, sweepOnItsOwn: true)
+    {
+    }
+
+    /// <summary>
+    ///     Initializes a new instance of the <see cref="ShareLinkService"/> class, sweeping by itself or only when
+    ///     asked.
+    /// </summary>
+    /// <remarks>
+    ///     For tests: a sweep that starts by itself, at startup or on the minute, can delete a link a test has just
+    ///     expired before the test gets to it. The clock is shared by every instance in the process, so a test
+    ///     cannot keep one from running; it asks for its sweeps with <see cref="SweepAsync"/> instead.
+    /// </remarks>
+    protected ShareLinkService(
+        IDbContextFactory<TransfersDbContext> contextFactory,
+        IDownloadService downloadService,
+        FileService fileService,
+        MailService mailService,
+        IOptionsMonitor<Options> optionsMonitor,
+        bool sweepOnItsOwn)
     {
         ContextFactory = contextFactory;
         Downloads = downloadService;
@@ -119,8 +139,11 @@ public class ShareLinkService
         Mail = mailService;
         OptionsMonitor = optionsMonitor;
 
-        Clock.EveryMinute += (_, _) => _ = SweepAsync();
-        _ = Task.Run(SweepAsync);
+        if (sweepOnItsOwn)
+        {
+            Clock.EveryMinute += (_, _) => _ = SweepAsync();
+            _ = Task.Run(SweepAsync);
+        }
     }
 
     /// <summary>
