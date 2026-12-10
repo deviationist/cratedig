@@ -61,6 +61,8 @@
 
     /* element/segment */
     --smui-segment-background: var(--slskd-primary-background);
+    --smui-segment-placeholder-background: var(--slskd-secondary-background);
+    --smui-segment-placeholder-border-color: var(--slskd-tertiary-border-color);
     --smui-segment-ui-header-color: var(--smui-site-body-text-color);
     --smui-segment-border: 1px solid var(--slskd-tertiary-border-color);
 
