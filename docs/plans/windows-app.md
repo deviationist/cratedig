@@ -3,8 +3,10 @@
 Status: started 2026-12-06 (open question 1 settled, then overtaken by choice). Done:
 W0 (measured, below) and W1 to W7, all in `main` (W5 to W7 merged together
 with W4 in pull request 286; each slice's *as built* below). Not started: W8
-(packaging, updates and releases) and W9 (daily use). Slug `windows-app`.
-Base branch: `main`.
+(packaging, updates and releases) and W9 (daily use). From 2026-12-11 the
+work goes on from a Linux build host and a Windows VM, without the owner's
+Mac or GitHub's runners in the loop: *Working from a Linux build host*, whose
+phases L1 to L7 take in W8. Slug `windows-app`. Base branch: `main`.
 
 Builds on `docs/desktop-app-plan.md`, the Mac app's plan, and its sketch under
 *Later*, *A Windows app*. That plan's *Rules that keep it agnostic* hold here
@@ -24,10 +26,16 @@ From the Mac plan (*A Windows app*) and its Phase 6:
    desktop`, the same `SLSKD_*` settings, the window logged in.
 3. **Setup and Settings in the shell's own UI**, as on the Mac, since they come
    before the server can sign in and need the system's folder pickers.
-4. **Nothing paid, nothing hosted but on GitHub**, releases built by GitHub
-   Actions, and updates that ask before they install.
-5. **The tempo helper stays out of releases** until its complete source can be
-   offered with them, the same rule as the Mac's (`docs/tempo-helper.md`).
+4. **Nothing paid, nothing hosted but on GitHub**, and updates that ask before
+   they install. Releases are built where the owner works and only hosted on
+   GitHub, as the Mac's are since 0.1.0: the Windows app's on a Linux build
+   host (*Working from a Linux build host*). First planned as built by GitHub
+   Actions; changed on 2026-12-11. A signed release through the SignPath
+   Foundation would move the build back to GitHub (open question 3).
+5. **The tempo helper goes into releases on the Mac's rule**: only while its
+   complete source is offered through rbx-sdk's public repository at the
+   pinned tag, checked before a release is published (`docs/tempo-helper.md`).
+   The Mac's releases carry it from 0.1.0.
 6. **No Windows release before the Mac app has reached a friend** (its
    Phases 6 and 7). The building went earlier by choice: W0 to W7 were built
    and merged before the Mac's first release (by 2026-12-07). What still
@@ -408,7 +416,25 @@ for W5 to W7*.
 - **Free signing exists for open-source projects**: the SignPath Foundation
   signs builds made by a project's CI, with the Foundation named as
   publisher. Its terms exclude components that are not open source, which
-  includes the tempo helper while its source is private. Open question 3.
+  included the tempo helper while its source was private; rbx-sdk's
+  repository is now public. Its open-source
+  programme also checks that every job leading to the signing request ran on
+  GitHub-hosted runners ([SignPath's GitHub
+  connector](https://docs.signpath.io/trusted-build-systems/github),
+  `require_github_hosted`), so a signed release cannot be built on the Linux
+  build host. Open question 3.
+- **Signing from Linux is possible** if a certificate is ever had:
+  [osslsigncode](https://github.com/mtrojnar/osslsigncode) (GPL-3.0; Debian
+  and Ubuntu package it, 2.16) signs and timestamps PE files and MSI, with the
+  key in a file or behind PKCS#11. Certificate authorities now issue
+  code-signing keys only on hardware tokens or in cloud key stores, which
+  PKCS#11 reaches. Velopack signs each file it packs
+  through `--signTemplate` (`{{file}}` substituted; osslsigncode writes to a
+  second file, so a small wrapper renames it back); its `--signParams` needs
+  Windows' `signtool.exe` ([cross
+  compiling](https://docs.velopack.io/packaging/cross-compiling)). Any
+  certificate, and Azure's signing service, cost money every year or month:
+  the owner's call.
 - **Risks:** Windows 11's Smart App Control, where it is on (it is on only on
   some fresh installs), blocks unsigned programs with no override. And
   Defender sometimes flags a new unsigned installer. Both are reasons to
@@ -433,6 +459,19 @@ for W5 to W7*.
 - **Releases:** one tag, one GitHub Release for both platforms (open question
   2). The Mac's feed is the *latest* release's `appcast.xml`, so a
   Windows-only release would break the Mac's updates if it became the latest.
+  The two halves are built on two machines, so the release is put together as
+  a draft and published once both are in (*Releasing*, under *Working from a
+  Linux build host*).
+- **How the app finds an update** (Velopack's `GithubSource`, read in its
+  source, `src/lib-csharp/Sources/GithubSource.cs` and `GitBase.cs`): it asks
+  GitHub's API for the newest 10 releases (one page), drops pre-releases
+  unless asked for them, and reads the feed file of the channel (`win`, so
+  `releases.win.json`) from every release that has one, merging them.
+  Releases without it, the Mac-only ones included, are skipped. Drafts are
+  not listed to an app without a token, so a draft cannot be tried as an
+  update: updates are tried from a feed of the build host's own (*The VM
+  loop*). Without a token the files come from their public download address,
+  and GitHub's limit of 60 API requests an hour per address applies.
 - **Integrity:** Velopack checks each package's hash against the release's
   `releases.win.json`. Unlike Sparkle, the feed carries no signature of its
   own: an update is as trustworthy as the repo's releases. Write access to
@@ -445,22 +484,235 @@ included, so the x64 app should work there, untested. A native ARM64 build
 would need `win-arm64` for the shell and the server (possible), ffmpeg built
 for `aarch64-w64-mingw32` (possible), and the tempo helper, which rbx-sdk
 does not build for ARM64 Windows. GitHub has ARM64 Windows runners for public
-repos. Revisit when a friend has an ARM PC.
+repos. From the Linux build host, `win-arm64` publishes as `win-x64` does,
+but Ubuntu's `mingw-w64` has no ARM64 compiler, so ffmpeg would need an
+LLVM-based mingw toolchain, and the VM is x64 only. Revisit when a friend has
+an ARM PC.
 
-## Building
+## Working from a Linux build host
 
-- **On GitHub, `windows-latest`**: the shell (WPF needs Windows to run its
-  build tasks reliably and to test), Velopack's packaging, the shell's tests
-  and the server's tests on Windows.
-- **On a Mac or Linux**, also possible: `dotnet publish --runtime win-x64`
-  for the server (cross-targeting works for console and ASP.NET apps,
-  ReadyToRun included); the shell compiles with `EnableWindowsTargeting=true`
-  but cannot run; ffmpeg cross-compiles with mingw-w64 (Homebrew's
-  `mingw-w64` on a Mac, Ubuntu's on a runner); and Velopack can pack for
-  Windows elsewhere (`vpk [win] pack`), without signing. Useful for a quick
-  build to copy onto the test VM; the release is always CI's.
-- **The repo's shell scripts** stay Bash, run in Git Bash on the Windows
-  runner, as `docs/tempo-helper.md` already does for the helper.
+Planned 2026-12-11. Not started. The Windows app is built, tested, packed and
+released from a Linux build host (x64, Ubuntu or Debian), with a Windows 11
+x64 VM started on demand for whatever has to run on Windows. The owner's Mac
+is not needed, and GitHub's runners are not in the loop: GitHub hosts the
+repo and the releases, and `windows.yml`, `ffmpeg-windows.yml` and `ci.yml`
+stay as checks on pull requests (free for a public repo), never as the way a
+release is made.
+
+What the VM is and how to reach it is the owner's setup, not the repo's. The
+repo's scripts need only one fact about it: **a Windows machine reachable
+over SSH**, named by `CRATEDIG_WINDOWS_SSH` (an SSH host as `ssh` takes it,
+landing in PowerShell, with a desktop session signed in), set where the
+scripts run.
+
+### What runs where
+
+| Step | Where | Tool | Why |
+|---|---|---|---|
+| The web UI | Linux | `bin/build` (Node 22) | Platform-neutral; CI builds it this way already |
+| The server for `win-x64` | Linux | `dotnet publish --runtime win-x64`, self-contained, single file, ReadyToRun (`bin/build-windows`) | .NET cross-publishes console and ASP.NET apps; `windows.yml`'s build job does exactly this on Ubuntu |
+| The shell (`windows/App`) | Linux | `dotnet publish` with `EnableWindowsTargeting` (set in `cratedig.csproj`) | The SDK fetches Windows' targeting and runtime packs only when that property opts in ([NETSDK1100](https://learn.microsoft.com/en-us/dotnet/core/tools/sdk-errors/netsdk1100)). The shell's WPF is written in C# with no XAML, so no markup step depends on Windows; `windows.yml` builds it on Ubuntu |
+| `windows/Core`'s tests, the server's and the web UI's suites | Linux | `dotnet test windows/Tests`, `bin/test` | No Windows API in them |
+| The server's suite on Windows | GitHub (`ci.yml`, `server-windows`), on pull requests | `dotnet test tests/slskd.Tests.Unit` | Needs a .NET SDK on Windows. Not in the loop; run in the VM only to look at a failure |
+| ffmpeg and ffprobe | Linux | `bin/build-ffmpeg-windows` (mingw-w64) | Already Linux-only by design |
+| Running ffmpeg, ffprobe and the helper | VM | `ffmpeg -version`, `-buildconf`, `rbx-analyze.exe --version` over SSH | Linux cannot run a Windows program without Wine, which is not taken (*Third-party pieces*) |
+| The tempo helper, `x86_64-pc-windows-msvc` | Taken as rbx-sdk's own build for the pinned tag, checked against its `.sha256` on Linux and run in the VM | `bin/build-rbx-analyze --prebuilt` | See *The tempo helper from Linux* |
+| The installer and update packages | Linux | `vpk [win] pack` | Velopack: "it is possible to create Windows packages on any OS" ([cross compiling](https://docs.velopack.io/packaging/cross-compiling)). To prove in L4 (risk 11) |
+| Signing | None at first; Linux, with osslsigncode, if ever | See *Signing* | |
+| The app's smoke run, hands-on checks, installing, updating, SmartScreen | VM | SSH, a scheduled task in the signed-in session, the debug bridge, remote desktop | See *The VM loop* |
+| The release | Linux | `bin/release-windows`, then `gh release upload` | GitHub hosts the files; see *Releasing* |
+
+The repo's scripts stay Bash, as now. `bin/build-windows` keeps working in
+Git Bash on Windows and on a Mac; nothing here takes that away.
+
+### The build host
+
+Installed once, by the owner, with the distribution's packages or the
+projects' own installers: the .NET 10 SDK, Node.js 22, `mingw-w64`, `make`,
+`pkg-config`, `xz-utils` and `curl` (what `windows.yml` installs for ffmpeg),
+`zip`, and `gh`, signed in as the owner, for releases only. `vpk` is
+pinned in the repo's tool manifest (`.config/dotnet-tools.json`,
+`dotnet tool restore`) at the same version as the app's `Velopack` package
+(*Third-party pieces*). Rust is not needed (*The tempo helper from Linux*).
+The VM shares the host's memory and processors, so a build runs before the
+VM starts, and the VM is stopped when a test ends.
+
+### The tempo helper from Linux
+
+`bin/build-rbx-analyze` lays a helper out only where it runs, to check its
+version line, and `bin/build-windows` takes rbx-sdk's notices from a folder
+laid out for another target. On a Linux host neither holds for the Windows
+helper. The plan:
+
+1. **The binary** is rbx-sdk's own build for the pinned tag (its `helper.yml`
+   builds `x86_64-pc-windows-msvc` with the C runtime linked in), as the
+   Mac's release step 2 already allows. `--prebuilt` checks the name and the
+   `.sha256` on Linux, as it does now.
+2. **The notices** (`COPYRIGHT`, `LICENSE`, `Cargo.lock`) come from an rbx-sdk
+   checkout at the tag, as for every target; that needs no Windows.
+3. **The version line** is checked where the helper runs: a new
+   `--run-on-ssh HOST` (or `CRATEDIG_WINDOWS_SSH`) copies the `.exe` to the
+   Windows machine, runs `--version` there, and checks the line as today.
+   Without a Windows machine the folder is refused, as now.
+
+Not taken, kept as candidates:
+
+- **Building it in the VM** (rustup and Visual Studio's Build Tools installed
+  there, `bin/build-rbx-analyze` in Git Bash, as the script already supports).
+  Works with no change to the scripts, but makes the VM a build machine with a
+  checkout to keep current. The fallback if rbx-sdk's own build is not
+  available for a tag.
+- **Cross-building on Linux with
+  [cargo-xwin](https://github.com/rust-cross/cargo-xwin)** (MIT; clang-cl and
+  lld with Microsoft's C runtime and Windows SDK, which it downloads; using it
+  means accepting Microsoft's licence for them). rbx-sdk's
+  `scripts/build-helper.sh` runs plain `cargo`, so this needs a change in
+  rbx-sdk; the helper links LAME's C code, so its build goes through clang-cl;
+  and the result is a different file from rbx-sdk's own, still to be run in
+  the VM. Worth it only if rbx-sdk itself adopts it.
+
+### The VM loop
+
+One script, `bin/try-windows` (new, Linux or a Mac), does what a person did
+by hand in W4 to W7:
+
+1. **Copies the build in** over SSH (`scp` to `CRATEDIG_WINDOWS_SSH`), into a
+   test folder of its own, with its own `APPDATA`, `LOCALAPPDATA` and
+   downloads folder, as the smoke run does. A VM's shared folder works the
+   same; SSH needs nothing beyond the one variable.
+2. **Starts the app in the signed-in session**: a program started from SSH
+   runs out of sight with no desktop (*Testing on Windows*). A scheduled task
+   registered for the signed-in user with an interactive logon
+   (`Register-ScheduledTask` with `-LogonType Interactive`), started at once
+   and removed afterwards, with `CRATEDIG_DEBUG_PORT` set.
+3. **Runs the smoke run there.** The checks now written as steps in
+   `windows.yml` move into one PowerShell script, `windows/Smoke/smoke.ps1`,
+   which `windows.yml` and `bin/try-windows` both run, so the runner and the
+   VM check the same things. `smoke.mjs` stays as it is and needs Node.js 22
+   in the VM; or its DevTools checks are reached from Linux through ports
+   forwarded over SSH, as *Testing on Windows* says.
+4. **Brings the logs back** (the shell's and the server's, never
+   `desktop.json`) and **removes what it started**: the task, the app, the
+   test folder.
+5. **Then the hands-on part**, over remote desktop, as before: the firewall
+   prompt, toasts, the notification area, drag and drop, sound.
+
+The same script installs and updates, for L4 and L5:
+
+- `--setup FILE` copies `Setup.exe` in, marks it as downloaded from the
+  internet (an NTFS stream `Zone.Identifier` with `ZoneId=3`, which is what a
+  browser writes), and leaves the double-click to a person, as SmartScreen
+  shows its dialog on the desktop. Whether SmartScreen treats the hand-made
+  mark as it treats a real download is checked once, against a download in
+  the VM's browser.
+- `--silent` installs with `Setup.exe --silent` for scripted runs, and
+  uninstalls through Velopack's `Update.exe`.
+- **Updates without GitHub**: the app takes `CRATEDIG_UPDATE_FEED` (new, a
+  testing variable like `CRATEDIG_DEBUG_PORT`): a folder or an `http` address
+  holding a `releases.win.json` and its packages, read with Velopack's
+  `SimpleFileSource` or `SimpleWebSource` in place of `GithubSource`. The
+  script copies two packed versions into the VM's test folder; the first is
+  installed, the second is offered. GitHub drafts cannot serve this (*How the
+  app finds an update*, under *Installer and updates*).
+
+### Releasing
+
+`bin/release-windows <version> [--publish]`, run on the build host, in the
+Mac's pattern (`docs/build.md`, *Releasing the Mac app*). Its steps:
+
+1. **Refuses** a version that is not three numbers, a checkout that is not
+   clean or not on `desktop-v<version>` (or the `--tag` of a trial), and with
+   `--publish` a release `desktop-v<version>` that does not exist yet or is
+   not a draft (the Mac's half is made first, see below).
+2. **ffmpeg**: `bin/build-ffmpeg-windows`, kept between runs while the script
+   that built it is unchanged (a `.built-by` checksum, as
+   `bin/build-rbx-analyze` writes), never downloaded from another run.
+3. **The helper**: `--rbx-analyze FILE`, laid out as in *The tempo helper
+   from Linux*, its version line run on the Windows machine; or `--no-tempo`.
+   With `--publish` and the helper, the same check as `bin/release-macos`:
+   the tag's source archive downloads without credentials.
+4. **The app**: `bin/build-windows --version <version>`, its tests run.
+5. **The previous release's full package**, for the delta: `vpk download
+   github --repoUrl <repo> --channel win` (a public repo needs no token).
+   None before the first Windows release.
+6. **Packing**: `vpk [win] pack --packId cratedig --packVersion <version>
+   --packDir dist/windows/cratedig --mainExe cratedig.exe --icon
+   windows/App/cratedig.ico --framework webview2 --aumid cratedig.desktop
+   --channel win --shortcuts StartMenuRoot --outputDir
+   dist/windows/release` (the AppUserModelID is `AppIdentity.AppUserModelId`;
+   a desktop shortcut too is open question 12). No signing.
+7. **The notes**: the Windows part is added to the release's notes beside the
+   Mac's (`gh release view --json body`, then `gh release edit
+   --notes-file`): installing, SmartScreen's *More info* and *Run anyway*,
+   `Setup.exe`'s SHA-256, and the helper's source with it.
+8. **Upload**: `gh release upload desktop-v<version>` with every file `vpk`
+   wrote, names unchanged, as `GithubSource` finds them by name. `gh` uses the
+   owner's own sign-in; no token is written anywhere. (`vpk upload github
+   --merge` does the same but needs the token passed to it.)
+
+**One release from two machines**, in this order:
+
+1. The tag is pushed (`docs/build.md`, step 1).
+2. The Mac's half: `bin/release-macos <version> --publish --draft`.
+3. The Windows half: `bin/release-windows <version> --publish`, into that
+   draft.
+4. On the VM: `Setup.exe` from the draft (downloaded with `gh release
+   download`, marked as from the internet) installs and starts.
+5. The draft is published (`gh release edit desktop-v<version>
+   --draft=false`). Then the checks from the public addresses: the Mac's, and
+   `releases/download/desktop-v<version>/releases.win.json` naming the
+   version, `Setup.exe`'s SHA-256 against the notes.
+
+A release that carries only one platform is open question 11.
+
+### Phases
+
+Each phase ends with a check that can be seen; none starts before the one
+before it passes, except where said.
+
+- **L1. The app built on the Linux host.** The tools under *The build host*;
+  `dotnet test windows/Tests`, `bin/test`; `bin/build-ffmpeg-windows`, then
+  `bin/build-windows --ffmpeg dist/windows/ffmpeg`. `bin/build-windows`
+  takes `dist/windows/ffmpeg` when it is there and current, before trying
+  `gh`. *Check:* the zip is made with no network call to GitHub, and its size
+  is within a few MB of `windows.yml`'s artifact.
+- **L2. The VM loop.** `windows/Smoke/smoke.ps1` from `windows.yml`'s steps
+  (the workflow then runs the script; one pull request), and `bin/try-windows`
+  with steps 1 to 4 of *The VM loop*. *Check:* the smoke run passes in the
+  VM as on the runner; afterwards no task, process or test folder is left
+  there. Can go beside L3.
+- **L3. The helper from Linux.** `bin/build-rbx-analyze --prebuilt` for the
+  Windows target with its version line run over SSH; `bin/build-windows`
+  takes that folder's own notices. *Check:* the app built on Linux, tried in
+  the VM, logs the helper's version line at start and shows BPM for a
+  download, as measured in W4.
+- **L4. The installer (W8's first half).** `Velopack` in `windows/App`
+  (`VelopackApp.Build().Run()` first in `Main`), `vpk` in the tool manifest,
+  `bin/publish-windows` (`bin/build-windows`, then step 6 of *Releasing*).
+  *Check:* on the VM, `Setup.exe` marked as from the internet shows
+  SmartScreen once, installs without UAC into `%LOCALAPPDATA%\cratedig`,
+  starts the app; the Start menu shortcut carries the icon and the
+  AppUserModelID (toasts name cratedig); the firewall prompt names "cratedig
+  server"; uninstalling removes the app and keeps `%APPDATA%\cratedig`. Also
+  `Setup.exe`'s own icon and version details, which a Linux pack may lack.
+- **L5. Updates (W8's second half).** The update dialog (*Installer and
+  updates*) and `CRATEDIG_UPDATE_FEED`. *Check:* with two versions packed on
+  Linux, the first installed, the second is offered, installs and restarts;
+  the settings, the database and the firewall rule are kept; the delta
+  package is the one used (Velopack's log). Skip This Version is kept in
+  `desktop.json`.
+- **L6. The release script.** `bin/release-windows`, and *Releasing the
+  Windows app* in `docs/build.md` (where the procedure then lives; this
+  section keeps the why). *Check:* a `desktop-v<version>-test` tag: the Mac's
+  draft, the Windows half added, both platforms' files on one draft, nothing
+  public; the draft deleted afterwards.
+- **L7. The first release with Windows.** After the Mac's release that is
+  current then, at its next version: the order under *Releasing*. *Check:*
+  W8's checks, and from a browser in the VM, the public `Setup.exe`
+  downloads, SmartScreen shows once, the app installs. The first update from
+  GitHub itself is seen at the release after.
+
+W9 follows as planned, on a friend's PC.
 
 ## Third-party pieces
 
@@ -477,6 +729,7 @@ pinned when added.
 | libopus | The Opus project's source release, pinned by SHA-256 as LAME is | Newest stable at W2 | BSD-3-Clause | Chromium's transcode is Opus in WebM. |
 | mingw-w64 | Ubuntu's `mingw-w64` package on the runner; Homebrew's `mingw-w64` on a Mac | The runner's | Its runtime parts linked into ffmpeg are under permissive licences (notice included) | The cross compiler for ffmpeg. |
 | Actions | `actions/checkout@v7`, `actions/setup-dotnet@v6`, `actions/setup-node@v7`, as `macos.yml` | | | Nothing new. |
+| Signing on Linux (only if a certificate is ever had) | Debian's and Ubuntu's `osslsigncode`, from `github.com/mtrojnar/osslsigncode` | 2.16 in Ubuntu and Debian testing (checked 2026-12-11) | GPL-3.0 (a build tool, not shipped) | Authenticode on the build host; see *Signing*. |
 
 Not taken:
 
@@ -492,6 +745,9 @@ Not taken:
   what the shell needs.
 - **NAudio or a Media Foundation player**: only if open question 4 goes that
   way.
+- **Wine on the build host**, to run ffmpeg and the helper on Linux: one more
+  large dependency, and not Windows; the VM runs them instead.
+- **cargo-xwin** for the helper: see *The tempo helper from Linux*.
 
 ## The shell's layout
 
@@ -1010,21 +1266,25 @@ What the slice decided beyond the tables and the notes:
 ### W8: packaging, updates and releases
 
 Branch `feat/windows-release`. **M.** After W4; finished after W5 to W7.
-Not started.
+Not started. Done from the Linux build host, as phases L4 to L7 of *Working
+from a Linux build host*, after L1 to L3.
 
 **Files.** `bin/publish-windows`, `bin/release-windows` (Velopack's `vpk
-pack`, the notices, `THIRD-PARTY.txt`), `windows/App` (the update dialog),
-`.github/workflows/windows.yml` (a release job on `desktop-v*` tags) and the
-Mac's release so both platforms land on one release (open question 2).
+pack`, the notices, `THIRD-PARTY.txt`), `bin/try-windows`, `windows/App` (the
+update dialog, `CRATEDIG_UPDATE_FEED`), `.config/dotnet-tools.json` (`vpk`),
+`docs/build.md` (*Releasing the Windows app*). No release job in
+`windows.yml`. The Mac's `bin/release-macos` is unchanged: its `--draft` is
+the first half of a shared release (open question 2).
 
 **Checks.** A draft release from a `desktop-v*-test` tag carries the Mac's
-files and the Windows ones; on the VM: `Setup.exe` downloaded through a
-browser shows SmartScreen once, installs without UAC, starts the app; a
-second draft is offered as an update, installs and restarts, keeps the
-settings, the database and the firewall rule; uninstalling removes the app
-and keeps `%APPDATA%\cratedig`.
+files and the Windows ones. On the VM: `Setup.exe` marked as downloaded shows
+SmartScreen once, installs without UAC, starts the app; a second version,
+served from the test feed (a draft is not seen by the app), is offered as an
+update, installs and restarts, keeps the settings, the database and the
+firewall rule; uninstalling removes the app and keeps `%APPDATA%\cratedig`.
 
-**Done when** a draft release installs and updates on the VM as described.
+**Done when** those checks pass and the first release with Windows is out
+(L7).
 
 ### W9: daily use
 
@@ -1039,8 +1299,9 @@ the port, Smart App Control and Defender's reaction to an unsigned build.
 1. W1  ║  W2  ║  W3                            any order; W3 after W0
 2. W4                                          after W3
 3. W5  ║  W6  ║  W7                            in parallel, after W4
-4. W8                                          started with W4, finished last
-5. W9                                          a friend's PC
+4. L1, then L2  ║  L3                          the Linux build host
+5. W8 (L4 to L7)                               after L1 to L3
+6. W9                                          a friend's PC
 ```
 
 - Disjoint paths: W1 owns `src/slskd/**` and its tests; W2
@@ -1048,7 +1309,9 @@ the port, Smart App Control and Defender's reaction to an unsigned build.
   `MainWindow.swift`; W4 to W8 `windows/**`, `bin/*-windows` and
   `windows.yml`. W5, W6 and W7 share `windows/App` and `windows/Core`, so
   each keeps to its own files there and one rebase is expected.
-- One shared file with the Mac: its release script and workflow, in W8 only.
+- Shared with the Mac: `docs/build.md` (a section beside the Mac's release)
+  and the GitHub Release itself. The Mac's release script and workflow stay
+  as they are.
 
 ## Testing on Windows
 
@@ -1061,8 +1324,8 @@ checks over the DevTools Protocol that the page loads logged in.
 **On the test VM** (a Windows 11 x64 virtual machine the owner starts when a
 slice needs it and stops afterwards):
 
-1. **A build goes in** from CI (the workflow's artifact) or a cross build
-   made on a Mac, copied into the VM's shared folder or over SSH.
+1. **A build goes in** from the Linux build host over SSH (`bin/try-windows`,
+   *The VM loop*), or from CI (the workflow's artifact).
 2. **Scripted checks over SSH**: install silently (`Setup.exe --silent`),
    read the logs, check the processes and the job, uninstall. SSH lands in
    PowerShell.
@@ -1079,8 +1342,9 @@ slice needs it and stops afterwards):
 6. **Its limits**: no GPU (WebView2 draws in software, so CPU figures run
    high), sound only through remote desktop, and no home router behind it,
    so port mapping is tested on a friend's PC. A file copied over SSH has no
-   mark of the web: SmartScreen is tested with a download through the VM's
-   browser.
+   mark of the web: SmartScreen is tested with the mark added by hand
+   (`Zone.Identifier`, *The VM loop*), and once with a download through the
+   VM's browser.
 
 The VM is stopped when a test session ends.
 
@@ -1827,6 +2091,27 @@ notes above, in place of "to measure".
 10. **WebView2 runtime updates** come with Windows and Edge, not with the
     app: a page bug can appear without a release. The page is tested against
     Chromium in CI already.
+11. **Packing for Windows on Linux** is supported by Velopack in one sentence
+    of its docs, with no Windows example. What may differ from a pack on
+    Windows: `Setup.exe`'s icon and version details, the check that the app
+    calls `VelopackApp` (`--skipVeloAppCheck` exists) on a single-file app.
+    L4 checks these first. Fallback: `vpk` in the VM (a .NET SDK there), or
+    the pack alone on a Windows runner.
+12. **The update feed reads the newest 10 releases only.** Ten releases in a
+    row without Windows files, or ten pre-releases, would hide every Windows
+    update. Kept away by releasing both platforms each time and keeping
+    trials as drafts, which the app does not see.
+13. **The VM shares the build host's memory and processors.** A build and a
+    VM run together slow both; a VM left running takes from the host's other
+    work. `bin/try-windows` does not start or stop the VM: that stays a
+    person's step, and the end of every test session.
+14. **One machine builds each half of a release.** Whoever controls the build
+    host controls the Windows release, as the owner's Mac does the Mac's; and
+    the feed has no signature of its own (risk 9). The same trust as the Mac
+    release, not less.
+15. **rbx-sdk's own Windows build** of a tag may be gone (CI artifacts expire)
+    when a release needs it. The fallback is a build in the VM (*The tempo
+    helper from Linux*).
 
 ## Open questions
 
@@ -1839,14 +2124,19 @@ Ranked by how much they change the plan; each with a recommendation.
    Mac's (W8).
 2. **One release for both platforms, with one version number?**
    *Recommendation:* yes. One `desktop-v*` tag, one GitHub Release with the
-   `.dmg`, `appcast.xml` and Velopack's files, built by two jobs and
-   published when both are done. Separate releases would let a Windows
-   release become the *latest* and break the Mac's update feed.
+   `.dmg`, `appcast.xml` and Velopack's files, built on two machines, put
+   together as a draft and published when both are in (*Releasing*).
+   Separate releases would let a Windows release become the *latest* and
+   break the Mac's update feed.
 3. **Signing.** Unsigned with "Run anyway", or apply to the SignPath
-   Foundation? *Recommendation:* unsigned for the first friends; apply once
-   the tempo helper's source question is settled, since the Foundation signs
-   only builds with no closed components, and before handing the app to
-   anyone who is not a friend.
+   Foundation? *Recommendation:* unsigned for the first friends; apply
+   before handing the app to anyone who is not a friend (the Foundation signs
+   only builds with no closed components, which the tempo helper no longer
+   is, its source being public). The Foundation signs only what GitHub-hosted
+   runners built, so signing would move the Windows release build back to a
+   workflow, with the build host for everything before it. A certificate of
+   the owner's own works from the build host (osslsigncode) but costs money
+   every year: the owner's call.
 4. **A native player on Windows?** *Answered by W0: no.* The page's player,
    meter and media keys work in WebView2. *Recommendation was:* no, the page's own
    player, unless W0 finds the meter, the tempo or the media keys broken in
@@ -1867,5 +2157,19 @@ Ranked by how much they change the plan; each with a recommendation.
    server whenever it runs on Windows? *Recommendation:* an option, off by
    default, which the shell turns on, as the agnostic rules ask.
 9. **The tempo helper on Windows.** *Recommendation:* the same rule as the
-   Mac: built and tested in CI (`x86_64-pc-windows-msvc` exists), left out of
-   releases until its source can be offered.
+   Mac: in releases while its source is offered at the pinned tag (decided
+   item 5).
+10. **Which Windows build of the helper.** rbx-sdk's own build of the tag,
+    run in the VM to check it; a build in the VM; or a cross build on Linux
+    with cargo-xwin. *Recommendation:* rbx-sdk's own, as the Mac's release
+    may take it, so the file shipped is the one rbx-sdk built and checked; a
+    build in the VM when it is missing (*The tempo helper from Linux*).
+11. **A release for one platform only.** A fix only Windows needs still has
+    to keep the Mac's feed: the new release must carry an `appcast.xml`, the
+    previous one again, or it becomes the latest with none. *Recommendation:*
+    every release carries both platforms, rebuilt from the same tag, even when
+    one has not changed; Sparkle and Velopack both offer it as an update, so
+    the notes say which platform it is for.
+12. **Shortcuts.** Velopack puts a shortcut on the desktop and in the Start
+    menu unless told otherwise. *Recommendation:* the Start menu only, as the
+    Mac app adds nothing to the Dock by itself.

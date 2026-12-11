@@ -20,7 +20,9 @@ Status (2026-12-04): Phases 0 to 5 are built.
   pinned tag, so a published release waits for that repository to be public
   (see Phase 6).
 - **Windows:** the app has its own plan, `docs/plans/windows-app.md`; its
-  slices W0 to W7 are built and in `main`.
+  slices W0 to W7 are built and in `main`. The rest, releases included, is
+  planned from a Linux build host and a Windows VM (that plan's *Working from
+  a Linux build host*).
 - **Intel Macs** (2026-12-06): the app is universal. The shell, ffmpeg and the
   tempo helper are each one file holding both architectures; the server is
   built twice (`server/arm64`, `server/x86_64`) and the shell starts its own.
