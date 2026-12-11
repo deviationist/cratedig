@@ -35,7 +35,12 @@ show_sidebar = False
 
 icon_size = layout["icon_size"]
 text_size = layout["text_size"]
+# the volume's hidden files, its picture and icon, go past the window's right edge: Finder shows them where it is set to
+# show hidden files, and they would sit over the picture's text there
+hidden_x = layout["window"]["width"] + 200
 icon_locations = {
     name: (layout["app"]["x"], layout["app"]["y"]),
     "Applications": (layout["applications"]["x"], layout["applications"]["y"]),
+    ".background.tiff": (hidden_x, layout["app"]["y"]),
+    ".VolumeIcon.icns": (hidden_x, layout["applications"]["y"] + 150),
 }
