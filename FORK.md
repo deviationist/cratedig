@@ -382,8 +382,8 @@ from Nicotine+; which folders to share), Settings in tabs, port mapping, the
 web UI's menu as the window's title bar, a menu bar item, Find, Show in Finder
 on finished downloads, native notifications, a Dock badge for unread private
 messages, keeping the Mac awake while files move, and updates through Sparkle.
-It is built with `bin/build-macos` and released as a signed `.dmg` by the
-`Mac app` workflow on a `desktop-v<version>` tag; it is not notarized by Apple.
+It is built with `bin/build-macos` and released as a signed `.dmg` with
+`bin/release-macos`, on a `desktop-v<version>` tag; it is not notarized by Apple.
 The scripts are listed in [`docs/build.md`](docs/build.md#the-mac-app), and the
 design, the phases and what is still open are in
 [`docs/desktop-app-plan.md`](docs/desktop-app-plan.md), which is the one home

@@ -1,9 +1,13 @@
 name: Mac app
 
-# A desktop-v<version> tag makes a release of the Mac app with bin/release-macos: the app signed with the release
-# certificate, its .dmg, and the update feed the app reads, on a GitHub Release. A tag with anything after the version
-# (desktop-v1.2.0-test) makes a draft release instead, seen only by the repo's owners: a way to try all of this
-# without publishing.
+# Makes a release of the Mac app with bin/release-macos: the app signed with the release certificate, its .dmg, and
+# the update feed the app reads, on a GitHub Release. Releases are made on the owner's Mac (docs/build.md, *Releasing
+# the Mac app*); this is the fallback, started by hand on a pushed tag, never by the tag itself:
+#
+#   gh workflow run macos.yml --ref desktop-v<version>
+#
+# A tag with anything after the version (desktop-v1.2.0-test) makes a draft release instead, seen only by the repo's
+# owners: a way to try all of this without publishing.
 #
 # The keys are the repo's secrets, which bin/make-release-keys-macos made: MACOS_SIGNING_P12 (base64) and
 # MACOS_SIGNING_P12_PASSWORD, the certificate; SPARKLE_PRIVATE_KEY, the update key.
@@ -15,8 +19,7 @@ name: Mac app
 # rbx-sdk public (bin/release-macos checks); a draft does not.
 
 on:
-  push:
-    tags: ['desktop-v*']
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -34,6 +37,10 @@ jobs:
       - name: Version
         id: version
         run: |
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            echo "::error::start this on a desktop-v<version> tag (gh workflow run macos.yml --ref desktop-v1.2.0), not on $GITHUB_REF_NAME"
+            exit 1
+          fi
           tag=${GITHUB_REF_NAME#desktop-v}
           if ! version=$(echo "$tag" | grep -oE '^[0-9]+\.[0-9]+\.[0-9]+'); then
             echo "::error::$GITHUB_REF_NAME is not desktop-v followed by three numbers, such as desktop-v1.2.0"
