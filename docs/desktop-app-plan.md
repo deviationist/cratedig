@@ -755,6 +755,22 @@ install.
   (`releases/latest/download/appcast.xml`, which GitHub points at the newest
   release); checked daily; never installed without asking
   (`SUAutomaticallyUpdate` and `SUAllowsAutomaticUpdates` off).
+  - **When it checks:** at launch whenever a day has passed since the last
+    check (the first launch included, as there is no last check), then every
+    day while the app runs. `SUEnableAutomaticChecks` is set, so Sparkle never
+    shows its "check automatically?" prompt on the second launch: with no other
+    way to hear of a new version, a friend who answered no would stay on the
+    old one. Turning checks off is `defaults write
+    io.github.deviationist.cratedig SUEnableAutomaticChecks -bool NO`; the app
+    has no setting for it.
+  - **A failed check in the background is silent** (Sparkle shows an error only
+    once it has shown an update); "Check for Updates…" shows Sparkle's error.
+  - **A local build is never offered a release:** its version is the server's,
+    such as `0.26.0+<commit>`, which Sparkle ranks above every release so far
+    (0.1.0). To try an update, install a release's `.dmg`.
+  - **Installing by itself** would be one key: with `SUAllowsAutomaticUpdates`
+    on, Sparkle's update window gets its own "Automatically download and install
+    updates in the future" box, the user's choice. Off, by the decision above.
 - **`bin/build-macos`** signs with `CRATEDIG_SIGN_IDENTITY`, from the login
   keychain or `CRATEDIG_SIGN_KEYCHAIN`, ad hoc otherwise.
 - Sparkle's tools (`generate_keys`, `sign_update`, `generate_appcast`) come from
