@@ -56,6 +56,16 @@ final class Updater {
 
     var isAvailable: Bool { controller != nil }
 
+    /// Whether Sparkle checks once a day on its own; nil where this build has no updater. Settings' General tab sets it,
+    /// and Sparkle keeps the choice in the app's user defaults, where it wins over Info.plist's `SUEnableAutomaticChecks`.
+    var checksAutomatically: Bool? {
+        get { controller?.updater.automaticallyChecksForUpdates }
+        set {
+            guard let newValue else { return }
+            controller?.updater.automaticallyChecksForUpdates = newValue
+        }
+    }
+
     /// A menu item that checks now, or none when this build has no updater.
     func menuItem() -> NSMenuItem? {
         guard let controller else { return nil }

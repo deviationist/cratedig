@@ -9,8 +9,7 @@ Status (2026-12-04): Phases 0 to 5 are built.
   keys with native playback, notifications, a Dock badge, Find, Show in
   Finder, dragging a download out to Finder, the Mac kept awake while files
   transfer, and the router port opened for Soulseek.
-- **Phase 3 and 4's lists** are done but for more of Settings if friends ask
-  (the listening port).
+- **Phase 3 and 4's lists** are done, the listening port in Settings included.
 - **Phase 5** waits for a router that opens the port, a friend's.
 - **Phase 6:** 0.1.0, the first release, is published (2026-12-11), with the
   tempo helper. Releases are built on the owner's Mac; the workflow is a
@@ -631,8 +630,11 @@ nothing else, not even the other folders' names.
 
 - ~~**Notifications**~~ Done (see Phase 3): a refusal notifies, and the Dock
   bounce is left for a Mac that does not allow the app's notifications.
-- **More of Settings** if friends ask: the listening port. (The description and
-  picture others see are done: Settings, Account.)
+- ~~**More of Settings**~~ Done (2026-12-11): the listening port (Network:
+  typed in, or Choose Another for a free one of 50301-50399; Apply refuses a
+  port below 1024, the window's own, or one another app holds, and says why
+  beside the Apply button), and automatic update checks (General). The
+  description and picture others see were done before: Settings, Account.
 - ~~**Settings to bring over from Advanced.**~~ Done (`DesktopSettings.environment`),
   each a plain choice handed to the server as an environment variable:
   helping other users search (Network; off, as the preset has it), downloads
@@ -684,6 +686,8 @@ this is what makes the app as reachable as Nicotine+ is for them.
 - **The listening port** is kept in the app's settings, chosen once at random
   from the free ones of 50301-50399 (checked as a server's own socket would bind
   them), and never 50300, slskd's own. Passed as `SLSKD_SLSK_LISTEN_PORT`.
+  Settings' Network tab can change it; 50300 is allowed there, with a note on
+  why the app avoids it.
   - **Why not 50300:** everyone behind one router shares its address, and a port
     forwarded there reaches one computer. A household that also runs a cratedig
     or slskd server has most likely forwarded 50300 to it. An app listening on
@@ -760,9 +764,9 @@ install.
     day while the app runs. `SUEnableAutomaticChecks` is set, so Sparkle never
     shows its "check automatically?" prompt on the second launch: with no other
     way to hear of a new version, a friend who answered no would stay on the
-    old one. Turning checks off is `defaults write
-    io.github.deviationist.cratedig SUEnableAutomaticChecks -bool NO`; the app
-    has no setting for it.
+    old one. Settings' General tab turns checks off and on
+    (`SPUUpdater.automaticallyChecksForUpdates`, which Sparkle keeps in the
+    app's user defaults); it is shown only where the build has an updater.
   - **A failed check in the background is silent** (Sparkle shows an error only
     once it has shown an update); "Check for Updates…" shows Sparkle's error.
   - **A local build is never offered a release:** its version is the server's,

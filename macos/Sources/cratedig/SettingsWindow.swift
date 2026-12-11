@@ -54,6 +54,12 @@ final class SettingsModel: ObservableObject {
     @Published var openPort: Bool
     @Published var portStatus: String
 
+    /// The port other Soulseek users connect to, as the Network tab edits it, and why Apply refused one.
+    @Published var listenPort: Int {
+        didSet { portNotice = nil }
+    }
+    @Published var portNotice: String?
+
     /// Conversion, as the Conversion tab edits it, and the DJ players the server knows to offer there.
     @Published var conversion: DesktopSettings.Conversion
     @Published var profiles: [ConversionProfile] = []
@@ -95,12 +101,22 @@ final class SettingsModel: ObservableObject {
         }
     }
 
+    /// Applied as it is chosen too: Sparkle keeps it, apart from the server's settings. Shown only where this build has
+    /// an updater (`hasUpdater`); a developer's build has none.
+    @Published var checkForUpdates: Bool {
+        didSet {
+            guard checkForUpdates != oldValue else { return }
+            checkForUpdatesChanged(checkForUpdates)
+        }
+    }
+
+    let hasUpdater: Bool
+
     let openAdvanced: () -> Void
     let logOut: () -> Void
     private let appearanceChanged: (DesktopSettings.Appearance) -> Void
     private let keepRunningChanged: (Bool) -> Void
-
-    let listenPort: Int
+    private let checkForUpdatesChanged: (Bool) -> Void
 
     let account: AccountSignIn
     private let defaultDownloads: URL
@@ -120,6 +136,8 @@ final class SettingsModel: ObservableObject {
         accountChanged: @escaping (DesktopSettings) -> Void,
         appearanceChanged: @escaping (DesktopSettings.Appearance) -> Void,
         keepRunningChanged: @escaping (Bool) -> Void,
+        checksForUpdates: Bool?,
+        checkForUpdatesChanged: @escaping (Bool) -> Void,
         openAdvanced: @escaping () -> Void,
         logOut: @escaping () -> Void
     ) {
@@ -152,6 +170,9 @@ final class SettingsModel: ObservableObject {
         self.appearanceChanged = appearanceChanged
         keepRunning = settings.keepRunning
         self.keepRunningChanged = keepRunningChanged
+        hasUpdater = checksForUpdates != nil
+        checkForUpdates = checksForUpdates ?? false
+        self.checkForUpdatesChanged = checkForUpdatesChanged
         self.openAdvanced = openAdvanced
         self.logOut = logOut
         listenPort = settings.listenPort ?? Port.listenRange.lowerBound
@@ -203,6 +224,8 @@ final class SettingsModel: ObservableObject {
         settings.uploadSpeedLimit = limitUploads ? max(uploadLimit, 1) : nil
         settings.downloadSpeedLimit = limitDownloads ? max(downloadLimit, 1) : nil
         settings.openPort = openPort
+        // unchanged stays as saved, none included: the form shows the range's first port where none is kept yet
+        settings.listenPort = listenPort == shownListenPort ? saved.listenPort : listenPort
         settings.conversion = conversion
         settings.helpOthersSearch = helpOthersSearch
         settings.downloadSlots = limitDownloadSlots ? max(downloadSlots, 1) : nil
@@ -222,6 +245,40 @@ final class SettingsModel: ObservableObject {
 
     var changed: Bool {
         edited != saved
+    }
+
+    /// The listening port as the form shows it before any edit.
+    private var shownListenPort: Int {
+        saved.listenPort ?? Port.listenRange.lowerBound
+    }
+
+    /// A free port of the app's own range, at random, as the app chose the first one.
+    func chooseRandomListenPort() {
+        listenPort = Port.listenRange.shuffled().first { $0 != listenPort && Port.isFree($0, anywhere: true) } ?? listenPort
+    }
+
+    /// The router moved the port (it gave another outside one, and the app now listens on that): what is saved follows,
+    /// and so does the form, unless the user is changing it.
+    func listenPortMoved(to port: Int) {
+        let editing = listenPort != shownListenPort
+        saved.listenPort = port
+        if !editing {
+            listenPort = port
+        }
+    }
+
+    /// Why `port` cannot be the listening port, or nil when it can.
+    private func listenPortProblem(_ port: Int) -> String? {
+        if !Port.listenAllowed.contains(port) {
+            return "Choose a port from \(Port.listenAllowed.lowerBound) to \(Port.listenAllowed.upperBound)."
+        }
+        if port == saved.port {
+            return "Port \(port) is the one cratedig\u{2019}s window uses. Choose another."
+        }
+        if !Port.isFree(port, anywhere: true) {
+            return "Another app on this Mac is using port \(port). Choose another."
+        }
+        return nil
     }
 
     /// What `slskd.yml` has for `setting`, where it overrides what is shown here.
@@ -313,6 +370,13 @@ final class SettingsModel: ObservableObject {
     }
 
     func save() {
+        // the server holds the port it listens on now, so only a new one is checked
+        if listenPort != shownListenPort, let problem = listenPortProblem(listenPort) {
+            portNotice = problem
+            return
+        }
+        portNotice = nil
+
         saved = edited
         try? saved.save(to: paths.settingsFile)
         account.update(saved)
@@ -329,6 +393,8 @@ final class SettingsModel: ObservableObject {
         limitDownloads = saved.downloadSpeedLimit != nil
         downloadLimit = saved.downloadSpeedLimit ?? 5000
         openPort = saved.openPort
+        listenPort = shownListenPort
+        portNotice = nil
         conversion = saved.conversion
         helpOthersSearch = saved.helpOthersSearch
         limitDownloadSlots = saved.downloadSlots != nil
@@ -395,7 +461,12 @@ private struct SettingsPage<Content: View>: View {
         .formStyle(.grouped)
         .safeAreaInset(edge: .bottom) {
             HStack {
-                if model.changed {
+                // a refusal is said here, beside Apply, which is on every tab while the port is on one
+                if let notice = model.portNotice {
+                    Label(notice, systemImage: "hand.raised.fill")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                } else if model.changed {
                     Text("cratedig reconnects for a moment to apply this.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
@@ -503,6 +574,13 @@ private struct GeneralSettings: View {
             Section("Window") {
                 Toggle("Keep running in the menu bar when the window is closed", isOn: $model.keepRunning)
                 Explanation("Downloads, uploads and watched searches carry on while the window is closed. Turned off, closing the window quits cratedig.")
+            }
+
+            if model.hasUpdater {
+                Section("Updates") {
+                    Toggle("Check for updates automatically", isOn: $model.checkForUpdates)
+                    Explanation("Once a day cratedig looks for a new version, and asks before installing one. Turned off, Check for Updates in the cratedig menu still looks when you ask.")
+                }
             }
 
             // how long the lists keep what is finished: only the lists, no file is deleted
@@ -996,7 +1074,23 @@ private struct NetworkSettings: View {
 
                 Explanation(model.portStatus)
 
-                Explanation("Other people connect to you on port \(model.listenPort). With it open, you find more and more people can download from you. cratedig asks the router with UPnP, NAT-PMP or PCP, and closes the port again when it quits.")
+                Explanation("With the port open, you find more and more people can download from you. cratedig asks the router with UPnP, NAT-PMP or PCP, and closes the port again when it quits.")
+
+                LabeledContent("Listening port") {
+                    HStack(spacing: 6) {
+                        TextField("", value: $model.listenPort, format: .number.grouping(.never))
+                            .textFieldStyle(.roundedBorder)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 80)
+                        Button("Choose Another") { model.chooseRandomListenPort() }
+                    }
+                }
+
+                if model.listenPort == Port.soulseek {
+                    Explanation("\(Port.soulseek) is the port other Soulseek apps use. If one in your home has it already, often a server with the port forwarded to it, searches here bring back fewer results. Choose Another picks one nobody else is likely to have.")
+                } else {
+                    Explanation("The port other people connect to you on. cratedig chose it at random; change it only if your router has a port forwarded for it, or another app needs this one.")
+                }
             }
 
             Section("Searching") {

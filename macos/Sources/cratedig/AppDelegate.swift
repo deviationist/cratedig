@@ -338,6 +338,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             portMovedForRouter += 1
             settings.listenPort = external
             try? settings.save(to: paths.settingsFile)
+            settingsModel?.listenPortMoved(to: external)
             server.restart(with: settings)
             mapper.start(port: external)
         }
@@ -404,6 +405,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             accountChanged: { [weak self] settings in self?.settings = settings },
             appearanceChanged: { [weak self] appearance in self?.setAppearance(appearance) },
             keepRunningChanged: { [weak self] keep in self?.setKeepRunning(keep) },
+            checksForUpdates: updater.checksAutomatically,
+            checkForUpdatesChanged: { [weak self] on in self?.updater.checksAutomatically = on },
             openAdvanced: { [weak self] in self?.openAdvanced() },
             logOut: { [weak self] in self?.confirmLogOut() })
 
@@ -551,6 +554,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func apply(_ settings: DesktopSettings) {
+        // a port chosen in Settings: the router may move this one too
+        if settings.listenPort != self.settings?.listenPort {
+            portMovedForRouter = 0
+        }
         self.settings = settings
         window.showStatus("Applying your settings…")
         server.restart(with: settings)
