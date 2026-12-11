@@ -726,6 +726,9 @@ enum Port {
     /// A port nobody forwards just fails, and others then reach the app the other way round, through Soulseek's server.
     static let listenRange = (soulseek + 1)...(soulseek + 99)
 
+    /// What Settings takes as a listening port, typed in: any that needs no administrator to listen on.
+    static let listenAllowed = 1024...65535
+
     /// Whether nothing is listening on `port`: on 127.0.0.1, or on every interface when `anywhere`.
     static func isFree(_ port: Int, anywhere: Bool = false) -> Bool {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
