@@ -3,9 +3,7 @@ name: Tempo helper
 # Builds rbx-analyze, the tempo helper (docs/tempo-helper.md), from rbx-sdk at the tag rbx-sdk.env pins, for Apple
 # Silicon, and runs the server's tempo tests against it: the ones that return early without CRATEDIG_TEST_TEMPO_TOOL.
 #
-# rbx-sdk is private: its checkout uses RBX_SDK_DEPLOY_KEY, the private half of a read-only deploy key on rbx-sdk, in
-# that one step and nowhere else. The build after it runs with no secret. A pull request from a fork gets no secrets,
-# and this job then fails with one line saying so.
+# rbx-sdk is public, so its checkout needs no credential, and nothing here holds a secret.
 #
 # It feeds no release: nothing is uploaded. The release workflow (macos.yml) builds its own helpers the same way.
 
@@ -38,26 +36,15 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: The deploy key is there
-        env:
-          HAS_KEY: ${{ secrets.RBX_SDK_DEPLOY_KEY != '' }}
-        run: |
-          if [ "$HAS_KEY" != true ]; then
-            echo "::error::RBX_SDK_DEPLOY_KEY is not set. The tempo helper is built from rbx-sdk, which needs a read-only deploy key: see docs/tempo-helper.md"
-            exit 1
-          fi
-
       - name: The pinned tag
         id: pin
         run: echo "tag=$(bin/build-rbx-analyze --print-tag)" >> "$GITHUB_OUTPUT"
 
-      # the key is used here only, and is gone when the step ends: nothing after it can read rbx-sdk again
       - name: rbx-sdk at the pinned tag
         uses: actions/checkout@v7
         with:
           repository: deviationist/rbx-sdk
           ref: refs/tags/${{ steps.pin.outputs.tag }}
-          ssh-key: ${{ secrets.RBX_SDK_DEPLOY_KEY }}
           persist-credentials: false
           path: dist/.build/rbx-sdk
 
