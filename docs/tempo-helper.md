@@ -23,23 +23,28 @@ image*).
 | The web player: the tempo line in the findings | Done (`src/web/src/lib/player/tempo.js`) |
 | The Downloads table: a BPM column, sortable, read from the stored analysis when the list is served (`AnalysisStore.TempoOf`; it never runs the helper) | Done |
 | The file's own BPM tag: read, and shown before the measured tempo; the measured BPM written into files with none, behind `write_bpm` (*The BPM tag*) | Done |
-| `bin/build-rbx-analyze`: `--print-tag`, `--prebuilt`, a build from source, `--verify`, `--target` | Done |
-| The Mac app: bundled, signed, checked, handed to the server, About line | Done, for builds of one's own |
+| `bin/build-rbx-analyze`: `--print-tag`, `--print-repo`, `--prebuilt`, a build from source, `--verify`, `--target` | Done |
+| The Mac app: bundled, signed, checked, handed to the server, About line with the source link | Done, releases included (from 0.1.0) |
 | The Windows app: laid out by `bin/build-windows --rbx-analyze`, handed to the server | Done, for builds of one's own |
 | The Docker image: built from source in the image's build for `linux/amd64` and `linux/arm64`, checked, set as the image's default | Done, for builds of one's own |
-| `THIRD-PARTY.txt`, the source archive and `--check-source` | Not yet |
+| `THIRD-PARTY.txt` | Not yet |
+| The source archive and `--check-source` | Not built: the source is offered through rbx-sdk's public repository instead (*The source archive*) |
 | CI: `tempo.yml`, the helper built from rbx-sdk and the tempo tests run against it | Done |
 | CI: `ci.yml`, every unit test (the player's among them, what `player.yml` was planned for) and the web app's on each pull request | Done |
-| CI: `rbx-analyze.yml`, the helper job in `macos.yml` | Not yet |
+| CI: the helper built for both Mac targets in `macos.yml`'s release job | Done |
+| CI: `rbx-analyze.yml`, a helper job of its own in `macos.yml` | Not yet (parked) |
 | Fixtures, `expected-tempo.json`, `bin/tempo-expectations`, the guard | Not yet |
 
-Until the source archive is attached to a release, a published app does not
-carry the helper: `bin/release-macos --publish` refuses one that does, and
-`macos.yml` releases with `--no-tempo`. The Windows app's workflow,
-`windows.yml`, builds without `--rbx-analyze` and publishes nothing. A GPL-3.0 binary has to come with an
-offer of its complete source, and rbx-sdk's repository is not public. The same
-holds for a Docker image: no image of cratedig is published, and one built with
-the helper is for the person who built it, who has the source it came from.
+A GPL-3.0 binary has to come with its complete source. The Mac app's releases
+carry the helper from 0.1.0, and its source is offered through rbx-sdk's
+public repository at the pinned tag: `SOURCE.txt`, the About window and the
+release notes link to it. `bin/release-macos --publish` checks, without
+credentials, that the tag's source archive can be downloaded from GitHub, and
+refuses a published release that carries the helper otherwise; a draft, seen
+only by the repo's owners, goes ahead with a note (*CI*). The Windows app's
+workflow, `windows.yml`, builds without `--rbx-analyze` and publishes nothing.
+No Docker image of cratedig is published, and one built with the helper is for
+the person who built it, who has the source it came from.
 
 ## What the user sees
 
@@ -332,6 +337,7 @@ What a write changes for the rest of cratedig:
 | Mode | What it does |
 |---|---|
 | `--print-tag` | Prints the pinned tag and nothing else. |
+| `--print-repo` | Prints rbx-sdk's public repository, `https://github.com/deviationist/rbx-sdk`, where the helper's source is offered, and nothing else. `SOURCE.txt` and `bin/release-macos` take it from here. |
 | `--prebuilt FILE [--source DIR] [--output OUT]` | Takes a helper built elsewhere by rbx-sdk's `scripts/build-helper.sh` (its CI artifact, or a person's build), with `FILE.sha256` beside it as that script writes it. Refuses a file not named `rbx-analyze-<version>-<target>[.exe]` for the pinned version and the target, a `.sha256` that names another file or does not match, and a binary built for another architecture. The notices still come from an rbx-sdk checkout at the tag (`--source`, or the clone below), which the same checks apply to. Otherwise as a build. |
 | `[--source DIR] [--output OUT]` | Builds. With `--source` it uses that rbx-sdk checkout (CI: checked out by `actions/checkout`). Without it, it clones rbx-sdk at the tag from `RBX_SDK_URL` into `dist/.build/rbx-sdk/<tag>`, with the person's own access. Either way it refuses a checkout whose `HEAD` is not the tag's commit or whose `[workspace.package] version` is not the tag without the `v`. Then it installs the toolchain there with `rustup`, runs rbx-sdk's `scripts/build-helper.sh --target <target> --out <work>` (on macOS with `MACOSX_DEPLOYMENT_TARGET` set to the app's minimum, 13.0; for Windows with the C runtime linked statically), checks the `.sha256` with `shasum -a 256 -c` (or `sha256sum -c`), and checks that the version line names `rbx-sdk <tag without v>`. It writes `OUT/` and `OUT.source/` (below; not yet) and `OUT.built-by` (one SHA-256 of `rbx-sdk.env` and the script, concatenated). Default `OUT`: `dist/macos/rbx`, where `bin/publish-macos` keeps it. `RBX_SDK_URL` defaults to rbx-sdk's SSH address. |
 | `--verify OUT` | Checks a folder this script wrote: every file below present, the checksum matches, the architecture is `TARGET`'s, `VERSION` and the binary's own `--version` agree and name the pinned SDK version. With `--target`, also that `TARGET` is that one. |
@@ -361,16 +367,22 @@ reads a secret.
 checksum describes it only before the app's signature. `SOURCE.txt` records it
 as that.
 
-`SOURCE.txt` names: the helper version; the rbx-sdk tag and commit; the rbxport
-tag and repository (unmodified); the toolchain; `scripts/build-helper.sh` at that
-tag, run by `bin/build-rbx-analyze` in cratedig; that the binary is
-GPL-3.0-or-later and why (see *Licence*); and that the complete source is the
-asset `rbx-analyze-source-<tag>.tar.gz` attached to the cratedig release the app
-came from.
+`SOURCE.txt` names: the helper version and target; the rbx-sdk tag and commit;
+the rbxport tag and repository (unmodified); `scripts/build-helper.sh` at that
+tag, run by `bin/build-rbx-analyze` in cratedig; the binary's SHA-256 before
+signing; that the binary is GPL-3.0-or-later and why (see *Licence*); and where
+the complete source is, on a line of its own, `Source: <repo>/tree/<tag>`
+(rbx-sdk's public repository at the tag, from `--print-repo`), followed by the
+tag's `.tar.gz` on GitHub. The app's About window links to that line.
 
 ### The source archive
 
-`OUT.source/` holds `rbx-analyze-source-<tag>.tar.gz` and its `.sha256`. It is
+Not built. For 0.1.0 the owner chose to offer the source through rbx-sdk's
+public repository at the pinned tag instead (`SOURCE.txt`'s `Source:` line).
+What follows is the design kept in case that stops being enough, for example
+if the repository were no longer public.
+
+`OUT.source/` would hold `rbx-analyze-source-<tag>.tar.gz` and its `.sha256`. It is
 never copied into the app. It contains:
 
 - rbx-sdk at the tag (`git archive` of the checkout);
@@ -381,8 +393,8 @@ never copied into the app. It contains:
 - cratedig's `bin/build-rbx-analyze` and this page;
 - `BUILD.txt` with the offline build command.
 
-The release workflow attaches this archive to every release that carries the
-helper. `SOURCE.txt` and the app's About line point at that release asset.
+The release workflow would attach this archive to every release that carries
+the helper, and `SOURCE.txt` and the app's About line would point at it.
 
 ### In the Mac app
 
@@ -393,8 +405,9 @@ and that its `--version` is still the line `bin/build-rbx-analyze` checked.
 `ServerController.swift` passes
 `SLSKD_PLAYER_ANALYSIS_TEMPO_TOOL=<app>/Contents/Resources/rbx/rbx-analyze` when
 that file is in the bundle (a `--no-tempo` build sets nothing). The About line
-names the helper and its licence; the link to the source follows with the
-source archive.
+names the helper and its licence, and links to its source: the first
+`Source: https://…` line of the app's `SOURCE.txt` (none for a helper laid out
+before that line existed).
 
 How a person builds the app with it:
 
@@ -503,9 +516,45 @@ out rbx-sdk at that tag with the deploy key (that step only, with
 with no secret in its environment, and runs the `TempoTool` and
 `BuiltinAnalyser` tests with `CRATEDIG_TEST_TEMPO_TOOL` set to that helper
 (ffmpeg from Homebrew where the runner has none). It uploads nothing and
-feeds no release: `macos.yml` builds releases with `--no-tempo`.
+feeds no release.
 
-**Planned**, once a release can carry the helper with its source:
+**The release**, `.github/workflows/macos.yml`, builds the helper itself, in
+its one `release` job on `macos-15` (Apple Silicon), before the signing
+keychain is made:
+
+1. `bin/build-rbx-analyze --print-tag`;
+2. `actions/checkout` of rbx-sdk at that tag into `dist/.build/rbx-sdk`, with
+   `ssh-key: ${{ secrets.RBX_SDK_DEPLOY_KEY }}` and
+   `persist-credentials: false`: the key in that step only. `actions/checkout`
+   uses the key only when it is set; without it, it fetches over HTTPS with the
+   workflow's own token, which reads a public repository;
+3. in that checkout, `rustup toolchain install` (rbx-sdk's
+   `rust-toolchain.toml`) and `rustup target add x86_64-apple-darwin`. Rust and
+   rustup are on GitHub's macOS 15 Arm64 image already
+   ([its readme](https://github.com/actions/runner-images/blob/main/images/macos/macos-15-arm64-Readme.md),
+   *Rust Tools*), so nothing third-party is added;
+4. Rosetta 2, checked with `arch -x86_64 /usr/bin/true`. The image installs it
+   (its template runs `install-rosetta.sh`); where it is missing the step
+   installs it with `softwareupdate --install-rosetta`, as rbx-sdk's own
+   `helper.yml` does, and fails if it still cannot run Intel code;
+5. `bin/build-rbx-analyze --target <target> --source dist/.build/rbx-sdk
+   --output $RUNNER_TEMP/rbx/<target>` for `aarch64-apple-darwin` and
+   `x86_64-apple-darwin`, with no secret in its environment. The Intel helper
+   is cross-built, and both of its runs, rbx-sdk's click-track self-check and
+   the version line, go through Rosetta 2: a check that cannot run fails the
+   release, never skips;
+6. `bin/release-macos … --rbx-analyze $RUNNER_TEMP/rbx/aarch64-apple-darwin
+   --rbx-analyze $RUNNER_TEMP/rbx/x86_64-apple-darwin`, where
+   `bin/publish-macos` checks both folders again (`--verify`) and
+   `bin/build-macos` joins them into the universal file the app carries, and
+   checks each half of the signed helper (Intel's under Rosetta 2).
+
+A `desktop-v<version>-test` tag makes a draft, which goes ahead while rbx-sdk
+is private; a `desktop-v<version>` tag makes a published release, which
+`bin/release-macos` refuses until the tag's source archive can be downloaded
+without credentials.
+
+**Planned**, parked for now (the release's security changes wait):
 
 - **`.github/workflows/rbx-analyze.yml`**: reusable (`workflow_call`, input
   `check-source`, the one secret passed explicitly) and `workflow_dispatch`. One
@@ -546,7 +595,10 @@ feeds no release: `macos.yml` builds releases with `--no-tempo`.
 
 **The secret.** `RBX_SDK_DEPLOY_KEY` is the private half of a read-only deploy
 key on rbx-sdk, stored as an Actions secret on this repository. It is used for
-the rbx-sdk checkout and nothing else. rbx-sdk's own dependencies (rbxport's
+the rbx-sdk checkouts in `tempo.yml` and `macos.yml` and nothing else. Once
+rbx-sdk is public it is no longer needed: `macos.yml` then checks out over
+HTTPS without it, and `tempo.yml` does too once its "The deploy key is there"
+step is removed. rbx-sdk's own dependencies (rbxport's
 crates) come from a public repository over HTTPS and need no credential. A fork,
 or a pull request from a fork, gets no secrets: the helper job then fails with
 the message above, and nothing else in the build depends on it.
@@ -646,8 +698,11 @@ rbx-sdk's source is GPL-2.0-or-later. **A built `rbx-analyze` is
 GPL-3.0-or-later**, because LAME comes in through `mp3lame-sys` (LGPL-3.0). The
 rbx-sdk `LICENSE` holds the GPL-2.0 text only, which is why the bundle also
 carries `LICENSE.GPL-3.0`. The helper runs as a separate process and is shipped
-with its notices (`COPYRIGHT`, `THIRD-PARTY.txt`), a source pointer
-(`SOURCE.txt`) and, per release, the source archive described above. The Docker
+with its notices (`COPYRIGHT`, and later `THIRD-PARTY.txt`) and a source
+pointer (`SOURCE.txt`): rbx-sdk's public repository at the pinned tag, which
+is how its complete source is offered. The Mac app's About window and each
+release's notes link to it, and a published release is refused while it cannot
+be downloaded (*CI*). The Docker
 image carries the same folder at `/slskd/rbx/`; its labels still name the
 image's own licence, AGPL-3.0-only, since the helper is in it only when the
 build was given rbx-sdk.

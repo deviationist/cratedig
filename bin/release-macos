@@ -21,9 +21,13 @@
 # newest one that is neither a draft nor a pre-release. So the app's releases are the repo's only full releases:
 # anything else published as one would become the latest, and the app would find no feed there.
 #
-# The tempo helper (docs/tempo-helper.md): --rbx-analyze PATH or --no-tempo, passed to bin/build-macos. --publish needs
-# --no-tempo for now: a release that carries rbx-analyze (GPL-3.0 or later) must offer its complete source with it, and
-# nothing builds the source archive yet.
+# The tempo helper (docs/tempo-helper.md): --rbx-analyze PATH (once per architecture) or --no-tempo, passed to
+# bin/build-macos. A release that carries rbx-analyze (GPL-3.0 or later) must offer its complete source, which is
+# rbx-sdk's public repository at the pinned tag: --publish checks, without credentials, that the tag's source archive
+# can be downloaded, and refuses otherwise. A --draft, seen only by the repo's owners, goes ahead with a note.
+#
+# The release notes, kept in dist/macos/release/notes.md: how to install, the .dmg's SHA-256, and with the helper where
+# its source is.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -99,20 +103,40 @@ certificate=$root/macos/signing-certificate.pem
 public_key=$(tr -d '[:space:]' < "$root/macos/sparkle-public-key.txt")
 tools=$("$root/bin/sparkle-tools-macos")
 
+# the helper's source: rbx-sdk's public repository at the pinned tag
+rbx_source=""
+if [ "$tempo" == true ]; then
+  rbx_tag=$("$root/bin/build-rbx-analyze" --print-tag)
+  rbx_repo=$("$root/bin/build-rbx-analyze" --print-repo)
+  rbx_source=$rbx_repo/tree/$rbx_tag
+fi
+
 if [ "$publish" == true ]; then
+  # the GPL asks that whoever gets the helper's binary can get its complete source. checked as a friend would reach
+  # it: no credentials (-q: no .curlrc; no .netrc either) and a time limit
+  if [ "$tempo" == true ]; then
+    archive=$rbx_repo/archive/refs/tags/$rbx_tag.tar.gz
+    status=$(curl -q --silent --head --location --max-time 30 --output /dev/null --write-out '%{http_code}' \
+      "$archive" || true)
+    if [ "$status" == 200 ]; then
+      echo "the tempo helper's source is public: $rbx_source"
+    elif [ "$draft" == true ]; then
+      echo "note: the tempo helper's source cannot be downloaded without credentials yet: $archive"
+      echo "gave HTTP ${status:-none}. A draft is seen only by the repo's owners, so it goes ahead; publishing one needs"
+      echo "rbx-sdk public first"
+    else
+      echo "error: the release carries the tempo helper, whose source must be public, and it cannot be downloaded"
+      echo "without credentials: $archive gave HTTP ${status:-none}. Make rbx-sdk public, or make a"
+      echo "--draft, or release with --no-tempo"
+      exit 1
+    fi
+  fi
   if [ "$(git rev-parse "$tag^{commit}" 2> /dev/null)" != "$(git rev-parse HEAD)" ]; then
     echo "error: --publish needs the tag $tag on the commit being built ($(git rev-parse --short HEAD))"
     exit 1
   fi
   if ! git diff --quiet HEAD; then
     echo "error: --publish needs a clean checkout: a release is what the tag says, nothing more"
-    exit 1
-  fi
-  # the GPL asks that whoever gets the helper's binary can get its complete source, and rbx-sdk's repository is not
-  # public: until the release attaches the source archive, a published app does not carry the helper
-  if [ "$tempo" == true ]; then
-    echo "error: --publish with the tempo helper needs its source archive attached to the release (docs/tempo-helper.md),"
-    echo "which nothing builds yet; publish with --no-tempo until it does"
     exit 1
   fi
 fi
@@ -221,22 +245,34 @@ cat > "$out/appcast.xml" <<EOF
 EOF
 xmllint --noout "$out/appcast.xml"
 
+printf '\n%s\n' "notes"
+checksum=$(shasum -a 256 "$dmg" | cut -d' ' -f1)
+cat > "$out/notes.md" <<EOF
+**Installing:** download \`cratedig-$version.dmg\` below, open it, and drag cratedig onto Applications.
+
+**The first time** you open it, macOS says it could not check it: click Done, then in System Settings → Privacy & Security, click Open Anyway. After that it opens like any other app, and it offers its own updates.
+
+**Checking the download** (optional): the SHA-256 of \`cratedig-$version.dmg\` is \`$checksum\`. In Terminal, \`shasum -a 256 ~/Downloads/cratedig-$version.dmg\` prints the same.
+EOF
+if [ "$tempo" == true ]; then
+  cat >> "$out/notes.md" <<EOF
+
+The app includes rbx-analyze, which measures a track's tempo, under the GNU GPL v3 or later. Its source: $rbx_source
+EOF
+fi
+cat "$out/notes.md"
+
+printf '\n'
 ls -l "$dmg" "$out/appcast.xml" | awk '{print $5, $NF}'
 
 if [ "$publish" == true ]; then
   printf '\n%s\n' "GitHub Release $tag"
-  notes=$(cat <<EOF
-**Installing:** download \`cratedig-$version.dmg\` below, open it, and drag cratedig onto Applications.
-
-**The first time** you open it, macOS says it could not check it: click Done, then in System Settings → Privacy & Security, click Open Anyway. After that it opens like any other app, and it offers its own updates.
-EOF
-)
   flags=()
   if [ "$draft" == true ]; then
     flags=(--draft)
   fi
-  gh release create "$tag" "$dmg" "$out/appcast.xml" --verify-tag --title "cratedig $version" --notes "$notes" \
-    ${flags[@]+"${flags[@]}"}
+  gh release create "$tag" "$dmg" "$out/appcast.xml" --verify-tag --title "cratedig $version" \
+    --notes-file "$out/notes.md" ${flags[@]+"${flags[@]}"}
 fi
 
 printf '\n%s\n' "release $version made"
