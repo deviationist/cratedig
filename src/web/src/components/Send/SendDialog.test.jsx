@@ -448,6 +448,12 @@ describe('SendDialog', () => {
 
     const field = body().querySelector('input[aria-label="New name"]');
     expect(field.value).toBe('01 Track (2)');
+    // a file's name, not a person's: no contact AutoFill here either
+    expect(field.getAttribute('autocomplete')).toBe('off');
+    expect(field.getAttribute('autocorrect')).toBe('off');
+    expect(field.getAttribute('autocapitalize')).toBe('off');
+    expect(field.getAttribute('spellcheck')).toBe('false');
+    expect(field.getAttribute('name')).toBe('search');
 
     await type(field, '01 Track (other)');
     const sendRenamed = [
@@ -561,6 +567,33 @@ describe('SendDialog', () => {
 
     expect(body().textContent).toContain('Names could not be suggested');
     expect(nameField('01 Track.flac').value).toBe('01 Track');
+  });
+
+  it('says in words what the suggest button does, and keeps the file in its name for a screen reader', async () => {
+    expect.hasAssertions();
+
+    await mount();
+
+    const button = suggestButton('01 Track.flac');
+
+    expect(button.textContent).toBe('From tags');
+    expect(button.querySelector('.tag.icon')).not.toBeNull();
+  });
+
+  it('keeps contact AutoFill, corrections and capitals off the name field', async () => {
+    expect.hasAssertions();
+
+    await mount();
+
+    const field = nameField('01 Track.flac');
+
+    expect(field.getAttribute('autocomplete')).toBe('off');
+    expect(field.getAttribute('autocorrect')).toBe('off');
+    expect(field.getAttribute('autocapitalize')).toBe('off');
+    expect(field.getAttribute('spellcheck')).toBe('false');
+    // Safari leaves a field named "search" alone; the label still says what it is
+    expect(field.getAttribute('name')).toBe('search');
+    expect(field.getAttribute('aria-label')).toBe('Name for 01 Track.flac');
   });
 
   it('offers no suggestions where the destination takes no names', async () => {

@@ -23,6 +23,7 @@
 }
 
 .send-files .send-file {
+  width: 40%;
   word-break: break-word;
 }
 
@@ -42,12 +43,22 @@
 }
 
 .send-name-field .ui.button.send-suggest {
+  flex: none;
   margin: 0;
+  white-space: nowrap;
 }
 
 .send-suggest-all {
   margin-bottom: 0.5em;
   text-align: right;
+}
+
+/* In light the theme draws a basic button with no outline until hovered, so
+   "From tags" beside the field read as a loose caption. Dark outlines it
+   already. */
+:root:not(.dark) .send-dialog .ui.basic.button.send-suggest,
+:root:not(.dark) .send-suggest-all .ui.basic.button {
+  box-shadow: 0 0 0 1px rgba(34, 36, 38, 0.15) inset !important;
 }
 
 .send-name-hint {
@@ -104,4 +115,69 @@
 
 .send-row.link.icon {
   cursor: pointer;
+}
+
+/* On a phone two columns leave the name field a few letters wide: each file
+   stacks instead, its current name as a small line over a field at full
+   width with the suggest button under it. The sends after sending stack the
+   same way. */
+@media only screen and (max-width: 767px), only screen and (max-height: 500px) and (orientation: landscape) {
+  .ui.table.send-files > thead {
+    display: none;
+  }
+
+  .ui.table.send-files > tbody,
+  .ui.table.send-files > tbody > tr,
+  .ui.table.send-files > tbody > tr > td,
+  .ui.table.send-progress > tbody,
+  .ui.table.send-progress > tbody > tr,
+  .ui.table.send-progress > tbody > tr > td {
+    display: block;
+    width: 100%;
+  }
+
+  .ui.table.send-files > tbody > tr > td.send-file {
+    padding-bottom: 0.25em;
+    font-size: 0.85em;
+    opacity: 0.8;
+  }
+
+  .ui.table.send-files > tbody > tr > td + td,
+  .ui.table.send-progress > tbody > tr > td + td {
+    border-top: none;
+    padding-top: 0.25em;
+  }
+
+  .ui.table.send-files > tbody > tr > td.send-name {
+    padding-bottom: 0.75em;
+  }
+
+  .send-name-field {
+    flex-wrap: wrap;
+  }
+
+  .send-name-field .ui.input {
+    flex-basis: 100%;
+  }
+
+  .ui.table.send-progress > tbody > tr > td:not(:first-child) {
+    padding-left: 2.2em;
+    font-size: 0.9em;
+  }
+
+  .ui.table.send-progress > tbody > tr > td:not(:last-child) {
+    padding-bottom: 0.1em;
+  }
+
+  .ui.table.send-progress > tbody > tr > td:last-child {
+    padding-bottom: 0.6em;
+  }
+
+  .send-rename .ui.input {
+    flex-basis: 100%;
+  }
+
+  .send-suggest-all {
+    text-align: left;
+  }
 }
