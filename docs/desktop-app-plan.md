@@ -12,9 +12,9 @@ Status (2026-12-04): Phases 0 to 5 are built.
 - **Phase 3 and 4's lists** are done but for more of Settings if friends ask
   (the listening port).
 - **Phase 5** waits for a router that opens the port, a friend's.
-- **Phase 6:** the release workflow is being tried with a draft
-  (`desktop-v0.1.0-test`). The first release will be 0.1.0, with the tempo
-  helper, after a trial draft with it.
+- **Phase 6:** 0.1.0, the first release, is published (2026-12-11), with the
+  tempo helper. Releases are built on the owner's Mac; the workflow is a
+  fallback started by hand ([build.md](build.md#releasing-the-mac-app)).
 - **BPM** from the `rbx-analyze` helper is in `main`, and releases carry it
   from 0.1.0; its source is offered through rbx-sdk's public repository at the
   pinned tag, so a published release waits for that repository to be public
@@ -880,7 +880,9 @@ install.
 - **The feed** is the latest release's `appcast.xml`, and GitHub's latest release
   is the newest that is neither a draft nor a pre-release: the app's releases
   must stay the repo's only full releases.
-- **`.github/workflows/macos.yml`:** on a `desktop-v*` tag, on `macos-15`: the
+- **`.github/workflows/macos.yml`:** started by hand on a `desktop-v*` tag
+  (decided 2026-12-11: the 0.1.0 run waited for a runner, and releases are
+  made on the owner's Mac instead), on `macos-15`: the
   certificate into a keychain of its own (on the search list, trusted for code
   signing as root, with the `authorizationdb` fallback), then
   `bin/release-macos --publish`. A tag with anything after the version
@@ -908,7 +910,9 @@ install.
    requests 234 and 236): `bin/release-macos --tag`, so a trial tag can be
    released; the runner's Bash 3.2 (an empty array under `set -u`); and its
    older SDK, which reads `MTAudioProcessingTapCreate`'s tap differently.
-2. **The first release**: 0.1.0 (the owner left the number to Claude), tagged
+2. ~~**The first release**~~ Done (2026-12-11): 0.1.0, built and published
+   from the owner's Mac after the trial draft passed on a runner. The plan
+   was: 0.1.0 (the owner left the number to Claude), tagged
    `desktop-v0.1.0`, once a trial (`desktop-v0.1.0-test`) has made a draft.
    Decided (2026-12-11): 0.1.0 ships with the BPM helper. Its complete source
    (GPL-3.0-or-later) is offered through rbx-sdk's repository, which the owner

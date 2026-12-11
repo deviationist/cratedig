@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Makes a release of the Mac app: the app signed with the release certificate, its .dmg, and appcast.xml, the update
-# feed the app's Sparkle reads, in dist/macos/release/. The release workflow (.github/workflows/macos.yml) runs it on a
-# desktop-v<version> tag, and it runs the same on the owner's Mac.
+# feed the app's Sparkle reads, in dist/macos/release/. Releases run it on the owner's Mac (docs/build.md, *Releasing
+# the Mac app*); the release workflow (.github/workflows/macos.yml), started by hand on a tag, runs it the same.
 #
 #   bin/release-macos <version>                  e.g. 1.2.0: the app's version, which Sparkle compares
 #   bin/release-macos <version> --publish        also the GitHub Release desktop-v<version>, with gh; the tag must be

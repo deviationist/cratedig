@@ -79,10 +79,21 @@ The Mac app (`macos/`) is built from the same server and web UI, by scripts in `
 | `bin/build-macos` | Puts `dist/macos/cratedig.app` together from the shell, the server, ffmpeg and the tempo helper (`--no-tempo` leaves it out), and signs it |
 | `bin/check-macos` | Runs the app's own checks (`macos/Checks`) |
 | `bin/dmg-macos` | Packs the app into a `.dmg` |
-| `bin/release-macos` | Makes a release: the signed app with the tempo helper, its `.dmg`, the update feed and the release notes (how to install, the `.dmg`'s SHA-256, and the link to the helper's source). The `Mac app` workflow runs it on a `desktop-v<version>` tag, after building the helper from rbx-sdk at the pinned tag. A published release with the helper needs rbx-sdk's repository public, as that is where its GPL source is offered; `bin/release-macos` checks this and refuses otherwise, while a draft (`desktop-v<version>-test`) goes ahead |
+| `bin/release-macos` | Makes a release: the signed app with the tempo helper, its `.dmg`, the update feed and the release notes (how to install, the `.dmg`'s SHA-256, and the link to the helper's source). It runs on the owner's Mac ([below](#releasing-the-mac-app)); the `Mac app` workflow, started by hand, runs it on a GitHub runner instead, after building the helper from rbx-sdk at the pinned tag. A published release with the helper needs rbx-sdk's repository public, as that is where its GPL source is offered; `bin/release-macos` checks this and refuses otherwise, while a draft (`desktop-v<version>-test`) goes ahead |
 | `bin/make-release-keys-macos`, `bin/sparkle-tools-macos` | One-off signing and update keys; the update tools, pinned |
 
 What the app is and how it is put together is in [desktop-app-plan.md](desktop-app-plan.md). Each script's header says what it needs and what it makes.
+
+### Releasing the Mac app
+
+Releases are built and published from the owner's Mac, which holds the release certificate and the update key in its login keychain. GitHub only hosts the result: the `.dmg`, the update feed the installed apps read, and the notes.
+
+1. On `main`, clean and pulled, tag the commit and push the tag: `git tag -a desktop-v<version> -m "cratedig <version>"`, then `git push origin desktop-v<version>`. Pushing it starts nothing.
+2. Have the tempo helper for both kinds of Mac at the tag `rbx-sdk.env` pins: with Rust installed, `bin/build-rbx-analyze --target <target> --output <folder>` for `aarch64-apple-darwin` and `x86_64-apple-darwin`; or the two binaries rbx-sdk's `helper` workflow built for that tag, checked against their `.sha256` files.
+3. `bin/release-macos <version> --publish --rbx-analyze <arm64 helper> --rbx-analyze <x86_64 helper>`. It refuses a checkout that is not clean or not on the tag, a certificate or update key other than the app's, and, with the helper, a tag of rbx-sdk whose source cannot be downloaded without credentials. With `--draft` the release is seen only by the repo's owners.
+4. Check the release from its public addresses: the `.dmg`'s SHA-256 against the notes, the app in it with `codesign --verify --deep --strict`, and `releases/latest/download/appcast.xml` naming the new version.
+
+Where the owner's Mac is not available, the `Mac app` workflow does steps 2 and 3 on a GitHub runner: `gh workflow run macos.yml --ref desktop-v<version>`, after step 1.
 
 ## Hard Way
 

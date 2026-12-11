@@ -518,7 +518,9 @@ with no secret in its environment, and runs the `TempoTool` and
 (ffmpeg from Homebrew where the runner has none). It uploads nothing and
 feeds no release.
 
-**The release**, `.github/workflows/macos.yml`, builds the helper itself, in
+**A release** made on the owner's Mac takes the helper built there or by
+rbx-sdk's `helper` workflow ([build.md](build.md#releasing-the-mac-app)). **The
+release workflow**, `.github/workflows/macos.yml`, started by hand, builds the helper itself, in
 its one `release` job on `macos-15` (Apple Silicon), before the signing
 keychain is made:
 
