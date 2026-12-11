@@ -507,13 +507,12 @@ version line, so the server needs nothing per target.
 **What runs now** is `.github/workflows/tempo.yml`: one job, `helper`, on
 `macos-15`, on pull requests to `main` that touch the pin, the build script,
 `MediaTool.cs`, `src/slskd/Player/Builtin/**`, `TempoToolTests.cs` or the
-workflow, and by hand. It checks out cratedig, fails with the message below
-when the secret is not set, asks `bin/build-rbx-analyze --print-tag`, checks
-out rbx-sdk at that tag with the deploy key (that step only, with
+workflow, and by hand. It checks out cratedig, asks
+`bin/build-rbx-analyze --print-tag`, checks out rbx-sdk at that tag (with
 `persist-credentials: false`), installs the toolchain from rbx-sdk's
 `rust-toolchain.toml`, runs
 `bin/build-rbx-analyze --target aarch64-apple-darwin --source dist/.build/rbx-sdk --output dist/macos/rbx`
-with no secret in its environment, and runs the `TempoTool` and
+and runs the `TempoTool` and
 `BuiltinAnalyser` tests with `CRATEDIG_TEST_TEMPO_TOOL` set to that helper
 (ffmpeg from Homebrew where the runner has none). It uploads nothing and
 feeds no release.
@@ -525,11 +524,8 @@ its one `release` job on `macos-15` (Apple Silicon), before the signing
 keychain is made:
 
 1. `bin/build-rbx-analyze --print-tag`;
-2. `actions/checkout` of rbx-sdk at that tag into `dist/.build/rbx-sdk`, with
-   `ssh-key: ${{ secrets.RBX_SDK_DEPLOY_KEY }}` and
-   `persist-credentials: false`: the key in that step only. `actions/checkout`
-   uses the key only when it is set; without it, it fetches over HTTPS with the
-   workflow's own token, which reads a public repository;
+2. `actions/checkout` of rbx-sdk at that tag into `dist/.build/rbx-sdk`, over
+   HTTPS with `persist-credentials: false`: rbx-sdk is public, so no key;
 3. in that checkout, `rustup toolchain install` (rbx-sdk's
    `rust-toolchain.toml`) and `rustup target add x86_64-apple-darwin`. Rust and
    rustup are on GitHub's macOS 15 Arm64 image already
@@ -560,28 +556,20 @@ without credentials.
 
 - **`.github/workflows/rbx-analyze.yml`**: reusable (`workflow_call`, input
   `check-source`, the one secret passed explicitly) and `workflow_dispatch`. One
-  job, `helper`, on `macos-15`, with `permissions: contents: read`, holding
-  **only** `RBX_SDK_DEPLOY_KEY`:
+  job, `helper`, on `macos-15`, with `permissions: contents: read` and no secret:
   1. check out cratedig (`persist-credentials: false`);
-  2. if the secret is empty, fail with `::error::RBX_SDK_DEPLOY_KEY is not set.
-     The tempo helper is built from rbx-sdk, which needs a read-only deploy key:
-     see docs/tempo-helper.md` and exit 1;
-  3. `bin/build-rbx-analyze --print-tag`;
-  4. `actions/checkout` of rbx-sdk at that tag with
-     `ssh-key: ${{ secrets.RBX_SDK_DEPLOY_KEY }}`, `persist-credentials: false`,
-     `path: dist/.build/rbx-sdk`. The key is gone when the step ends, before cargo
-     runs;
-  5. `bin/build-rbx-analyze --source dist/.build/rbx-sdk --output dist/rbx-analyze`,
-     with no secret in its environment;
-  6. with `check-source`: `bin/build-rbx-analyze --check-source …`;
-  7. upload `dist/rbx-analyze` and `dist/rbx-analyze.source` as the artifact
+  2. `bin/build-rbx-analyze --print-tag`;
+  3. `actions/checkout` of rbx-sdk at that tag, `persist-credentials: false`,
+     `path: dist/.build/rbx-sdk`;
+  4. `bin/build-rbx-analyze --source dist/.build/rbx-sdk --output dist/rbx-analyze`;
+  5. with `check-source`: `bin/build-rbx-analyze --check-source …`;
+  6. upload `dist/rbx-analyze` and `dist/rbx-analyze.source` as the artifact
      `rbx-analyze`.
 - **`macos.yml`**: its `helper` job calls the reusable workflow with
   `check-source: true`. The `release` job has `needs: helper`, downloads the
   artifact and passes the directory down (`bin/release-macos … --rbx-analyze
   DIR`), where `publish-macos` runs `--verify` on it. The release job holds the
-  signing and update keys and never the deploy key; the helper job holds the
-  deploy key and never the others. **No cargo build runs with a signing key,
+  signing and update keys; the helper job holds none. **No cargo build runs with a signing key,
   keychain or update key in its environment.**
 - **`tempo.yml`** grows to: on pull requests to `main` and `workflow_dispatch`, with a
   path filter: `rbx-sdk.env`, `bin/build-rbx-analyze`, `bin/tempo-expectations`,
@@ -595,15 +583,12 @@ without credentials.
   `tests/slskd.Tests.Unit/Player/**`: the Player unit tests on `ubuntu-latest`,
   no secret.
 
-**The secret.** `RBX_SDK_DEPLOY_KEY` is the private half of a read-only deploy
-key on rbx-sdk, stored as an Actions secret on this repository. It is used for
-the rbx-sdk checkouts in `tempo.yml` and `macos.yml` and nothing else. Once
-rbx-sdk is public it is no longer needed: `macos.yml` then checks out over
-HTTPS without it, and `tempo.yml` does too once its "The deploy key is there"
-step is removed. rbx-sdk's own dependencies (rbxport's
-crates) come from a public repository over HTTPS and need no credential. A fork,
-or a pull request from a fork, gets no secrets: the helper job then fails with
-the message above, and nothing else in the build depends on it.
+**No secret.** rbx-sdk is public (since 2026-12-11), so the checkouts in
+`tempo.yml` and `macos.yml` use no credential. The read-only deploy key that
+read it while it was private (`RBX_SDK_DEPLOY_KEY`) is deleted, from this
+repository's secrets and from rbx-sdk. rbx-sdk's own dependencies (rbxport's
+crates) come from a public repository over HTTPS and need no credential either,
+so a pull request from a fork builds the helper too.
 
 ## Fixtures and the expectations
 
@@ -685,8 +670,7 @@ time passes. A raise without an expectations change passes.
 
 `CRATEDIG_TEST_TEMPO_TOOL` (a helper) and `CRATEDIG_TEST_TEMPO_FIXTURES` (a
 `--keep` directory). Without both, or before `expected-tempo.json` exists, the
-tests that need a real helper return early, as the ffmpeg tests do. Automated
-tests never need the deploy key.
+tests that need a real helper return early, as the ffmpeg tests do.
 
 `TempoToolTests` needs only `CRATEDIG_TEST_TEMPO_TOOL` (`tempo.yml` sets it): it writes its own click
 tracks (100, 128 and 140 BPM, and silence), and checks the tempo within 0.05, a

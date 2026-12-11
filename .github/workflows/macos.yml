@@ -14,9 +14,8 @@ name: Mac app
 #
 # The app carries the tempo helper, rbx-analyze (docs/tempo-helper.md), built here from rbx-sdk at the tag rbx-sdk.env
 # pins, for Apple Silicon and Intel Macs, before the signing keychain exists and with no secret in its environment.
-# While rbx-sdk is private its checkout needs RBX_SDK_DEPLOY_KEY, a read-only deploy key on it, in that step only; once
-# rbx-sdk is public the secret can be deleted, and the same step checks it out over HTTPS. A published release needs
-# rbx-sdk public (bin/release-macos checks); a draft does not.
+# rbx-sdk is public, so its checkout needs no credential. A published release needs it public (bin/release-macos
+# checks); a draft does not.
 
 on:
   workflow_dispatch:
@@ -73,14 +72,11 @@ jobs:
         id: rbx
         run: echo "tag=$(bin/build-rbx-analyze --print-tag)" >> "$GITHUB_OUTPUT"
 
-      # the deploy key is used here only, and is gone when the step ends. actions/checkout uses ssh-key only when it is
-      # set: without the secret it fetches over HTTPS with the workflow's own token, which reads a public repository
       - name: rbx-sdk at the pinned tag
         uses: actions/checkout@v7
         with:
           repository: deviationist/rbx-sdk
           ref: refs/tags/${{ steps.rbx.outputs.tag }}
-          ssh-key: ${{ secrets.RBX_SDK_DEPLOY_KEY }}
           persist-credentials: false
           path: dist/.build/rbx-sdk
 
