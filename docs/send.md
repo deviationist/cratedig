@@ -19,7 +19,8 @@ The options themselves are in [config.md](config.md#send); the plan behind it is
   - one line per file with the **name it will have** at the destination, starting from its own name. The extension
     is shown beside the field and cannot be changed, so a rename never changes what the file is. Matching on file
     names is common for programs that watch a folder when the tags say little, so this is worth getting right
-    before sending. A name can be **suggested from the file's tags** (see [Names from tags](#names-from-tags));
+    before sending. A name can be **suggested from the file's tags** (see [Names from tags](#names-from-tags)).
+    On a phone each file is stacked instead: its current name as a small line, then the field at full width;
   - **Copy** or **Move**, where the destination offers both. Copy keeps the download's file; move removes it once
     the destination holds a whole copy;
   - **Remove from the list once sent**, which takes each download's row off the Downloads list after a successful
@@ -42,9 +43,10 @@ The options themselves are in [config.md](config.md#send); the plan behind it is
 
 ## Names from tags
 
-Where a ticked destination takes names, each file's name field has a **tag** button, "Suggest from tags", and with
-several files there is **Suggest all from tags** above them. Either fills the field with a name built from the file's
-own tags; the field stays editable, and the line under it says which tags the name came from.
+Where a ticked destination takes names, each file's name field has a **From tags** button beside it (under it on a
+phone), and with several files there is **Suggest all from tags** above them. Either fills the field with a
+name built from the file's own tags; the field stays editable, and the line under it says which tags the name came
+from.
 
 - **The format** is `Artist - Title`, with the mix in brackets (`Artist - Title (Extended Mix)`) where the file keeps
   the mix in a tag of its own (the subtitle tag) and the title does not already name it. The title is taken as it

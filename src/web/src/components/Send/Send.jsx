@@ -104,9 +104,24 @@ const DestinationChoice = ({ checked, destination, onChange }) => (
   </div>
 );
 
+// a name at a destination is a file's name, not a person's: nothing is filled
+// in, corrected or capitalised. Safari offers "AutoFill Contact" on a field it
+// reads as a person's name (its label or aria-label says "name") and ignores
+// autocomplete="off" there, but it leaves alone a field whose name attribute
+// says "search". Given to the <input> itself: Input would put spellCheck on
+// its wrapper
+const FILE_NAME_INPUT = {
+  autoCapitalize: 'off',
+  autoComplete: 'off',
+  autoCorrect: 'off',
+  name: 'search',
+  spellCheck: false,
+};
+
 // one file's row in the list of names: its name now, the name it will have,
 // and its extension, which stays as it is. Where names are taken, a name can
-// be suggested from the file's tags, with the tags behind it said under it
+// be suggested from the file's tags, with the tags behind it said under it.
+// On a phone the row stacks: the file's name over its field at full width
 const NameRow = ({
   file,
   onChange,
@@ -144,6 +159,7 @@ const NameRow = ({
               aria-label={`Name for ${name}`}
               error={Boolean(problem)}
               fluid
+              input={FILE_NAME_INPUT}
               label={{ basic: true, content: extension }}
               labelPosition="right"
               onChange={(_, { value }) => onChange(value)}
@@ -154,12 +170,13 @@ const NameRow = ({
               aria-label={`Suggest from tags for ${name}`}
               basic
               className="send-suggest"
+              content="From tags"
               disabled={suggesting}
               icon="tag"
               loading={suggesting}
               onClick={onSuggest}
               size="small"
-              title="Suggest from tags"
+              title="Suggest a name from the file's tags"
               type="button"
             />
           </div>
@@ -192,6 +209,7 @@ const ExistsActions = ({ canReplace, extension, onRetry, send }) => {
         <Input
           aria-label="New name"
           error={Boolean(problem)}
+          input={FILE_NAME_INPUT}
           label={{ basic: true, content: extension }}
           labelPosition="right"
           onChange={(_, { value }) => setStem(value)}

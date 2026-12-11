@@ -1027,20 +1027,63 @@ html.cratedig-header .ui.sidebar.navigation:not([data-fit='icons']) .item {
         text-overflow: ellipsis;
     }
 
+    /* Grows a hundred times faster than the actions after it, so when both
+       fit on one line the bar takes the room and the icons stay packed at
+       its end. */
     .ui.table.flatlist > tbody > tr[data-index] > td.flatlist-progress {
-        flex: 1 1 0;
+        flex: 100 1 0;
         min-width: 120px !important;
         order: 5;
         opacity: 1;
         margin-top: 4px;
     }
 
+    /* The row's actions, and a search result's download button: things to
+       tap, so a size up from the small print around them, and not clipped
+       like the rest of the table's cells.
+
+       The line height is the one the rest of the table has (20px over 12.6px
+       text), scaled with the text. The glyphs sit in their boxes by it, and the
+       OneTagger mark's 0.21em drop (Transfers.css) is set against that; left at
+       20px under bigger text, the glyphs ride up past the mark. */
     .ui.table.flatlist > tbody > tr[data-index] > td.flatlist-actions,
     .ui.table.flatlist > tbody > tr[data-index] > td.flatlist-download {
         order: 6;
         margin-left: auto;
         opacity: 1;
-        font-size: 1em;
+        font-size: 1.3em;
+        line-height: calc(20 / 12.6);
+        overflow: visible;
+    }
+
+    /* Where the actions fit beside the progress bar they stay there. Where
+       they do not -- a finished download has up to eight -- they wrap onto a
+       line of their own, grow to the card's full width and spread over it,
+       rather than huddling at the right under the bar. A search result's one
+       download button keeps to the right.
+
+       The icons are a flex row exactly one icon tall, and the glyphs sit low
+       in their 1em boxes: without the padding, which gives the cell the
+       glyphs' full height, centred, their bottoms are cut off. The download
+       button's cell is a line of text, tall enough already. */
+    .ui.table.flatlist > tbody > tr[data-index] > td.flatlist-actions {
+        flex: 1 1 auto;
+        margin-left: 0;
+        padding: 0 0 8px !important;
+    }
+
+    .ui.table.flatlist > tbody > tr[data-index] > td.flatlist-actions > .flatlist-actions-row {
+        justify-content: space-between;
+    }
+
+    /* A taller, slightly wider target than the glyph, without moving it: the
+       padding is taken back by the margin. Half the row's 7px gap either side,
+       so neighbours never overlap, even with eight icons on a 320px screen. */
+    .ui.table.flatlist > tbody > tr[data-index] > td.flatlist-actions > .flatlist-actions-row > *,
+    .ui.table.flatlist > tbody > tr[data-index] > td.flatlist-download > i.icon {
+        box-sizing: content-box;
+        margin: -8px -3px;
+        padding: 8px 3px;
     }
 
     /* A group's header is a card of its own: the name on the first line, the
