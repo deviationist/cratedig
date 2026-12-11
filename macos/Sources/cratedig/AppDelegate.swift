@@ -867,15 +867,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         credits.append(NSAttributedString(
             string: "\n\nIncludes FFmpeg, under the LGPL v2.1 or later.",
             attributes: [.font: NSFont.systemFont(ofSize: 11)]))
-        // the tempo helper, in a build that carries it: its licence, and where it came from (Resources/rbx/SOURCE.txt)
+        // the tempo helper, in a build that carries it: its licence, and where its source is: the "Source: " line of
+        // Resources/rbx/SOURCE.txt (bin/build-rbx-analyze), rbx-sdk's public repository at the tag it was built from
         if Bundle.main.url(forResource: "rbx-analyze", withExtension: nil, subdirectory: "rbx") != nil {
             credits.append(NSAttributedString(
                 string: "\n\nIncludes rbx-analyze, built from rbx-sdk and rbxport, under the GNU GPL v3 or later.",
                 attributes: [.font: NSFont.systemFont(ofSize: 11)]))
+            if let source = Self.helperSource() {
+                credits.append(NSAttributedString(string: " Source: ", attributes: [.font: NSFont.systemFont(ofSize: 11)]))
+                credits.append(NSAttributedString(
+                    string: source.absoluteString,
+                    attributes: [.font: NSFont.systemFont(ofSize: 11), .link: source]))
+            }
         }
 
         NSApp.activate(ignoringOtherApps: true)
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+    }
+
+    /// The helper's source, from the first "Source: https://…" line of its SOURCE.txt; nil where there is none.
+    private static func helperSource() -> URL? {
+        guard let file = Bundle.main.url(forResource: "SOURCE", withExtension: "txt", subdirectory: "rbx"),
+              let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
+        for line in text.split(separator: "\n") where line.hasPrefix("Source: https://") {
+            return URL(string: String(line.dropFirst("Source: ".count)).trimmingCharacters(in: .whitespaces))
+        }
+        return nil
     }
 }
 

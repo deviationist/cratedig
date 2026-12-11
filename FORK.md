@@ -388,6 +388,8 @@ The scripts are listed in [`docs/build.md`](docs/build.md#the-mac-app), and the
 design, the phases and what is still open are in
 [`docs/desktop-app-plan.md`](docs/desktop-app-plan.md), which is the one home
 for them.
+Installing it, for someone who was given the link, is
+[`docs/install-mac.md`](docs/install-mac.md).
 
 ## Building it
 

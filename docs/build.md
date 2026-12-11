@@ -75,10 +75,11 @@ The Mac app (`macos/`) is built from the same server and web UI, by scripts in `
 | ------ | ------------ |
 | `bin/build-ffmpeg-macos` | Builds the LGPL-only `ffmpeg` and `ffprobe` the app carries, for each architecture, and joins them into one universal file each |
 | `bin/publish-macos` | Builds the server for `osx-arm64` and `osx-x64` with the web UI, with the desktop's runtime settings (`-p:CratedigDesktop=true`), into `dist/macos/server/<arch>`. A single-file .NET server cannot be made universal, so the app carries both and starts the one for the Mac it runs on |
-| `bin/build-macos` | Puts `dist/macos/cratedig.app` together from the shell, the server and ffmpeg, and signs it |
+| `bin/build-rbx-analyze` | Builds the tempo helper, `rbx-analyze`, from rbx-sdk at the tag `rbx-sdk.env` pins, for Apple silicon and Intel Macs, with its licence notices and `SOURCE.txt`; `bin/publish-macos` runs it, or takes helpers given with `--rbx-analyze`. See [tempo-helper.md](tempo-helper.md) |
+| `bin/build-macos` | Puts `dist/macos/cratedig.app` together from the shell, the server, ffmpeg and the tempo helper (`--no-tempo` leaves it out), and signs it |
 | `bin/check-macos` | Runs the app's own checks (`macos/Checks`) |
 | `bin/dmg-macos` | Packs the app into a `.dmg` |
-| `bin/release-macos` | Makes a release: the signed app, its `.dmg` and the update feed. The `Mac app` workflow runs it on a `desktop-v<version>` tag |
+| `bin/release-macos` | Makes a release: the signed app with the tempo helper, its `.dmg`, the update feed and the release notes (how to install, the `.dmg`'s SHA-256, and the link to the helper's source). The `Mac app` workflow runs it on a `desktop-v<version>` tag, after building the helper from rbx-sdk at the pinned tag. A published release with the helper needs rbx-sdk's repository public, as that is where its GPL source is offered; `bin/release-macos` checks this and refuses otherwise, while a draft (`desktop-v<version>-test`) goes ahead |
 | `bin/make-release-keys-macos`, `bin/sparkle-tools-macos` | One-off signing and update keys; the update tools, pinned |
 
 What the app is and how it is put together is in [desktop-app-plan.md](desktop-app-plan.md). Each script's header says what it needs and what it makes.

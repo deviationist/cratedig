@@ -4,6 +4,7 @@
 # dist/macos/rbx and bin/build-macos copies it into the app; the Dockerfile's rbx-analyze stage builds the image's.
 #
 #   bin/build-rbx-analyze --print-tag              the pinned rbx-sdk tag (rbx-sdk.env), and nothing else
+#   bin/build-rbx-analyze --print-repo             rbx-sdk's public repository, where the helper's source is offered
 #   bin/build-rbx-analyze --prebuilt FILE          a helper built elsewhere by rbx-sdk's scripts/build-helper.sh (its
 #                                                  CI, or a person's), with FILE.sha256 beside it as that script writes it
 #   bin/build-rbx-analyze [--source DIR]           builds it here with that script: in DIR, an rbx-sdk checkout at the
@@ -16,7 +17,7 @@
 #   --output OUT       where the folder goes; defaults to dist/macos/rbx
 #
 # The notices come from rbx-sdk itself, at the tag, so even a prebuilt helper needs a checkout: --source DIR, or a
-# clone (rbx-sdk is private, so the clone needs read access to it: an SSH key, or RBX_SDK_URL with one of your own).
+# clone (RBX_SDK_URL, by default over SSH, so with a key that can read rbx-sdk; or a URL of your own).
 #
 # The helper is run to check its version line, so a target is laid out only where its binary runs: Apple Silicon on
 # Apple Silicon, Intel Mac on an Intel Mac or under Rosetta 2, Windows in Git Bash on Windows, Linux on Linux of the
@@ -32,6 +33,9 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 pin=$root/rbx-sdk.env
 out=$root/dist/macos/rbx
 url=${RBX_SDK_URL:-git@github.com:deviationist/rbx-sdk.git}
+# where the helper's complete source is offered: rbx-sdk's public repository, at the pinned tag (SOURCE.txt, and
+# bin/release-macos's notes and its check that a published release's source can be reached)
+public_repo=https://github.com/deviationist/rbx-sdk
 # the Mac app's minimum (LSMinimumSystemVersion), as for ffmpeg
 min_macos=${MIN_MACOS:-13.0}
 mode=build
@@ -54,6 +58,10 @@ while test $# -gt 0; do
     --print-tag)
       mode=print-tag
       shift
+      ;;
+    --print-repo)
+      echo "$public_repo"
+      exit 0
       ;;
     --prebuilt)
       [ $# -ge 2 ] || die "--prebuilt needs a file"
@@ -323,6 +331,9 @@ separate program (https://github.com/deviationist/cratedig, docs/tempo-helper.md
 
 Built from rbx-sdk $tag (commit $commit), with the rbl-* crates of rbxport $upstream
 (https://github.com/chrisle/rbxport), unmodified. Cargo.lock lists every Rust crate and version it was built from.
+
+Source: $public_repo/tree/$tag
+(as one archive: $public_repo/archive/refs/tags/$tag.tar.gz)
 
 How: $how.
 

@@ -164,6 +164,13 @@ rm -rf "$app" "$work"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks" "$work"
 
 lipo -create -output "$app/Contents/MacOS/cratedig" "${shells[@]}"
+# SwiftPM adds a search path into the build machine's toolchain (/Library/Developer/... or Xcode's) for Swift's
+# back-deployment libraries. The shell links none of them, and a friend's Mac has no such folder, so it goes; the
+# relative paths and the system's own /usr/lib/swift stay
+for rpath in $(otool -l "$app/Contents/MacOS/cratedig" | awk '/cmd LC_RPATH/ { getline; getline; print $2 }' \
+  | grep -E '^/(Library/Developer|Applications/Xcode)' | sort -u); do
+  install_name_tool -delete_rpath "$rpath" "$app/Contents/MacOS/cratedig" 2> /dev/null
+done
 for arch in "${archs[@]}"; do
   if ! lipo -archs "$products/Sparkle.framework/Versions/B/Sparkle" | tr ' ' '\n' | grep -qx "$arch"; then
     echo "error: Sparkle.framework has no $arch"

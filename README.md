@@ -50,6 +50,8 @@ To build from source without Docker, see [`docs/build.md`](docs/build.md).
 
 cratedig also runs as an app on a Mac, Apple silicon or Intel (macOS 14 or later), for people who want no terminal and no configuration file. It starts the server as a child process under `--profile desktop`, shows the web UI in its own window, and updates itself. It measures each download's BPM where it carries the tempo helper; released builds leave the helper out for now ([`docs/tempo-helper.md`](docs/tempo-helper.md)). A workflow builds a signed `.dmg` and an update feed from tags named `desktop-v<version>`, as releases of this repository; none has been published yet. It is not notarized by Apple, so the first launch needs *Open Anyway* in System Settings. What it is and how it is built: [FORK.md](FORK.md#the-mac-app) and [`docs/desktop-app-plan.md`](docs/desktop-app-plan.md).
 
+To install it, step by step: [`docs/install-mac.md`](docs/install-mac.md).
+
 ## Configuration
 
 [`docs/README.md`](docs/README.md) lists all the documentation. [`docs/config.md`](docs/config.md) is the reference: slskd's own options, plus the ones this fork adds. [`config/slskd.example.yml`](config/slskd.example.yml) is an example configuration file, and [`docs/reverse_proxy.md`](docs/reverse_proxy.md) covers running behind a reverse proxy.

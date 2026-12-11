@@ -22,8 +22,9 @@
 # (rbx-sdk.env) and checked against its checksum. A Mac or Linux cannot run it, so its version line is checked only when
 # this runs on Windows; the server logs that line at start. rbx-sdk's licence notices are the same for every target of a
 # tag, so they are taken from a folder bin/build-rbx-analyze laid out for another target (dist/macos/rbx/<target>, or
-# --rbx-notices DIR). As with the Mac, releases leave the helper out until its source can be offered with them. No
-# installer: that is a later slice (docs/plans/windows-app.md, W8).
+# --rbx-notices DIR); the SOURCE.txt written here points at rbx-sdk's public repository at the tag. Windows builds
+# publish nothing yet, so none carries the helper to anyone else. No installer: that is a later slice
+# (docs/plans/windows-app.md, W8).
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -193,6 +194,8 @@ as a separate program (https://github.com/deviationist/cratedig, docs/tempo-help
 Built from rbx-sdk $tag by rbx-sdk's own scripts/build-helper.sh for that target, and checked by bin/build-windows against
 the .sha256 that script wrote:
 $(cut -d' ' -f1 < "$rbx.sha256")
+
+Source: $(bin/build-rbx-analyze --print-repo)/tree/$tag
 
 Licence: rbx-sdk and rbxport under the GNU GPL version 2 or later (COPYRIGHT, LICENSE.GPL-2.0); the binary links LAME
 (LGPL-3.0), so it is distributed under the GNU GPL version 3 or later (LICENSE.GPL-3.0). Cargo.lock lists every crate.

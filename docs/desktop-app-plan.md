@@ -13,11 +13,12 @@ Status (2026-12-04): Phases 0 to 5 are built.
   (the listening port).
 - **Phase 5** waits for a router that opens the port, a friend's.
 - **Phase 6:** the release workflow is being tried with a draft
-  (`desktop-v0.1.0-test`). The first release will be 0.1.0, but the owner is
-  not shipping yet.
-- **BPM** from the `rbx-analyze` helper is in `main`; releases are built
-  without it (`--no-tempo`) until its source can be offered with it (see
-  Phase 6).
+  (`desktop-v0.1.0-test`). The first release will be 0.1.0, with the tempo
+  helper, after a trial draft with it.
+- **BPM** from the `rbx-analyze` helper is in `main`, and releases carry it
+  from 0.1.0; its source is offered through rbx-sdk's public repository at the
+  pinned tag, so a published release waits for that repository to be public
+  (see Phase 6).
 - **Windows:** the app has its own plan, `docs/plans/windows-app.md`; its
   slices W0 to W7 are built and in `main`.
 - **Intel Macs** (2026-12-06): the app is universal. The shell, ffmpeg and the
@@ -89,7 +90,7 @@ cratedig.app/Contents/
   Resources/ffmpeg/ffprobe
   Resources/rbx/rbx-analyze   the BPM helper (docs/tempo-helper.md), universal, with VERSION, TARGET, its licences and
                               source pointer; laid out by bin/build-rbx-analyze (`bin/build-macos --rbx-analyze <file>`
-                              once per architecture), left out with `--no-tempo`, as releases are for now
+                              once per architecture), left out with `--no-tempo`; releases carry it from 0.1.0
   Resources/LICENSE, NOTICE, ffmpeg licence and source pointer
   Frameworks/Sparkle.framework  updates
 ```
@@ -860,7 +861,14 @@ install.
     download link on the release `desktop-v<version>`;
   - with `--publish` (`--draft`), makes the GitHub Release with `gh`, with short
     install notes for a friend; only from a clean checkout whose tag is on the
-    commit built.
+    commit built. The notes (`dist/macos/release/notes.md`, written on every
+    run) also give the `.dmg`'s SHA-256 with the `shasum -a 256` line to check
+    it, and, with the tempo helper, that the app includes rbx-analyze
+    (GPL-3.0-or-later) with a link to its source at the pinned tag;
+  - with the helper, a published release first checks, without credentials and
+    with a time limit, that rbx-sdk's source archive at the pinned tag can be
+    downloaded from GitHub, and refuses otherwise; a `--draft` goes ahead with
+    a note.
   Tried locally as 0.1.0, without publishing: the keys checked, all tests, the
   certificate's requirement, the strict check in the `.dmg`, and Sparkle's own
   `sign_update --verify` of the signature in the feed.
@@ -878,7 +886,11 @@ install.
   `bin/release-macos --publish`. A tag with anything after the version
   (`desktop-v1.2.0-test`) makes a draft release: the pipeline tried without
   publishing. Actions: `checkout@v7`, `setup-dotnet@v6`, `setup-node@v7` (Node
-  22, as the Docker image), `setup-python@v7` (3.13, for dmgbuild).
+  22, as the Docker image), `setup-python@v7` (3.13, for dmgbuild). Before the
+  keychain, the same job builds the tempo helper for both kinds of Mac from
+  rbx-sdk at the pinned tag (the deploy key in the checkout step only; the
+  Intel one checked under Rosetta 2), and the release takes both:
+  [tempo-helper.md](tempo-helper.md#ci).
 - **Found in the first release:** dmgbuild's `hide_extensions` hides ".app" by
   writing Finder information onto the bundle itself. That is outside the
   signature, so the app in the `.dmg` failed a strict check ("Finder
@@ -898,11 +910,16 @@ install.
    older SDK, which reads `MTAudioProcessingTapCreate`'s tap differently.
 2. **The first release**: 0.1.0 (the owner left the number to Claude), tagged
    `desktop-v0.1.0`, once a trial (`desktop-v0.1.0-test`) has made a draft.
-   Not yet: the owner is not shipping for now (2026-12-04). A release carrying
-   the BPM helper also needs the helper's complete source offered with it (it
-   is GPL-3.0-or-later and its repo is private): its repo published, or a
-   source archive attached to each release, and a `THIRD-PARTY.txt`. Decided
-   when shipping; until then releases are built without it.
+   Decided (2026-12-11): 0.1.0 ships with the BPM helper. Its complete source
+   (GPL-3.0-or-later) is offered through rbx-sdk's repository, which the owner
+   makes public, at the tag `rbx-sdk.env` pins; `SOURCE.txt`, the About window
+   and the release notes link to it, and the notes give the `.dmg`'s SHA-256.
+   The release workflow builds the helper for both kinds of Mac; a published
+   release is refused until the source can be downloaded without credentials,
+   while the trial draft goes ahead (tempo-helper.md, *CI*). Left: the trial
+   draft (`desktop-v0.1.0-test`) with the helper, rbx-sdk made public, then
+   `desktop-v0.1.0`. Later: `THIRD-PARTY.txt`, and the release's security
+   changes (parked).
 3. **Docs:** the README and FORK.md describe the app (pull request 235), and
    the About window has the licence and source link. Still to write: a page on
    installing it for a friend.
@@ -1246,7 +1263,11 @@ project's changes do.
 
 1. ~~Closing the window: keep running in the menu bar or quit?~~ Decided: the
    user's choice, in Settings' General. It keeps running unless turned off.
-2. Oldest macOS version to support: this decides which Macs your friends can use.
+2. ~~Oldest macOS version to support~~ Decided (2026-12-11): macOS 14 (Sonoma),
+   on Apple silicon and Intel. Checked in the built app: every binary's minimum
+   is 14.0 or lower and nothing links outside the bundle. .NET 10 runs on 14,
+   though Microsoft's support matrix no longer tests it there (out of support
+   since 2026-09-14); raising the minimum to 15 would only follow that matrix.
 3. Is a Nicotine+ settings import worth it, or is a four-step setup enough?
 4. ~~**The search's cap of 250 users.**~~ Decided and built, for both profiles
    (in `main`, merged here): no cap on users unless `searches.response_limit` is

@@ -7,6 +7,12 @@ name: Mac app
 #
 # The keys are the repo's secrets, which bin/make-release-keys-macos made: MACOS_SIGNING_P12 (base64) and
 # MACOS_SIGNING_P12_PASSWORD, the certificate; SPARKLE_PRIVATE_KEY, the update key.
+#
+# The app carries the tempo helper, rbx-analyze (docs/tempo-helper.md), built here from rbx-sdk at the tag rbx-sdk.env
+# pins, for Apple Silicon and Intel Macs, before the signing keychain exists and with no secret in its environment.
+# While rbx-sdk is private its checkout needs RBX_SDK_DEPLOY_KEY, a read-only deploy key on it, in that step only; once
+# rbx-sdk is public the secret can be deleted, and the same step checks it out over HTTPS. A published release needs
+# rbx-sdk public (bin/release-macos checks); a draft does not.
 
 on:
   push:
@@ -56,6 +62,48 @@ jobs:
         with:
           python-version: '3.13'
 
+      - name: The pinned rbx-sdk tag
+        id: rbx
+        run: echo "tag=$(bin/build-rbx-analyze --print-tag)" >> "$GITHUB_OUTPUT"
+
+      # the deploy key is used here only, and is gone when the step ends. actions/checkout uses ssh-key only when it is
+      # set: without the secret it fetches over HTTPS with the workflow's own token, which reads a public repository
+      - name: rbx-sdk at the pinned tag
+        uses: actions/checkout@v7
+        with:
+          repository: deviationist/rbx-sdk
+          ref: refs/tags/${{ steps.rbx.outputs.tag }}
+          ssh-key: ${{ secrets.RBX_SDK_DEPLOY_KEY }}
+          persist-credentials: false
+          path: dist/.build/rbx-sdk
+
+      # rustup and a Rust are on the runner image; this installs the toolchain rbx-sdk's rust-toolchain.toml pins, and
+      # the Intel Mac target, which is cross-built on this Apple Silicon runner
+      - name: Rust, as rbx-sdk pins it
+        working-directory: dist/.build/rbx-sdk
+        run: |
+          rustup toolchain install
+          rustup target add x86_64-apple-darwin
+          rustc -vV
+
+      # the Intel Mac helper is run to check it (its click-track test and its version line), here under Rosetta 2,
+      # which the runner image installs. A check that cannot run fails the release; it is never skipped
+      - name: Rosetta 2, for the Intel Mac helper
+        run: |
+          if ! arch -x86_64 /usr/bin/true 2> /dev/null; then
+            sudo softwareupdate --install-rosetta --agree-to-license
+          fi
+          arch -x86_64 /usr/bin/true
+
+      # rbx-sdk's scripts/build-helper.sh, run by the same script a person runs: it checks the checkout, the build's
+      # own click-track test, the .sha256, the architecture and the version line, and lays out the helper with its
+      # notices. No secret is in this step's environment, and the signing keychain does not exist yet
+      - name: Build rbx-analyze
+        run: |
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            bin/build-rbx-analyze --target "$target" --source dist/.build/rbx-sdk --output "$RUNNER_TEMP/rbx/$target"
+          done
+
       - name: Signing keychain
         env:
           P12: ${{ secrets.MACOS_SIGNING_P12 }}
@@ -87,8 +135,7 @@ jobs:
 
           echo "CRATEDIG_SIGN_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
 
-      # without the tempo helper: a release that carries it must also offer its complete source, which cannot be done
-      # while rbx-sdk is private (docs/tempo-helper.md). tempo.yml builds and tests the helper, apart from these keys
+      # with both helpers built above, which bin/publish-macos checks again (--verify) before the app takes them
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -96,7 +143,9 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           DRAFT: ${{ steps.version.outputs.draft }}
         # the tag that started this, so a trial's draft and feed name desktop-v<version>-test, the tag it is on
-        run: bin/release-macos "$VERSION" --publish $DRAFT --tag "$GITHUB_REF_NAME" --no-tempo
+        run: |
+          bin/release-macos "$VERSION" --publish $DRAFT --tag "$GITHUB_REF_NAME" \
+            --rbx-analyze "$RUNNER_TEMP/rbx/aarch64-apple-darwin" --rbx-analyze "$RUNNER_TEMP/rbx/x86_64-apple-darwin"
 
       - name: Remove the signing keychain
         if: always()

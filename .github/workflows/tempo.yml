@@ -7,8 +7,7 @@ name: Tempo helper
 # that one step and nowhere else. The build after it runs with no secret. A pull request from a fork gets no secrets,
 # and this job then fails with one line saying so.
 #
-# It feeds no release: nothing is uploaded, and the release workflow (macos.yml) builds the app without the helper,
-# because a release that carries it must also offer its source.
+# It feeds no release: nothing is uploaded. The release workflow (macos.yml) builds its own helpers the same way.
 
 on:
   workflow_dispatch:

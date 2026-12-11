@@ -21,6 +21,7 @@
 ### [Tempo: the rbx-analyze helper](tempo-helper.md)
 ### [Player analysis provider](player-analysis-provider.md)
 ### [Transfers compare provider](transfers-compare-provider.md)
+### [Installing the Mac app](install-mac.md)
 ### [The Mac app (plan and status)](desktop-app-plan.md)
 
 ## Plans
