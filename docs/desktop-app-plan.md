@@ -1263,7 +1263,11 @@ project's changes do.
 
 1. ~~Closing the window: keep running in the menu bar or quit?~~ Decided: the
    user's choice, in Settings' General. It keeps running unless turned off.
-2. Oldest macOS version to support: this decides which Macs your friends can use.
+2. ~~Oldest macOS version to support~~ Decided (2026-12-11): macOS 14 (Sonoma),
+   on Apple silicon and Intel. Checked in the built app: every binary's minimum
+   is 14.0 or lower and nothing links outside the bundle. .NET 10 runs on 14,
+   though Microsoft's support matrix no longer tests it there (out of support
+   since 2026-09-14); raising the minimum to 15 would only follow that matrix.
 3. Is a Nicotine+ settings import worth it, or is a four-step setup enough?
 4. ~~**The search's cap of 250 users.**~~ Decided and built, for both profiles
    (in `main`, merged here): no cap on users unless `searches.response_limit` is
