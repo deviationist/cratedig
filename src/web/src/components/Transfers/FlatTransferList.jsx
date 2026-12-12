@@ -65,6 +65,7 @@ import withDividers from './withDividers';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useMediaQuery } from 'react-responsive';
 import { Link, useHistory, useLocation } from 'react-router-dom';
 import {
   Button,
@@ -265,6 +266,10 @@ const timingCell = ({ key, now, row }) => {
   );
 };
 
+// the fork's phone layout, the same media query App.css uses
+const PHONE =
+  'only screen and (max-width: 767px), only screen and (max-height: 500px) and (orientation: landscape)';
+
 /**
  * What a selection can be told to do, and only what it can.
  *
@@ -295,6 +300,8 @@ const SelectionActions = ({
   rows,
 }) => {
   const [archiving, setArchiving] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const phone = useMediaQuery({ query: PHONE });
   /*
    * Which actions a selection actually offers, weighed exactly as the card
    * view weighs them -- the flat list showing three buttons that the cards
@@ -343,6 +350,125 @@ const SelectionActions = ({
     setArchiving(false);
   };
 
+  const actions = [
+    allRetryable && (
+      <Button
+        color="green"
+        content="Retry"
+        icon="redo"
+        key="retry"
+        onClick={() => onRetryAll(rows)}
+      />
+    ),
+    anyCancellable && (
+      <Button
+        color="red"
+        content="Cancel"
+        icon="x"
+        key="cancel"
+        onClick={() => onCancelAll(rows)}
+      />
+    ),
+    allRemovable && (
+      <Button
+        color="red"
+        content="Remove"
+        icon="trash alternate"
+        key="remove"
+        onClick={() => onRemoveAll(rows)}
+      />
+    ),
+    // blue and busy-aware, as the card view's is. the same action looking
+    // like a different one is what makes two views feel like two products
+    retrievalEnabled && retrievable.length > 0 && (
+      <Popup
+        content={transfersLibrary.describeRetrieval(retrievable.length)}
+        key="retrieve"
+        position="top right"
+        trigger={
+          <Button
+            color="blue"
+            content="Download"
+            disabled={archiving}
+            icon="download"
+            loading={archiving}
+            onClick={archive}
+          />
+        }
+      />
+    ),
+    shareable.length > 0 && (
+      <Button
+        color="teal"
+        content="Share"
+        icon="share alternate"
+        key="share"
+        onClick={() => onShareRequested(rows)}
+      />
+    ),
+    // the selection here already crosses peers, so it is what is compared
+    onCompareRequested && (
+      <CompareButton
+        key="compare"
+        onCompareRequested={onCompareRequested}
+        ticked={rows}
+      />
+    ),
+    onConvertRequested && rows.some(conversion.isConvertible) && (
+      <ConvertButton
+        key="convert"
+        onConvertRequested={onConvertRequested}
+        rows={rows}
+      />
+    ),
+    onSendRequested && (
+      <SendButton
+        key="send"
+        onSendRequested={onSendRequested}
+        rows={rows}
+      />
+    ),
+  ];
+
+  /*
+   * On a phone the joined group ran past the screen's right edge with three or
+   * more actions. There they are one Actions button, opening the same buttons
+   * one above the other; choosing one closes the menu.
+   */
+  if (phone) {
+    return (
+      <div className="flatlist-bulk">
+        <span>{`${rows.length} selected`}</span>
+        <Popup
+          className="flatlist-bulk-menu"
+          content={
+            <Button.Group
+              fluid
+              onClick={() => setMenuOpen(false)}
+              vertical
+            >
+              {actions.filter(Boolean)}
+            </Button.Group>
+          }
+          on="click"
+          onClose={() => setMenuOpen(false)}
+          onOpen={() => setMenuOpen(true)}
+          open={menuOpen}
+          position="top right"
+          trigger={
+            <Button
+              aria-haspopup="menu"
+              content="Actions"
+              icon="ellipsis vertical"
+              labelPosition="right"
+              size="tiny"
+            />
+          }
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="flatlist-bulk">
       <span>{`${rows.length} selected`}</span>
@@ -354,87 +480,7 @@ const SelectionActions = ({
        * button can look for a `.ui.buttons` to append itself
        * to, with an `.or` before it.
        */}
-      <Button.Group size="tiny">
-        {withDividers([
-          allRetryable && (
-            <Button
-              color="green"
-              content="Retry"
-              icon="redo"
-              key="retry"
-              onClick={() => onRetryAll(rows)}
-            />
-          ),
-          anyCancellable && (
-            <Button
-              color="red"
-              content="Cancel"
-              icon="x"
-              key="cancel"
-              onClick={() => onCancelAll(rows)}
-            />
-          ),
-          allRemovable && (
-            <Button
-              color="red"
-              content="Remove"
-              icon="trash alternate"
-              key="remove"
-              onClick={() => onRemoveAll(rows)}
-            />
-          ),
-          // blue and busy-aware, as the card view's is. the same action looking
-          // like a different one is what makes two views feel like two products
-          retrievalEnabled && retrievable.length > 0 && (
-            <Popup
-              content={transfersLibrary.describeRetrieval(retrievable.length)}
-              key="retrieve"
-              position="top right"
-              trigger={
-                <Button
-                  color="blue"
-                  content="Download"
-                  disabled={archiving}
-                  icon="download"
-                  loading={archiving}
-                  onClick={archive}
-                />
-              }
-            />
-          ),
-          shareable.length > 0 && (
-            <Button
-              color="teal"
-              content="Share"
-              icon="share alternate"
-              key="share"
-              onClick={() => onShareRequested(rows)}
-            />
-          ),
-          // the selection here already crosses peers, so it is what is compared
-          onCompareRequested && (
-            <CompareButton
-              key="compare"
-              onCompareRequested={onCompareRequested}
-              ticked={rows}
-            />
-          ),
-          onConvertRequested && rows.some(conversion.isConvertible) && (
-            <ConvertButton
-              key="convert"
-              onConvertRequested={onConvertRequested}
-              rows={rows}
-            />
-          ),
-          onSendRequested && (
-            <SendButton
-              key="send"
-              onSendRequested={onSendRequested}
-              rows={rows}
-            />
-          ),
-        ])}
-      </Button.Group>
+      <Button.Group size="tiny">{withDividers(actions)}</Button.Group>
     </div>
   );
 };
