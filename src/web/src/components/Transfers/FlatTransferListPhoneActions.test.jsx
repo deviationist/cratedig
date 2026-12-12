@@ -32,7 +32,7 @@ jest.mock('@tanstack/react-virtual', () => ({
  * past the window's edge: one Actions button opening them one above the other.
  */
 
-const transfer = (id) => ({
+const transfer = (id, overrides = {}) => ({
   direction: 'Download',
   filename: `@@a\\Album\\0${id} Track.flac`,
   id,
@@ -40,12 +40,16 @@ const transfer = (id) => ({
   size: 20_000_000,
   state: 'Completed, Succeeded',
   username: 'a',
+  ...overrides,
 });
 
 const users = [
   {
     directories: [
-      { directory: '@@a\\Album', files: [transfer('1'), transfer('2')] },
+      {
+        directory: '@@a\\Album',
+        files: [transfer('1', { bpm: 128 }), transfer('2')],
+      },
     ],
     username: 'a',
   },
@@ -84,6 +88,10 @@ const click = async (element) => {
 };
 
 const menu = () => document.querySelector('.flatlist-bulk-menu');
+
+// a row's tempo cell, by the download's id
+const bpm = (id) =>
+  container.querySelector(`tr[data-id="${id}"] td.flatlist-bpm`);
 
 const actionsButton = () =>
   [...footer.querySelectorAll('button')].find(
@@ -173,5 +181,15 @@ describe('a selection on a phone', () => {
 
     expect(actionsButton()).toBeUndefined();
     expect(footer.textContent).toContain('Remove');
+  });
+
+  it('names the tempo’s unit on a card with a tempo, and not on one without', async () => {
+    expect.hasAssertions();
+    await mount(noop);
+
+    expect(bpm('1').textContent).toBe('128.00 BPM');
+    // no tempo measured or tagged: the card shows nothing, not "BPM" alone
+    expect(bpm('2').textContent).toBe('');
+    expect(bpm('2').querySelector('.flatlist-bpm-unit')).toBeNull();
   });
 });
