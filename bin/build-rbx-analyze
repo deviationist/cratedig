@@ -15,13 +15,16 @@
 #   --target TRIPLE    aarch64-apple-darwin (the default: the Mac app's), x86_64-apple-darwin, x86_64-pc-windows-msvc,
 #                      or for the Docker image x86_64-unknown-linux-gnu or aarch64-unknown-linux-gnu
 #   --output OUT       where the folder goes; defaults to dist/macos/rbx
+#   --run-on-ssh HOST  for x86_64-pc-windows-msvc away from Windows: checks the version line on a Windows machine
+#                      reached over SSH (as ssh takes HOST, landing in PowerShell), by copying the .exe there, running
+#                      it and removing it. CRATEDIG_WINDOWS_SSH does the same when this is not given
 #
 # The notices come from rbx-sdk itself, at the tag, so even a prebuilt helper needs a checkout: --source DIR, or a
 # clone (RBX_SDK_URL, by default over SSH, so with a key that can read rbx-sdk; or a URL of your own).
 #
 # The helper is run to check its version line, so a target is laid out only where its binary runs: Apple Silicon on
-# Apple Silicon, Intel Mac on an Intel Mac or under Rosetta 2, Windows in Git Bash on Windows, Linux on Linux of the
-# same architecture.
+# Apple Silicon, Intel Mac on an Intel Mac or under Rosetta 2, Windows in Git Bash on Windows or on a Windows machine
+# over SSH (--run-on-ssh), Linux on Linux of the same architecture.
 #
 # Refused, with one build-rbx-analyze: line and exit 1: a pin that is not exactly one tag; a checkout whose HEAD is not
 # the tag's commit or whose version is not the tag's; a binary that does not match its .sha256, is named for another
@@ -43,6 +46,7 @@ target=""
 prebuilt=""
 source_dir=""
 verify_dir=""
+ssh_host=${CRATEDIG_WINDOWS_SSH:-}
 
 die() {
   echo "build-rbx-analyze: $*" >&2
@@ -87,6 +91,11 @@ while test $# -gt 0; do
     --output)
       [ $# -ge 2 ] || die "--output needs a folder"
       out=$2
+      shift 2
+      ;;
+    --run-on-ssh)
+      [ $# -ge 2 ] || die "--run-on-ssh needs an SSH host"
+      ssh_host=$2
       shift 2
       ;;
     *)
@@ -146,7 +155,7 @@ use_target() {
       exe=.exe
       case "$system" in
         MINGW* | MSYS* | CYGWIN*) ;;
-        *) runner=none ;;
+        *) if [ -n "$ssh_host" ]; then runner=ssh; else runner=none; fi ;;
       esac
       ;;
     x86_64-unknown-linux-gnu)
@@ -189,12 +198,26 @@ check_architecture() {
   fi
 }
 
+# a Windows helper's version line, from a Windows machine over SSH: copied into the SSH user's folder under a name of
+# its own, run there, and removed whether it ran or not
+version_line_over_ssh() {
+  local binary=$1 remote_name status=0 line
+  remote_name=rbx-analyze-check-$$-$RANDOM.exe
+  scp -q -o BatchMode=yes "$binary" "$ssh_host:$remote_name" >&2 || die "could not copy the helper to $ssh_host"
+  line=$(ssh -o BatchMode=yes "$ssh_host" "& \"\$HOME\\$remote_name\" --version" 2> /dev/null) || status=$?
+  ssh -o BatchMode=yes "$ssh_host" "Remove-Item -LiteralPath \"\$HOME\\$remote_name\"" > /dev/null 2>&1 \
+    || echo "build-rbx-analyze: could not remove $remote_name from $ssh_host's home folder" >&2
+  [ "$status" == 0 ] || return 1
+  echo "$line"
+}
+
 # the helper's version line, checked against the contract's shape and the pin
 version_line() {
   local binary=$1 line
   case "$runner" in
     none) die "a $target helper does not run on this machine, so its version line cannot be checked here; lay it out where it runs (docs/tempo-helper.md, Targets)" ;;
     rosetta) line=$(arch -x86_64 "$binary" --version 2> /dev/null) || die "$binary --version failed under Rosetta 2" ;;
+    ssh) line=$(version_line_over_ssh "$binary") || die "$binary --version failed on $ssh_host" ;;
     *) line=$("$binary" --version 2> /dev/null) || die "$binary --version failed" ;;
   esac
   line=$(echo "$line" | tr -d '\r')

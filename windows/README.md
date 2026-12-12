@@ -11,7 +11,8 @@ adds, is `docs/plans/windows-app.md`. The Mac app it follows is in `macos/`.
 | `Core/` | The logic, with no Windows API in it: `desktop.json` and every Settings choice as the server reads it, the folder rules for sharing and downloads, the Nicotine+ reader, the port checks, the page's messages and navigation rules, the status banner, the router port's state machine and the firewall decision with their wording, the debug bridge, and what decides about notifications, the taskbar number, keeping the PC awake and dragging a download out. Builds and runs on any OS. |
 | `App/` | The app itself (`cratedig.exe`): WPF with WebView2, the first-run setup (`Setup*.cs`) and Settings (`Settings*.cs`), WinForms for the notification area icon, the server's job object, toasts and the other Win32 and WinRT calls. Builds anywhere, runs on Windows 10 and 11 (x64). |
 | `Tests/` | xUnit tests for `Core`, run on any OS. |
-| `Smoke/` | The smoke run CI does on a Windows runner (`.github/workflows/windows.yml`). |
+| `Smoke/` | The smoke run: `smoke.ps1` with `smoke.mjs`, which CI runs on a Windows runner (`.github/workflows/windows.yml`) and `bin/try-windows` on a Windows machine over SSH. |
+| `Build/` | The build image for a Linux build host (`bin/container-windows`). |
 | `app.manifest` | Long paths, per-monitor DPI, Windows 10 and 11. |
 
 ## Build
@@ -25,16 +26,41 @@ bin/build-windows --skip-tests --ffmpeg <folder> \
   --rbx-analyze <rbx-analyze-<version>-x86_64-pc-windows-msvc.exe>
 ```
 
+On a Linux build host with Docker, nothing else is needed: `bin/container-windows`
+runs any command in the build image (`windows/Build/Dockerfile`: the .NET 10
+SDK, Node.js 22, mingw-w64), with the checkout mounted and as the calling
+user. ffmpeg is built once and taken from `dist/windows/ffmpeg` after that,
+while `bin/build-ffmpeg-windows` is unchanged:
+
+```sh
+bin/container-windows dotnet test windows/Tests
+bin/container-windows bin/build-ffmpeg-windows
+bin/container-windows bin/build-windows
+```
+
+The image and the volume that keeps NuGet's and npm's caches are both named
+`cratedig-windows-build`.
+
 `--rbx-analyze` adds the tempo helper, so downloads get their BPM: rbx-sdk's
-Windows build, its `.sha256` beside it (`docs/tempo-helper.md`). Its licence
+Windows build, its `.sha256` beside it (`docs/tempo-helper.md`). Away from
+Windows, lay it out first with its version line checked on a Windows machine
+over SSH, and pass the folder with `--rbx`, which brings its own notices:
+
+```sh
+CRATEDIG_WINDOWS_SSH=<host> bin/build-rbx-analyze --target x86_64-pc-windows-msvc \
+  --prebuilt <rbx-analyze-<version>-x86_64-pc-windows-msvc.exe> --output dist/windows/rbx
+bin/container-windows bin/build-windows --rbx dist/windows/rbx
+```
+ Its licence
 notices come from a folder `bin/build-rbx-analyze` wrote for another target of
 the same tag: `dist/macos/rbx/<target>` when there is one, or
 `--rbx-notices <folder>`. Without the helper the app works, with no BPM.
 
 `--ffmpeg` takes a folder as `bin/build-ffmpeg-windows` makes it (on Linux),
 or the `ffmpeg-windows` artifact of `.github/workflows/ffmpeg-windows.yml`.
-Without it, the script downloads that artifact from the latest successful run
-with `gh`. The app lands in `dist/windows/cratedig/`, zipped beside it as
+Without it, the script takes `dist/windows/ffmpeg` when the current
+`bin/build-ffmpeg-windows` built it (`dist/windows/ffmpeg.built-by`), and
+otherwise downloads that artifact from the latest successful run with `gh`. The app lands in `dist/windows/cratedig/`, zipped beside it as
 `dist/windows/cratedig-win-x64.zip`:
 
 ```
@@ -46,6 +72,26 @@ cratedig/
                       (only with --rbx-analyze)
   LICENSE, NOTICE
 ```
+
+## Try it on a Windows machine
+
+From Linux or a Mac, with a Windows machine reached over SSH (landing in
+PowerShell, someone signed in to its desktop as the same user, Node.js 22 or
+later installed there):
+
+```sh
+CRATEDIG_WINDOWS_SSH=<host> bin/try-windows
+```
+
+It copies `dist/windows/cratedig-win-x64.zip` into a test folder in that
+user's `TEMP`, runs `Smoke/smoke.ps1` there (the app started in the desktop
+session through a scheduled task, as a program started from SSH has no
+desktop), brings the app's logs back into `dist/windows/try/`, and removes the
+task, the processes, the test folder and the firewall rule it added for the
+run's server (so Windows asks nothing on the desktop), then checks none is
+left. `--keep` leaves the test folder; `--clean` removes what earlier runs
+left. The hands-on checks (the firewall prompt, toasts, the notification area,
+drag and drop, sound) stay with a person over remote desktop.
 
 ## Run
 

@@ -10,19 +10,28 @@
 #                         for Windows' firewall prompt
 #     ffmpeg/             ffmpeg.exe and ffprobe.exe with their licences and SOURCE.txt (bin/build-ffmpeg-windows)
 #     rbx/                rbx-analyze.exe, the tempo helper (docs/tempo-helper.md), with its licences and SOURCE.txt;
-#                         only with --rbx-analyze. The app hands it to the server when it is there; without it, no BPM
+#                         only with --rbx-analyze or --rbx. The app hands it to the server when it is there; without it,
+#                         no BPM
 #     LICENSE, NOTICE
 #   dist/windows/cratedig-win-x64.zip   the folder, zipped
 #
 # ffmpeg comes from a folder given with --ffmpeg (the ffmpeg-windows artifact of .github/workflows/ffmpeg-windows.yml,
-# or bin/build-ffmpeg-windows's output); without one, the latest successful run's artifact is downloaded with gh.
+# or bin/build-ffmpeg-windows's output). Without one: dist/windows/ffmpeg, where bin/build-ffmpeg-windows puts it, while
+# its .built-by matches that script; otherwise the latest successful run's artifact is downloaded with gh.
+#
+# On a Linux build host without the .NET SDK and Node.js, run it in the build image: bin/container-windows
+# bin/build-windows.
 #
 # The tempo helper comes with --rbx-analyze: rbx-sdk's build for x86_64-pc-windows-msvc
 # (rbx-analyze-<version>-x86_64-pc-windows-msvc.exe, its .sha256 beside it), named for the pinned rbx-sdk tag
 # (rbx-sdk.env) and checked against its checksum. A Mac or Linux cannot run it, so its version line is checked only when
 # this runs on Windows; the server logs that line at start. rbx-sdk's licence notices are the same for every target of a
 # tag, so they are taken from a folder bin/build-rbx-analyze laid out for another target (dist/macos/rbx/<target>, or
-# --rbx-notices DIR); the SOURCE.txt written here points at rbx-sdk's public repository at the tag. Windows builds
+# --rbx-notices DIR); the SOURCE.txt written here points at rbx-sdk's public repository at the tag.
+#
+# Or with --rbx DIR: the helper as bin/build-rbx-analyze laid it out for x86_64-pc-windows-msvc, its version line
+# checked on Windows (in Git Bash, or from Linux or a Mac on a Windows machine over SSH, --run-on-ssh), with its own
+# notices and SOURCE.txt, taken as they are. Windows builds
 # publish nothing yet, so none carries the helper to anyone else. No installer: that is a later slice
 # (docs/plans/windows-app.md, W8).
 set -euo pipefail
@@ -33,6 +42,7 @@ prebuild=true
 skip_tests=false
 ffmpeg=""
 rbx=""
+rbx_dir=""
 rbx_notices=""
 version=""
 
@@ -44,9 +54,12 @@ while test $# -gt 0; do
       echo '--no-prebuild       skip bin/build (the web UI, and the tests): use the web UI already in src/slskd/wwwroot'
       echo '--skip-tests        passed to bin/build: build the web UI and the server without running their tests'
       echo '--ffmpeg DIR        ffmpeg.exe, ffprobe.exe and their notices, as bin/build-ffmpeg-windows makes them.'
-      echo '                    by default the latest ffmpeg-windows artifact, downloaded with gh'
+      echo '                    by default dist/windows/ffmpeg while bin/build-ffmpeg-windows is unchanged since it'
+      echo '                    built it, else the latest ffmpeg-windows artifact, downloaded with gh'
       echo '--rbx-analyze FILE  the tempo helper: rbx-analyze-<version>-x86_64-pc-windows-msvc.exe, its .sha256 beside it'
       echo '--rbx-notices DIR   rbx-sdk'"'"'s licence notices: a folder bin/build-rbx-analyze wrote. by default dist/macos/rbx/<target>'
+      echo '--rbx DIR           the tempo helper as bin/build-rbx-analyze laid it out for x86_64-pc-windows-msvc, in place'
+      echo '                    of --rbx-analyze: its notices and SOURCE.txt are its own'
       echo '--version           version for the app and the server. defaults to current git tag+SHA'
       echo '--output            defaults to dist/windows'
       exit 0
@@ -69,6 +82,10 @@ while test $# -gt 0; do
       ;;
     --rbx-notices)
       rbx_notices=${2:-}
+      shift 2
+      ;;
+    --rbx)
+      rbx_dir=${2:-}
       shift 2
       ;;
     --version)
@@ -96,7 +113,17 @@ out=$(cd "$out" && pwd)
 app=$out/cratedig
 cd "$root"
 
-# ffmpeg first: a missing one should fail the build before the long part
+# ffmpeg first: a missing one should fail the build before the long part. Without --ffmpeg: the folder
+# bin/build-ffmpeg-windows writes by default, while the script that built it is unchanged; then the latest artifact
+if [ -z "$ffmpeg" ] && [ -f "$root/dist/windows/ffmpeg.built-by" ]; then
+  if command -v sha256sum > /dev/null; then sum=(sha256sum); else sum=(shasum -a 256); fi
+  if [ "$(cat "$root/dist/windows/ffmpeg.built-by")" == "$("${sum[@]}" < bin/build-ffmpeg-windows | cut -d' ' -f1)" ]; then
+    ffmpeg=$root/dist/windows/ffmpeg
+    printf '\n%s\n' "ffmpeg: $ffmpeg, built by the current bin/build-ffmpeg-windows"
+  else
+    echo "ffmpeg: dist/windows/ffmpeg was built by another bin/build-ffmpeg-windows; not taken (run it again)"
+  fi
+fi
 if [ -z "$ffmpeg" ]; then
   command -v gh > /dev/null || { echo "error: give --ffmpeg DIR, or install gh to download the ffmpeg-windows artifact"; exit 1; }
   run=$(gh run list --workflow ffmpeg-windows.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')
@@ -116,6 +143,23 @@ for f in ffmpeg.exe ffprobe.exe SOURCE.txt; do
 done
 
 # the tempo helper, checked before the long part too: named for the pinned tag, and its checksum
+if [ -n "$rbx" ] && [ -n "$rbx_dir" ]; then
+  echo "error: --rbx-analyze or --rbx, not both"
+  exit 1
+fi
+rbx_files=(rbx-analyze.exe COPYRIGHT LICENSE.GPL-2.0 LICENSE.GPL-3.0 Cargo.lock VERSION TARGET SOURCE.txt)
+if [ -n "$rbx_dir" ]; then
+  # a folder bin/build-rbx-analyze wrote, which checked the version line where the helper runs: here, its target, its
+  # files, its checksum and the pin
+  tag=$(bin/build-rbx-analyze --print-tag)
+  [ "$(cat "$rbx_dir/TARGET" 2> /dev/null)" == x86_64-pc-windows-msvc ] || { echo "error: $rbx_dir is not a folder bin/build-rbx-analyze laid out for x86_64-pc-windows-msvc"; exit 1; }
+  for f in "${rbx_files[@]}" rbx-analyze.exe.sha256; do
+    test -s "$rbx_dir/$f" || { echo "error: $rbx_dir/$f is missing"; exit 1; }
+  done
+  if command -v sha256sum > /dev/null; then sum=(sha256sum -c); else sum=(shasum -a 256 -c); fi
+  (cd "$rbx_dir" && "${sum[@]}" rbx-analyze.exe.sha256 > /dev/null) || { echo "error: $rbx_dir/rbx-analyze.exe does not match its .sha256"; exit 1; }
+  grep -q "(rbx-sdk ${tag#v}," "$rbx_dir/VERSION" || { echo "error: $rbx_dir is not rbx-sdk ${tag#v}'s helper: $(cat "$rbx_dir/VERSION")"; exit 1; }
+fi
 if [ -n "$rbx" ]; then
   tag=$(bin/build-rbx-analyze --print-tag)
   name=rbx-analyze-${tag#v}-x86_64-pc-windows-msvc.exe
@@ -181,6 +225,14 @@ dotnet publish windows/App/cratedig.csproj \
 mkdir -p "$app/ffmpeg"
 cp "$ffmpeg"/* "$app/ffmpeg/"
 cp LICENSE NOTICE "$app/"
+
+if [ -n "$rbx_dir" ]; then
+  mkdir -p "$app/rbx"
+  for f in "${rbx_files[@]}"; do
+    cp "$rbx_dir/$f" "$app/rbx/"
+  done
+  echo "tempo helper: $(cat "$rbx_dir/VERSION"), from $rbx_dir"
+fi
 
 if [ -n "$rbx" ]; then
   mkdir -p "$app/rbx"

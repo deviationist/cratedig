@@ -11,7 +11,9 @@
 # (BSD-3-Clause) and zlib (the PNG cover art decoder and compressed headers need it; zlib licence). Nothing else is linked but Windows' own DLLs (kernel32, msvcrt and the like), so the binaries run
 # on any Windows the app supports.
 #
-# Needs on the Ubuntu runner: mingw-w64, make, pkg-config, xz-utils, curl.
+# Needs on the Ubuntu runner: mingw-w64, make, pkg-config, xz-utils, curl, and gcc (the runner has it: ffmpeg builds a
+# few tools for the machine it builds on). On another Linux build host, bin/container-windows runs it in an image
+# that has them. Writes OUT.built-by beside the folder, last.
 set -euo pipefail
 
 FFMPEG_VERSION=9.1
@@ -59,12 +61,15 @@ if [ "$(uname -s)" != Linux ]; then
   exit 1
 fi
 
-for tool in "$TARGET-gcc" "$TARGET-strip" make pkg-config curl xz sha256sum; do
-  command -v "$tool" > /dev/null || { echo "error: $tool is not installed (apt: mingw-w64 make pkg-config xz-utils curl)"; exit 1; }
+for tool in "$TARGET-gcc" "$TARGET-strip" gcc make pkg-config curl xz sha256sum; do
+  command -v "$tool" > /dev/null || { echo "error: $tool is not installed (apt: mingw-w64 gcc make pkg-config xz-utils curl)"; exit 1; }
 done
 
 mkdir -p "$work/download" "$out"
 out=$(cd "$out" && pwd)
+# what the folder was built by, written last: bin/build-windows takes dist/windows/ffmpeg only while it matches this
+# script, so a build that stopped halfway, or one by an older script, is not taken
+rm -f "$out.built-by"
 
 fetch() { # name, url, sha256, file
   if [ ! -f "$4" ]; then
@@ -224,5 +229,7 @@ printf '\n%s\n' "$out"
 ls -la "$out"
 echo "DLLs the binaries import:"
 "$TARGET-objdump" -p "$out/ffmpeg.exe" | sed -n 's/^\s*DLL Name: //p' | sort -u
+
+sha256sum < "$root/bin/build-ffmpeg-windows" | cut -d' ' -f1 > "$out.built-by"
 
 printf '\n%s\n' "ffmpeg built"
