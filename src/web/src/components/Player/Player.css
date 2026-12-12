@@ -1132,6 +1132,27 @@ button.player-cover {
   margin-left: 6px;
 }
 
+/* the problem lanes hang below the waveform, out of the flow, in the room the
+   bar makes for them under its row (--player-hang, lanesHeight in Parts.jsx):
+   every item is centred on the waveform's box, and in the flow each lane made
+   that box taller and pushed the waveform up off the line the rest sits on.
+   The playhead and the cursor reach down through them, as they did */
+.player-wide {
+  padding-bottom: calc(14px + var(--player-hang, 0px));
+}
+
+.player-wide .player-lanes {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+}
+
+.player-wide .player-playhead,
+.player-wide .player-cursor {
+  bottom: calc(-1 * var(--player-hang, 0px));
+}
+
 /* a narrow window: the slider goes, the mute stays. losing fine control is
    survivable; losing the ability to silence it is not */
 @media (max-width: 900px) {
