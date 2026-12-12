@@ -181,6 +181,13 @@ public sealed class Measurer
     /// <summary>Silence this close to either end is how tracks are cut.</summary>
     public const double DropoutEdgeSeconds = 1.0;
 
+    /// <summary>
+    ///     A hole cuts the music off and lets it back in: the music is at <see cref="MusicFloor"/> this close to both
+    ///     sides of it. Silence a fade sinks into is the end of the fade, even with a click after it (a fade-out to
+    ///     -80 dB, then one last tick at -42 dB, read as a 0.19s gap two seconds from the end).
+    /// </summary>
+    public const double DropoutAbruptSeconds = 0.05;
+
     /// <summary>A sample this close to full scale is pinned.</summary>
     public const double ClipThreshold = 32700;
 
@@ -244,7 +251,13 @@ public sealed class Measurer
     private List<(long Start, long End)> ClipRuns { get; } = [];
 
     private long QuietStart { get; set; } = -1;
-    private List<(long Start, long End)> QuietRuns { get; } = [];
+
+    // each silence that could be a hole, with the last frame at music level before it and the first after it (-1 until
+    // the music comes back, if it does)
+    private List<(long Start, long End, long LoudBefore, long LoudAfter)> QuietRuns { get; } = [];
+
+    // the runs in QuietRuns still waiting for the music to come back
+    private List<int> AwaitingLoud { get; } = [];
     private long FirstLoud { get; set; } = -1;
     private long LastLoud { get; set; } = -1;
 
@@ -383,6 +396,13 @@ public sealed class Measurer
             }
 
             LastLoud = n;
+
+            foreach (var index in AwaitingLoud)
+            {
+                QuietRuns[index] = QuietRuns[index] with { LoudAfter = n };
+            }
+
+            AwaitingLoud.Clear();
         }
 
         BitsSeen |= Math.Abs(leftInt) | (Channels > 1 ? Math.Abs(rightInt) : 0);
@@ -552,7 +572,9 @@ public sealed class Measurer
 
         if (seconds >= DropoutMinSeconds && seconds <= DropoutMaxSeconds)
         {
-            QuietRuns.Add((start, end));
+            // LastLoud is still the last frame before the silence: a silent frame is never at music level
+            AwaitingLoud.Add(QuietRuns.Count);
+            QuietRuns.Add((start, end, LastLoud, -1));
         }
     }
 
@@ -607,8 +629,11 @@ public sealed class Measurer
 
         var musicFrom = FirstLoud / (double)Rate;
         var musicTo = (LastLoud + 1) / (double)Rate;
+        var abrupt = (long)Math.Round(DropoutAbruptSeconds * Rate);
 
         return QuietRuns
+            .Where(r => r.LoudBefore >= 0 && r.Start - r.LoudBefore <= abrupt)
+            .Where(r => r.LoudAfter >= 0 && r.LoudAfter - r.End <= abrupt)
             .Select(r => (A: r.Start / (double)Rate, B: r.End / (double)Rate))
             .Where(r => r.A >= DropoutEdgeSeconds && r.B <= total - DropoutEdgeSeconds)
             .Where(r => r.A >= musicFrom && r.B <= musicTo)

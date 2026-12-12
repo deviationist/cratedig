@@ -73,7 +73,7 @@ public partial class BuiltinAnalyser
     ///         A change to the tempo raises <see cref="TempoTool.Version"/> instead, the label's <c>t</c>.
     ///     </para>
     /// </remarks>
-    public const int QualityVersion = 1;
+    public const int QualityVersion = 2;
 
     /// <summary>
     ///     Initializes a new instance of the <see cref="BuiltinAnalyser"/> class.
