@@ -237,7 +237,12 @@ public enum NavigationVerdict
 /// </summary>
 public static class Navigation
 {
-    public static NavigationVerdict Decide(string? address, Uri server)
+    /// <summary>
+    ///     Where <paramref name="address"/> goes: the window's own page or a new window when <paramref name="frame"/> is
+    ///     false, a frame inside the page when it is true. The API's files (<see cref="IsApi"/>) are never the window's
+    ///     page, only a frame's.
+    /// </summary>
+    public static NavigationVerdict Decide(string? address, Uri server, bool frame = false)
     {
         if (address is "about:blank" or "about:srcdoc")
         {
@@ -251,10 +256,24 @@ public static class Navigation
 
         if (IsServer(uri, server))
         {
-            return NavigationVerdict.Allow;
+            return frame || !IsApi(uri) ? NavigationVerdict.Allow : NavigationVerdict.Refuse;
         }
 
         return uri.Scheme is "http" or "https" or "mailto" ? NavigationVerdict.OpenOutside : NavigationVerdict.Refuse;
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="uri"/> is the server's API (<c>/api/...</c>). What it serves came from other users (a
+    ///     download, the cover in a file's tags), so it is never the window's page, which holds the UI's login: opened
+    ///     as one (an image's Open in new window, a link), it would run on the UI's origin. A frame may still load it,
+    ///     as the archive download does. The server answers every path whatever its case, and decodes <c>%61pi</c>
+    ///     before routing, so the test is on the decoded path, in any case. As <c>PageAddress</c> in the Mac app.
+    /// </summary>
+    public static bool IsApi(Uri uri)
+    {
+        var path = Uri.UnescapeDataString(uri.AbsolutePath);
+        var first = path.Split('/', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        return string.Equals(first, "api", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Whether <paramref name="uri"/> is at the server's own address: its scheme, host and port.</summary>

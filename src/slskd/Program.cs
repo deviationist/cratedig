@@ -1232,6 +1232,9 @@ namespace slskd
             // use urlBase. this effectively just removes urlBase from the path before sending it to the next middleware
             app.UsePathBase(urlBase);
 
+            // nothing the API serves (a download, a cover from its tags) runs as a page at the UI's address
+            app.UseApiResponseHeaders();
+
             // rewrite relative html links to ./static or ./favicon.ico to absolute links that include urlBase
             // this is necessary because SPA routers (like React Router) mess with the browser's current address
             app.UseHTMLRewrite("((\\.)?\\/static)", $"{(urlBase == "/" ? string.Empty : urlBase)}/static");

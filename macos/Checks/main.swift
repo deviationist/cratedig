@@ -153,6 +153,28 @@ check(PageSection.sections(from: sent) == [PageSection(title: "Downloads", path:
 check(PageSection.sections(from: "not a list").isEmpty, "anything but a list of sections is none")
 check(PageSection.sections(from: Array(repeating: ["title": "A", "path": "/a"], count: 30)).count == 20, "twenty sections at most")
 
+// MARK: - the API's files are never the window's page
+
+for address in [
+    "http://127.0.0.1:5030/api/v0/player/1/art?ticket=t",
+    "http://127.0.0.1:5030/api",
+    "http://127.0.0.1:5030/API/v0/player/1/art",
+    "http://127.0.0.1:5030/Api/v0/transfers/downloads/u/1/file",
+    "http://127.0.0.1:5030/%61pi/v0/player/1/art",
+    "http://127.0.0.1:5030//api/v0/player/1/art",
+] {
+    check(PageAddress.isAPI(URL(string: address)!), "\(address) is the API's, never the window's page")
+}
+for address in [
+    "http://127.0.0.1:5030/",
+    "http://127.0.0.1:5030/downloads",
+    "http://127.0.0.1:5030/apidocs",
+    "http://127.0.0.1:5030/static/js/main.js",
+    "http://127.0.0.1:5030/searches/api",
+] {
+    check(!PageAddress.isAPI(URL(string: address)!), "\(address) is a page of the UI")
+}
+
 // MARK: - appearance, as the settings file has it
 
 func appearance(_ json: String) -> DesktopSettings.Appearance? {

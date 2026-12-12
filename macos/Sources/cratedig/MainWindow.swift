@@ -747,7 +747,14 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         // the UI, and an empty frame; nothing else runs in this window. A page that is not the UI never shares a
         // window with the UI's login: other sites open in the browser, and anything that is not a web address at all
         // (data:, blob:, file:) is not opened
-        if isOwn(url) || url.absoluteString == "about:blank" || url.absoluteString == "about:srcdoc" {
+        if isOwn(url) {
+            // the API's files are never the window's page, only a frame's (PageAddress)
+            let mainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+            decisionHandler(mainFrame && PageAddress.isAPI(url) ? .cancel : .allow)
+            return
+        }
+
+        if url.absoluteString == "about:blank" || url.absoluteString == "about:srcdoc" {
             decisionHandler(.allow)
             return
         }
@@ -759,7 +766,8 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         decisionHandler(.cancel)
     }
 
-    /// A link that asks for a new window: one of the UI's own pages opens here, anything else in the browser.
+    /// A link that asks for a new window: one of the UI's own pages opens here, anything else in the browser. The
+    /// API's files (an image's Open in New Window) open nowhere (PageAddress).
     func webView(
         _ webView: WKWebView,
         createWebViewWith configuration: WKWebViewConfiguration,
@@ -768,7 +776,9 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     ) -> WKWebView? {
         if let url = navigationAction.request.url {
             if isOwn(url) {
-                webView.load(URLRequest(url: url))
+                if !PageAddress.isAPI(url) {
+                    webView.load(URLRequest(url: url))
+                }
             } else if url.scheme == "https" || url.scheme == "http" || url.scheme == "mailto" {
                 NSWorkspace.shared.open(url)
             }

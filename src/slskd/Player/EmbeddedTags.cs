@@ -86,8 +86,16 @@ public static class EmbeddedTags
     ///     The front cover, or the first picture when none is marked as the front, or null.
     /// </summary>
     /// <remarks>
-    ///     By picture type, because a file can carry a back cover, a disc or a label logo as well, and the first picture
-    ///     is often not the sleeve.
+    ///     <para>
+    ///         By picture type, because a file can carry a back cover, a disc or a label logo as well, and the first
+    ///         picture is often not the sleeve.
+    ///     </para>
+    ///     <para>
+    ///         Only a picture whose bytes are a JPEG, PNG, GIF or WebP counts, and its type is the one its bytes say,
+    ///         never the one the tag declares: the file came from another user, and a "cover" declared as SVG or HTML
+    ///         would be a page with script in it on this server's address, should anyone open it in a window of its
+    ///         own (<see cref="ImageType"/>).
+    ///     </para>
     /// </remarks>
     /// <param name="filename">The file.</param>
     /// <returns>The cover, or null.</returns>
@@ -96,16 +104,25 @@ public static class EmbeddedTags
         try
         {
             using var file = TagLib.File.Create(filename, TagLib.ReadStyle.None);
-            var pictures = file.Tag.Pictures ?? Array.Empty<TagLib.IPicture>();
-            var picture = pictures.FirstOrDefault(p => p.Type == TagLib.PictureType.FrontCover) ?? pictures.FirstOrDefault();
+            var pictures = (file.Tag.Pictures ?? Array.Empty<TagLib.IPicture>())
+                .Where(p => p?.Data is not null && p.Data.Count > 0)
+                .Select(p => (Picture: p, Type: ImageType(p.Data.Data)))
+                .Where(p => p.Type is not null)
+                .ToList();
 
-            if (picture?.Data is null || picture.Data.Count == 0)
+            var (picture, mime) = pictures.FirstOrDefault(p => p.Picture.Type == TagLib.PictureType.FrontCover);
+
+            if (picture is null)
+            {
+                (picture, mime) = pictures.FirstOrDefault();
+            }
+
+            if (picture is null)
             {
                 return null;
             }
 
             var data = picture.Data.Data;
-            var mime = string.IsNullOrWhiteSpace(picture.MimeType) ? Sniff(data) : picture.MimeType;
             var etag = "\"" + Convert.ToHexString(SHA256.HashData(data))[..32].ToLowerInvariant() + "\"";
 
             return new Cover(data, mime, etag);
@@ -116,8 +133,36 @@ public static class EmbeddedTags
         }
     }
 
-    private static string Sniff(byte[] data)
-        => data.Length >= 4 && data[0] == 0x89 && data[1] == 0x50 ? "image/png" : "image/jpeg";
+    /// <summary>
+    ///     The content type of an image a browser shows and never runs, from its first bytes: image/jpeg, image/png,
+    ///     image/gif or image/webp; null for anything else, SVG and HTML included.
+    /// </summary>
+    /// <param name="data">The bytes.</param>
+    /// <returns>The content type, or null.</returns>
+    public static string ImageType(ReadOnlySpan<byte> data)
+    {
+        if (data.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF]))
+        {
+            return "image/jpeg";
+        }
+
+        if (data.StartsWith((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
+        {
+            return "image/png";
+        }
+
+        if (data.StartsWith("GIF87a"u8) || data.StartsWith("GIF89a"u8))
+        {
+            return "image/gif";
+        }
+
+        if (data.Length >= 12 && data.StartsWith("RIFF"u8) && data[8..12].SequenceEqual("WEBP"u8))
+        {
+            return "image/webp";
+        }
+
+        return null;
+    }
 
     private static string NullIfBlank(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

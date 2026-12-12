@@ -271,8 +271,9 @@ public class PlayerController : ControllerBase
     /// <response code="200">The request completed successfully.</response>
     /// <response code="304">The cover has not changed.</response>
     /// <response code="204">
-    ///     The file carries no cover. Not an error -- the player draws an empty frame -- and so not a 404, which a
-    ///     browser logs as a failed request for every track without a sleeve.
+    ///     The file carries no cover, or none that is a JPEG, PNG, GIF or WebP (<see cref="EmbeddedTags.ReadCover"/>).
+    ///     Not an error -- the player draws an empty frame -- and so not a 404, which a browser logs as a failed request
+    ///     for every track without a sleeve.
     /// </response>
     [HttpGet("{id}/art")]
     [AllowAnonymous]
