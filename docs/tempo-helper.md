@@ -31,7 +31,7 @@ image*).
 | The source archive and `--check-source` | Not built: the source is offered through rbx-sdk's public repository instead (*The source archive*) |
 | CI: `tempo.yml`, the helper built from rbx-sdk and the tempo tests run against it | Done |
 | CI: `ci.yml`, every unit test (the player's among them, what `player.yml` was planned for) and the web app's on each pull request | Done |
-| CI: the helper built for both Mac targets in `macos.yml`'s release job | Done |
+| CI: the helper built for both Mac targets in `macos.yml`'s build job | Done |
 | CI: `rbx-analyze.yml`, a helper job of its own in `macos.yml` | Not yet (parked) |
 | Fixtures, `expected-tempo.json`, `bin/tempo-expectations`, the guard | Not yet |
 
@@ -531,8 +531,8 @@ feeds no release.
 **A release** made on the owner's Mac takes the helper built there or by
 rbx-sdk's `helper` workflow ([build.md](build.md#releasing-the-mac-app)). **The
 release workflow**, `.github/workflows/macos.yml`, started by hand, builds the helper itself, in
-its one `release` job on `macos-15` (Apple Silicon), before the signing
-keychain is made:
+its `build` job on `macos-15` (Apple Silicon), which holds no secret (the
+signing keychain and the update key are only in its `release` job):
 
 1. `bin/build-rbx-analyze --print-tag`;
 2. `actions/checkout` of rbx-sdk at that tag into `dist/.build/rbx-sdk`, over
@@ -552,10 +552,11 @@ keychain is made:
    is cross-built, and both of its runs, rbx-sdk's click-track self-check and
    the version line, go through Rosetta 2: a check that cannot run fails the
    release, never skips;
-6. `bin/release-macos … --rbx-analyze $RUNNER_TEMP/rbx/aarch64-apple-darwin
-   --rbx-analyze $RUNNER_TEMP/rbx/x86_64-apple-darwin`, where
-   `bin/publish-macos` checks both folders again (`--verify`) and
-   `bin/build-macos` joins them into the universal file the app carries, and
+6. `bin/release-macos … --step build --rbx-analyze
+   $RUNNER_TEMP/rbx/aarch64-apple-darwin --rbx-analyze
+   $RUNNER_TEMP/rbx/x86_64-apple-darwin`, where `bin/publish-macos` checks both
+   folders again (`--verify`) and `bin/build-macos` joins them into the
+   universal file the app carries. The `release` job's `bin/sign-macos` then
    checks each half of the signed helper (Intel's under Rosetta 2).
 
 A `desktop-v<version>-test` tag makes a draft, which goes ahead while rbx-sdk

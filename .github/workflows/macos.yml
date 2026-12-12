@@ -1,36 +1,48 @@
 name: Mac app
 
 # Makes a release of the Mac app with bin/release-macos: the app signed with the release certificate, its .dmg, and
-# the update feed the app reads, on a GitHub Release. Releases are made on the owner's Mac (docs/build.md, *Releasing
-# the Mac app*); this is the fallback, started by hand on a pushed tag, never by the tag itself:
+# the update feed the app reads, signed with the update key, on a GitHub Release. Releases are made on the owner's Mac
+# (docs/build.md, *Releasing the Mac app*); this is the fallback, started by hand on a pushed tag, never by the tag
+# itself:
 #
 #   gh workflow run macos.yml --ref desktop-v<version>
 #
 # A tag with anything after the version (desktop-v1.2.0-test) makes a draft release instead, seen only by the repo's
 # owners: a way to try all of this without publishing.
 #
+# Two jobs, so that no key is ever in reach of a third-party package:
+#   build    builds the app unsigned (release-macos --step build): npm ci, the web UI, NuGet, the tests, ffmpeg, and
+#            the tempo helper. It holds no secret and can only read the repo; it hands the app on as an artifact
+#   release  signs it, packs the .dmg, signs the update and the feed, and makes the release (release-macos --step
+#            sign, feed, publish). It runs nothing of the build's, and each secret is given only to the step that uses it.
+#            It runs in the environment release, which waits for the owner's approval and takes only desktop-v* tags
+#
 # The keys are the repo's secrets, which bin/make-release-keys-macos made: MACOS_SIGNING_P12 (base64) and
 # MACOS_SIGNING_P12_PASSWORD, the certificate; SPARKLE_PRIVATE_KEY, the update key.
 #
-# The app carries the tempo helper, rbx-analyze (docs/tempo-helper.md), built here from rbx-sdk at the tag rbx-sdk.env
-# pins, for Apple Silicon and Intel Macs, before the signing keychain exists and with no secret in its environment.
-# rbx-sdk is public, so its checkout needs no credential. A published release needs it public (bin/release-macos
-# checks); a draft does not.
+# The app carries the tempo helper, rbx-analyze (docs/tempo-helper.md), built in the build job from rbx-sdk at the tag
+# rbx-sdk.env pins, for Apple Silicon and Intel Macs. rbx-sdk is public, so its checkout needs no credential. A
+# published release needs it public (bin/release-macos checks); a draft does not.
 
 on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: mac-app-release
   cancel-in-progress: false
 
 jobs:
-  release:
+  build:
     runs-on: macos-15
     timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      draft: ${{ steps.version.outputs.draft }}
 
     steps:
       - name: Version
@@ -54,6 +66,7 @@ jobs:
         with:
           # the server's version comes from upstream's tags
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-dotnet@v6
         with:
@@ -62,11 +75,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
-
-      # for dmgbuild (bin/dmg-macos)
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
 
       - name: The pinned rbx-sdk tag
         id: rbx
@@ -100,12 +108,69 @@ jobs:
 
       # rbx-sdk's scripts/build-helper.sh, run by the same script a person runs: it checks the checkout, the build's
       # own click-track test, the .sha256, the architecture and the version line, and lays out the helper with its
-      # notices. No secret is in this step's environment, and the signing keychain does not exist yet
+      # notices
       - name: Build rbx-analyze
         run: |
           for target in aarch64-apple-darwin x86_64-apple-darwin; do
             bin/build-rbx-analyze --target "$target" --source dist/.build/rbx-sdk --output "$RUNNER_TEMP/rbx/$target"
           done
+
+      # with both helpers built above, which bin/publish-macos checks again (--verify) before the app takes them
+      - name: Build, unsigned
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          bin/release-macos "$VERSION" --step build --publish --tag "$GITHUB_REF_NAME" \
+            --rbx-analyze "$RUNNER_TEMP/rbx/aarch64-apple-darwin" --rbx-analyze "$RUNNER_TEMP/rbx/x86_64-apple-darwin"
+
+      # a tar, which keeps the framework's links and the files' modes that the artifact's zip would not
+      - name: Pack the app
+        run: tar -C dist/macos -cf "$RUNNER_TEMP/cratedig-app.tar" cratedig.app
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cratedig-app-unsigned
+          path: ${{ runner.temp }}/cratedig-app.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 30
+    # the GitHub environment release: it waits for the owner's approval, and takes only desktop-v* tags
+    environment: release
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # for dmgbuild (bin/dmg-macos), installed from wheels pinned by hash
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: cratedig-app-unsigned
+          path: ${{ runner.temp }}/app
+
+      - name: Unpack the app
+        run: |
+          mkdir -p dist/macos
+          tar -C dist/macos -xf "$RUNNER_TEMP/app/cratedig-app.tar"
+          test -x dist/macos/cratedig.app/Contents/MacOS/cratedig
+
+      # bin/sign-macos runs each half of the signed tempo helper, the Intel one under Rosetta 2, as the build job did
+      - name: Rosetta 2, for the Intel Mac helper
+        run: |
+          if ! arch -x86_64 /usr/bin/true 2> /dev/null; then
+            sudo softwareupdate --install-rosetta --agree-to-license
+          fi
+          arch -x86_64 /usr/bin/true
 
       - name: Signing keychain
         env:
@@ -116,7 +181,7 @@ jobs:
           password=$(openssl rand -hex 24)
           printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
           security create-keychain -p "$password" "$keychain"
-          security set-keychain-settings -lut 21600 "$keychain"
+          security set-keychain-settings -lut 1800 "$keychain"
           security unlock-keychain -p "$password" "$keychain"
           security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign > /dev/null
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
@@ -138,18 +203,30 @@ jobs:
 
           echo "CRATEDIG_SIGN_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
 
-      # with both helpers built above, which bin/publish-macos checks again (--verify) before the app takes them
-      - name: Release
+      # the certificate from the keychain above; no other secret
+      - name: Sign, and pack the .dmg
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: bin/release-macos "$VERSION" --step sign --publish --tag "$GITHUB_REF_NAME"
+
+      # gone before the update key is in reach
+      - name: Remove the signing keychain
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db"
+
+      - name: Sign the update and the feed
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: bin/release-macos "$VERSION" --step feed --publish --tag "$GITHUB_REF_NAME"
+
+      # the tag that started this, so a trial's draft and feed name desktop-v<version>-test, the tag it is on
+      - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
-          VERSION: ${{ steps.version.outputs.version }}
-          DRAFT: ${{ steps.version.outputs.draft }}
-        # the tag that started this, so a trial's draft and feed name desktop-v<version>-test, the tag it is on
-        run: |
-          bin/release-macos "$VERSION" --publish $DRAFT --tag "$GITHUB_REF_NAME" \
-            --rbx-analyze "$RUNNER_TEMP/rbx/aarch64-apple-darwin" --rbx-analyze "$RUNNER_TEMP/rbx/x86_64-apple-darwin"
+          VERSION: ${{ needs.build.outputs.version }}
+          DRAFT: ${{ needs.build.outputs.draft }}
+        run: bin/release-macos "$VERSION" --step publish --publish $DRAFT --tag "$GITHUB_REF_NAME"
 
-      - name: Remove the signing keychain
+      - name: Remove the signing keychain, if a step before failed
         if: always()
         run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2> /dev/null || true
