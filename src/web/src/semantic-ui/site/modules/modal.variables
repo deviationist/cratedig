@@ -11,3 +11,8 @@
 @actionBackground: var(--smui-modal-background, @white);
 
 @contentBackground: var(--smui-modal-background, @white);
+/* the close button where it sits inside the modal (tablet and phone widths, and
+   wherever a modal is narrower than the window): the header's text colour, so it
+   shows on the dark theme's modal too. Semantic's default is the light theme's
+   near-black text, which all but disappeared on the dark modal */
+@innerCloseColor: var(--smui-modal-color, @textColor);
