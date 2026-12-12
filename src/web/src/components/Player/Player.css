@@ -525,6 +525,19 @@ button.player-cover {
   height: 56px;
 }
 
+/* the mixer-style meter (MixerMeter.jsx) in the wide bar: 70px, taller than
+   the 56px inside the bar's padding. It reaches 7px into the padding above and
+   below, so its twelve rows get the height the bar has without the bar growing
+   to fit them */
+.player-mixer {
+  display: block;
+  flex: none;
+}
+
+.player-mixer[data-shape='bar'] {
+  margin-block: -7px;
+}
+
 .player-volume {
   display: flex;
   flex: none;
@@ -1119,6 +1132,27 @@ button.player-cover {
   margin-left: 6px;
 }
 
+/* the problem lanes hang below the waveform, out of the flow, in the room the
+   bar makes for them under its row (--player-hang, lanesHeight in Parts.jsx):
+   every item is centred on the waveform's box, and in the flow each lane made
+   that box taller and pushed the waveform up off the line the rest sits on.
+   The playhead and the cursor reach down through them, as they did */
+.player-wide {
+  padding-bottom: calc(14px + var(--player-hang, 0px));
+}
+
+.player-wide .player-lanes {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+}
+
+.player-wide .player-playhead,
+.player-wide .player-cursor {
+  bottom: calc(-1 * var(--player-hang, 0px));
+}
+
 /* a narrow window: the slider goes, the mute stays. losing fine control is
    survivable; losing the ability to silence it is not */
 @media (max-width: 900px) {
@@ -1248,6 +1282,50 @@ button.player-cover {
     'prev  clock clock clock next'
     'meter back  play  fwd   vol'
     'tempo tempo tempo tempo tempo';
+}
+
+/* with the mixer-style meter on, its strip lies across the drawer on a row of
+   its own, under the clock it sits beside in the wide bar */
+.player-full.player-has-deck {
+  grid-template-areas:
+    'grab  grab  grab  grab  grab'
+    'down  .     .     set   close'
+    'art   art   art   art   art'
+    'title title title title title'
+    'wave  wave  wave  wave  wave'
+    'prev  clock clock clock next'
+    'deck  deck  deck  deck  deck'
+    'meter back  play  fwd   vol';
+}
+
+.player-full.player-has-deck.player-has-tempo {
+  grid-template-areas:
+    'grab  grab  grab  grab  grab'
+    'down  .     .     set   close'
+    'art   art   art   art   art'
+    'title title title title title'
+    'wave  wave  wave  wave  wave'
+    'prev  clock clock clock next'
+    'deck  deck  deck  deck  deck'
+    'meter back  play  fwd   vol'
+    'tempo tempo tempo tempo tempo';
+}
+
+/* 90% at most, centred, so it does not run edge to edge. min-width 0: a
+   canvas's own minimum is its backing width, which is the device pixels, twice
+   the CSS width on a phone. The print takes the player's dim text colour (read
+   off the canvas) */
+.player-deck {
+  display: flex;
+  grid-area: deck;
+  justify-content: center;
+}
+
+.player-strip {
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 90%;
+  color: var(--player-dim);
 }
 
 .player-tempo-full {

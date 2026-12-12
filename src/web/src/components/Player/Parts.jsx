@@ -91,6 +91,15 @@ export const CoverLightbox = ({ alt, onClose, src }) => (
  * seeks there and opens the findings, because seeking alone leaves "what am I
  * listening for" and explaining alone leaves scrubbing for the moment by hand.
  */
+/*
+ * The strip's height for `count` lanes, in px: the 5px above it, 11 per lane, 3
+ * between. The same numbers as .player-lanes and .player-lane in Player.css --
+ * change one, change both. The wide bar makes this much room under its row,
+ * where the strip hangs below the waveform.
+ */
+export const lanesHeight = (count) =>
+  count > 0 ? 5 + 11 * count + 3 * (count - 1) : 0;
+
 export const Lanes = ({ lanes, onExplain, onSeek }) => {
   if (!lanes.length) {
     return null;
