@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# Signs the Mac app that bin/build-macos put together, innermost first: each binary inside it, then the app around
+# them, every one with the hardened runtime (so macOS refuses DYLD_INSERT_LIBRARIES and other code injected into them).
+# bin/build-macos runs it at its end.
+#
+#   bin/sign-macos [--app <cratedig.app>]     default dist/macos/cratedig.app
+#
+# Signed ad hoc unless CRATEDIG_SIGN_IDENTITY names a code-signing identity (bin/make-release-keys-macos makes one), in
+# the login keychain or in CRATEDIG_SIGN_KEYCHAIN.
+#
+# Entitlements (macos/Entitlements, each file says why): the server's (allow-jit, disable-library-validation) and the
+# app's own (disable-library-validation). The rest get none: ffmpeg, ffprobe and the tempo helper load nothing of their
+# own, and Sparkle's helpers are signed as Sparkle's documentation says, Downloader.xpc keeping its entitlements.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+app=$root/dist/macos/cratedig.app
+
+while test $# -gt 0; do
+  case "$1" in
+    -h|--help)
+      awk 'NR > 1 && !/^#/ { exit } NR > 1' "$0" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    --app)
+      app=${2:-}
+      shift 2
+      ;;
+    *)
+      echo "error: unknown option $1"
+      exit 1
+      ;;
+  esac
+done
+
+if [ "$(uname -s)" != Darwin ]; then
+  echo "error: this signs the Mac app, and runs on a Mac"
+  exit 1
+fi
+
+if [ ! -x "$app/Contents/MacOS/cratedig" ]; then
+  echo "error: no app at $app; run bin/build-macos"
+  exit 1
+fi
+app=$(cd "$app" && pwd)
+
+identity=${CRATEDIG_SIGN_IDENTITY:--}
+sign=(codesign --force --sign "$identity" --options runtime)
+if [ -n "${CRATEDIG_SIGN_KEYCHAIN:-}" ]; then
+  sign+=(--keychain "$CRATEDIG_SIGN_KEYCHAIN")
+fi
+server_entitlements=$root/macos/Entitlements/server.plist
+app_entitlements=$root/macos/Entitlements/app.plist
+plutil -lint "$server_entitlements" "$app_entitlements" > /dev/null
+
+sparkle=$app/Contents/Frameworks/Sparkle.framework
+helper=$app/Contents/Resources/rbx/rbx-analyze
+
+# innermost first: Sparkle's helpers and the framework, as Sparkle's documentation signs them
+"${sign[@]}" "$sparkle/Versions/B/XPCServices/Installer.xpc"
+"${sign[@]}" --preserve-metadata=entitlements "$sparkle/Versions/B/XPCServices/Downloader.xpc"
+"${sign[@]}" "$sparkle/Versions/B/Autoupdate"
+"${sign[@]}" "$sparkle/Versions/B/Updater.app"
+"${sign[@]}" "$sparkle"
+
+"${sign[@]}" "$app/Contents/Resources/ffmpeg/ffmpeg"
+"${sign[@]}" "$app/Contents/Resources/ffmpeg/ffprobe"
+if [ -f "$helper" ]; then
+  "${sign[@]}" "$helper"
+fi
+
+archs=()
+for folder in "$app/Contents/Resources/server"/*/; do
+  arch=$(basename "$folder")
+  archs+=("$arch")
+  for library in "$folder"*.dylib; do
+    if [ -f "$library" ]; then
+      "${sign[@]}" "$library"
+    fi
+  done
+  "${sign[@]}" --entitlements "$server_entitlements" "$folder/slskd"
+done
+if [ ${#archs[@]} -eq 0 ]; then
+  echo "error: no server in $app/Contents/Resources/server"
+  exit 1
+fi
+
+"${sign[@]}" --entitlements "$app_entitlements" "$app/Contents/MacOS/cratedig"
+"${sign[@]}" --entitlements "$app_entitlements" "$app"
+codesign --verify --deep --strict "$app"
+
+# each binary the hardened runtime now covers, and the entitlements it was given, as macOS reads them back
+# (read whole before grep -q, which would otherwise end the pipe early and fail it under pipefail)
+runtime() {
+  local described
+  described=$(codesign -dv "$1" 2>&1)
+  grep -q '^CodeDirectory .*flags=.*runtime' <<< "$described" || { echo "error: $1 is not signed with the hardened runtime"; exit 1; }
+}
+has() { # binary, entitlement
+  local entitlements
+  entitlements=$(codesign -d --entitlements - --xml "$1" 2> /dev/null | plutil -convert json -o - - 2> /dev/null || true)
+  grep -qF "\"$2\":true" <<< "$entitlements" || { echo "error: $1 lacks $2"; exit 1; }
+}
+for binary in "$app" "$app/Contents/MacOS/cratedig" "$sparkle" "$sparkle/Versions/B/Autoupdate" \
+  "$sparkle/Versions/B/Updater.app" "$sparkle/Versions/B/XPCServices/Installer.xpc" \
+  "$sparkle/Versions/B/XPCServices/Downloader.xpc" "$app/Contents/Resources/ffmpeg/ffmpeg" \
+  "$app/Contents/Resources/ffmpeg/ffprobe"; do
+  runtime "$binary"
+done
+has "$app/Contents/MacOS/cratedig" com.apple.security.cs.disable-library-validation
+for arch in "${archs[@]}"; do
+  runtime "$app/Contents/Resources/server/$arch/slskd"
+  has "$app/Contents/Resources/server/$arch/slskd" com.apple.security.cs.allow-jit
+  has "$app/Contents/Resources/server/$arch/slskd" com.apple.security.cs.disable-library-validation
+done
+echo "signed with the hardened runtime ($([ "$identity" == - ] && echo "ad hoc" || echo "identity $identity"))"
+
+# the helper as the server will run it: signed, and still the pinned build, for each architecture this Mac can run
+# (Intel's under Rosetta 2 on Apple Silicon; an Intel Mac cannot run Apple Silicon's)
+if [ -f "$helper" ]; then
+  runtime "$helper"
+  codesign --verify --strict "$helper"
+  for arch in $(lipo -archs "$helper"); do
+    if ! arch "-$arch" /usr/bin/true 2> /dev/null; then
+      echo "tempo helper: $arch not run, this Mac cannot"
+      continue
+    fi
+    if [ "$(arch "-$arch" "$helper" --version)" != "$(cat "$app/Contents/Resources/rbx/VERSION")" ]; then
+      echo "error: the signed helper's version line ($arch) is not the one bin/build-rbx-analyze checked"
+      exit 1
+    fi
+  done
+  echo "tempo helper: $(cat "$app/Contents/Resources/rbx/VERSION") ($(lipo -archs "$helper"))"
+fi

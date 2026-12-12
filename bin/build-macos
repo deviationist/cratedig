@@ -13,9 +13,10 @@
 #                             left out with --no-tempo
 #     Resources/AppIcon.icns, LICENSE, NOTICE
 #
-# Signed ad hoc unless CRATEDIG_SIGN_IDENTITY names a code-signing identity (bin/make-release-keys-macos makes one), in
-# the login keychain or in CRATEDIG_SIGN_KEYCHAIN. A stable identity is what lets macOS see an update as the same app.
-# Either way it is not notarized, so the first launch needs Open Anyway.
+# Signed at the end by bin/sign-macos, with the hardened runtime: ad hoc unless CRATEDIG_SIGN_IDENTITY names a
+# code-signing identity (bin/make-release-keys-macos makes one), in the login keychain or in CRATEDIG_SIGN_KEYCHAIN. A
+# stable identity is what lets macOS see an update as the same app. Either way it is not notarized, so the first launch
+# needs Open Anyway.
 #
 # The updater is built in only when macos/sparkle-public-key.txt holds the public half of the update signing key; a
 # build without it has no updater.
@@ -222,57 +223,11 @@ printf '\n%s\n' "icon"
 swift macos/Tools/AppIcon.swift src/web/public/pwa/icon-512.png "$work/AppIcon.iconset"
 iconutil -c icns -o "$app/Contents/Resources/AppIcon.icns" "$work/AppIcon.iconset"
 
-# innermost first: each binary, then the app around them
+# innermost first, with the hardened runtime; the helper's version is checked there too, once it is signed
 printf '\n%s\n' "sign"
-identity=${CRATEDIG_SIGN_IDENTITY:--}
-sign=(codesign --force --sign "$identity")
-if [ -n "${CRATEDIG_SIGN_KEYCHAIN:-}" ]; then
-  sign+=(--keychain "$CRATEDIG_SIGN_KEYCHAIN")
-fi
+bin/sign-macos --app "$app"
 
-sparkle=$app/Contents/Frameworks/Sparkle.framework
-helper=$app/Contents/Resources/rbx/rbx-analyze
-binaries=(
-  "$sparkle/Versions/B/XPCServices/Installer.xpc"
-  "$sparkle/Versions/B/XPCServices/Downloader.xpc"
-  "$sparkle/Versions/B/Autoupdate"
-  "$sparkle/Versions/B/Updater.app"
-  "$sparkle"
-  "$app/Contents/Resources/ffmpeg/ffmpeg"
-  "$app/Contents/Resources/ffmpeg/ffprobe"
-)
-if [ "$tempo" == true ]; then
-  binaries+=("$helper")
-fi
-for arch in "${archs[@]}"; do
-  binaries+=(
-    "$app/Contents/Resources/server/$arch/libe_sqlite3.dylib"
-    "$app/Contents/Resources/server/$arch/slskd"
-  )
-done
-binaries+=("$app/Contents/MacOS/cratedig")
-for binary in "${binaries[@]}"; do
-  "${sign[@]}" "$binary"
-done
-"${sign[@]}" "$app"
-codesign --verify --deep --strict "$app"
-
-# the helper as the server will run it: signed, and still the pinned build, for each architecture this Mac can run
-# (Intel's under Rosetta 2 on Apple Silicon; an Intel Mac cannot run Apple Silicon's)
-if [ "$tempo" == true ]; then
-  codesign --verify --strict "$helper"
-  for arch in "${archs[@]}"; do
-    if ! arch "-$arch" /usr/bin/true 2> /dev/null; then
-      echo "tempo helper: $arch not run, this Mac cannot"
-      continue
-    fi
-    if [ "$(arch "-$arch" "$helper" --version)" != "$(cat "$app/Contents/Resources/rbx/VERSION")" ]; then
-      echo "error: the signed helper's version line ($arch) is not the one bin/build-rbx-analyze checked"
-      exit 1
-    fi
-  done
-  echo "tempo helper: $(cat "$app/Contents/Resources/rbx/VERSION") ($(lipo -archs "$helper"))"
-else
+if [ "$tempo" != true ]; then
   echo "tempo helper: none (--no-tempo)"
 fi
 
