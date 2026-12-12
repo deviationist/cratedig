@@ -39,7 +39,8 @@ namespace Cratedig.Shell;
 
 /// <summary>
 ///     The notification area icon, Windows' equivalent of the Mac's menu bar item: a click opens the window, and its
-///     menu has the status line, Open, Settings and Quit. Windows 11 puts a new icon in the overflow at first.
+///     menu has the status line, Open, Settings, Network, Check for Updates (an installed copy) and Quit. Windows 11
+///     puts a new icon in the overflow at first.
 /// </summary>
 internal sealed class Tray : IDisposable
 {
@@ -48,6 +49,7 @@ internal sealed class Tray : IDisposable
     private int unread;
     private readonly ToolStripMenuItem router = new(string.Empty) { Enabled = false, Visible = false };
     private readonly ToolStripMenuItem firewall = new(string.Empty) { Enabled = false, Visible = false };
+    private readonly ToolStripMenuItem updates;
 
     public Tray(Action open, Action quit, Action? settings = null)
     {
@@ -66,6 +68,8 @@ internal sealed class Tray : IDisposable
         }
 
         menu.Items.Add(new ToolStripMenuItem("Network…", null, (_, _) => NetworkClicked?.Invoke()));
+        updates = new ToolStripMenuItem("Check for Updates…", null, (_, _) => CheckForUpdatesClicked?.Invoke()) { Visible = false };
+        menu.Items.Add(updates);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Quit cratedig", null, (_, _) => quit()));
 
@@ -112,6 +116,19 @@ internal sealed class Tray : IDisposable
 
     /// <summary>"Network…" in the menu: whether others can connect, and the firewall's fix.</summary>
     public Action? NetworkClicked { get; set; }
+
+    /// <summary>"Check for Updates…" in the menu, shown only where it is set: an installed copy (Updater.cs).</summary>
+    public Action? CheckForUpdatesClicked
+    {
+        get => checkForUpdates;
+        set
+        {
+            checkForUpdates = value;
+            updates.Visible = value is not null;
+        }
+    }
+
+    private Action? checkForUpdates;
 
     private static void Line(ToolStripMenuItem item, string? text)
     {

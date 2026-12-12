@@ -59,6 +59,10 @@ namespace Cratedig.Shell;
 /// <param name="KeepRunningChanged">Whether closing the window leaves the app running: applied as it is chosen too.</param>
 /// <param name="OpenAdvanced">The server's own settings page, in the main window.</param>
 /// <param name="LogOut">Asks, then forgets the account.</param>
+/// <param name="CheckForUpdatesChanged">
+///     Whether the app looks for a new version once a day: applied as it is chosen too. Null where this copy has no
+///     updater (one not installed by Setup.exe), and then General has no Updates section.
+/// </param>
 internal sealed record SettingsHost(
     Paths Paths,
     ServerController Server,
@@ -68,7 +72,8 @@ internal sealed record SettingsHost(
     Action<string> AppearanceChanged,
     Action<bool> KeepRunningChanged,
     Action OpenAdvanced,
-    Action LogOut);
+    Action LogOut,
+    Action<bool>? CheckForUpdatesChanged = null);
 
 /// <summary>
 ///     Settings (Ctrl+comma): the account, what is shared, where downloads go, conversion and the network, a tab each.
@@ -318,6 +323,8 @@ internal sealed partial class SettingsWindow : Window
         if (DesktopSettings.Load(host.Paths.SettingsFile) is { } onDisk)
         {
             next.TrayNoticeShown |= onDisk.TrayNoticeShown;
+            next.SkippedVersion = onDisk.SkippedVersion;
+            next.LastUpdateCheck = onDisk.LastUpdateCheck;
         }
 
         if (!Keep(next))
@@ -403,6 +410,20 @@ internal sealed partial class SettingsWindow : Window
                     host.KeepRunningChanged(on);
                 }),
                 Ui.Explanation("Downloads, uploads and watched searches carry on while the window is closed. Turned off, closing the window quits cratedig.")),
+
+            // whether the app looks for a new version on its own; only an installed copy has an updater
+            host.CheckForUpdatesChanged is { } updatesChanged
+                ? Ui.Section(
+                    "Updates",
+                    Ui.Check("Check for updates automatically", saved.CheckForUpdates, on =>
+                    {
+                        // applied as it is chosen, as keeping running is: nothing the server does
+                        saved.CheckForUpdates = on;
+                        draft.CheckForUpdates = on;
+                        updatesChanged(on);
+                    }),
+                    Ui.Explanation("Once a day cratedig looks for a new version, and asks before installing one. Turned off, Check for Updates in the menu of cratedig’s icon still looks when you ask."))
+                : null,
 
             // how long the lists keep what is finished: only the lists, no file is deleted
             Ui.Section(

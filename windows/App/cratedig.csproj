@@ -30,6 +30,8 @@
   <ItemGroup>
     <!-- Checked on nuget.org 2026-12-06: Microsoft, reserved ID prefix; the version W0's spike measured -->
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+    <!-- Checked on nuget.org 2026-12-12: Velopack Ltd, reserved ID prefix, MIT; the same version as vpk in .config/dotnet-tools.json -->
+    <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>
 
   <ItemGroup>

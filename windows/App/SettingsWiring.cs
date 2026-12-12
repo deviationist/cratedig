@@ -156,7 +156,8 @@ internal sealed partial class AppShell
                 AppearanceChanged: SetAppearance,
                 KeepRunningChanged: SetKeepRunning,
                 OpenAdvanced: OpenAdvanced,
-                LogOut: ConfirmLogOut);
+                LogOut: ConfirmLogOut,
+                CheckForUpdatesChanged: updater is null ? null : SetCheckForUpdates);
 
             var opened = new SettingsWindow(host, settings);
             opened.Closed += (_, _) =>
@@ -227,6 +228,25 @@ internal sealed partial class AppShell
         }
 
         settings.KeepRunning = keep;
+    }
+
+    // ---- updates ----
+
+    private void SetCheckForUpdates(bool check)
+    {
+        // as saved, so only this changes: Settings may hold edits not applied yet
+        var saved = DesktopSettings.Load(paths.SettingsFile) ?? settings.Copy();
+        saved.CheckForUpdates = check;
+        try
+        {
+            saved.Save(paths.SettingsFile);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            ShellLog.Write($"could not keep the choice to check for updates: {e.Message}");
+        }
+
+        settings.CheckForUpdates = check;
     }
 
     // ---- log out ----
