@@ -235,7 +235,7 @@ export const SETTINGS = [
   {
     key: TEMPO_KEY,
     label: 'Tempo control',
-    on: false,
+    on: true,
     why: 'A tempo fader on the bar in a CDJ’s ranges (±6%, ±10%, ±16% and WIDE), with Master Tempo to keep the key, Fixed to play every track at one BPM, and the BPM it plays at where the analysis measured one. The tempo is the track’s own: each new track starts at 0%, unless Fixed is on. Off, every track plays at its own speed.',
   },
   STRETCH_SETTING,

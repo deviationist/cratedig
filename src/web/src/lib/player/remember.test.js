@@ -3,6 +3,7 @@ import {
   FIXED_KEY,
   LAST_KEY,
   MASTER_TEMPO_KEY,
+  MIXER_METER_KEY,
   readFixed,
   readFixedBpm,
   readLast,
@@ -11,6 +12,7 @@ import {
   readVolume,
   setSetting,
   settingOn,
+  SETTINGS,
   TEMPO_KEY,
   TEMPO_RANGE_KEY,
   VOLUME_KEY,
@@ -143,11 +145,34 @@ describe('settings', () => {
     expect(settingOn('slskd-player-meter', storage)).toBe(false);
   });
 
-  it('has the tempo control off until it is switched on', () => {
+  it('has the player’s parts on for a first visit: artwork, meter and its look, cursor, lanes, tempo, Signalsmith', () => {
     const storage = memory();
-    expect(settingOn(TEMPO_KEY, storage)).toBe(false);
-    setSetting(TEMPO_KEY, true, storage);
+    const on = SETTINGS.filter((setting) =>
+      settingOn(setting.key, storage),
+    ).map((setting) => setting.label);
+
+    expect(on).toEqual(
+      expect.arrayContaining([
+        'Album artwork',
+        'Output meter',
+        'Mixer-style meter (LED columns)',
+        'Waveform cursor',
+        'Problem lanes',
+        'Tempo control',
+        // shown and read in a browser only; the Mac app plays every tempo itself
+        'Signalsmith player',
+      ]),
+    );
+  });
+
+  it('has the tempo control and the mixer-style meter on until switched off', () => {
+    const storage = memory();
     expect(settingOn(TEMPO_KEY, storage)).toBe(true);
+    expect(settingOn(MIXER_METER_KEY, storage)).toBe(true);
+    setSetting(TEMPO_KEY, false, storage);
+    setSetting(MIXER_METER_KEY, false, storage);
+    expect(settingOn(TEMPO_KEY, storage)).toBe(false);
+    expect(settingOn(MIXER_METER_KEY, storage)).toBe(false);
   });
 });
 

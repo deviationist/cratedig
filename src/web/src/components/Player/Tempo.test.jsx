@@ -336,12 +336,22 @@ describe('the tempo control on the bar', () => {
   });
 
   describe('behind its setting', () => {
-    it('is off by default: no control, and the track plays at its own speed', async () => {
+    it('is on by default, and the track starts at its own speed', async () => {
       expect.hasAssertions();
       await render();
       await play(0);
 
       expect(container.querySelector('[aria-label="Player"]')).not.toBeNull();
+      expect(button()).not.toBeNull();
+      expect(audio().playbackRate).toBe(1);
+    });
+
+    it('stays off for whoever turned it off', async () => {
+      expect.hasAssertions();
+      localStorage.setItem(TEMPO_KEY, 'off');
+      await render();
+      await play(0);
+
       expect(button()).toBeNull();
       expect(audio().playbackRate).toBe(1);
     });
