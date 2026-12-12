@@ -63,7 +63,13 @@ import {
 } from './TransferList';
 import withDividers from './withDividers';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { useMediaQuery } from 'react-responsive';
 import { Link, useHistory, useLocation } from 'react-router-dom';
@@ -302,6 +308,10 @@ const SelectionActions = ({
   const [archiving, setArchiving] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const phone = useMediaQuery({ query: PHONE });
+  const barRef = useRef(null);
+  // the window width the joined group needed, once it did not fit in it
+  const [needed, setNeeded] = useState(null);
+  const [resizes, setResizes] = useState(0);
   /*
    * Which actions a selection actually offers, weighed exactly as the card
    * view weighs them -- the flat list showing three buttons that the cards
@@ -431,11 +441,49 @@ const SelectionActions = ({
   ];
 
   /*
-   * On a phone the joined group ran past the screen's right edge with three or
-   * more actions. There they are one Actions button, opening the same buttons
-   * one above the other; choosing one closes the menu.
+   * Measured, not set by a width: the room the group has depends on how many
+   * actions there are and on what the footer shows beside it. Whenever the
+   * joined group runs past the window's right edge it gives way to the menu,
+   * and comes back once the window is wide enough for it again. A different
+   * set of actions is measured afresh.
    */
-  if (phone) {
+  const offered = actions
+    .filter(Boolean)
+    .map((action) => action.key)
+    .join(',');
+
+  useLayoutEffect(() => {
+    setNeeded(null);
+  }, [offered]);
+
+  useLayoutEffect(() => {
+    const room = document.documentElement.clientWidth;
+
+    if (needed !== null) {
+      if (room >= needed) setNeeded(null);
+      return;
+    }
+
+    const bar = barRef.current;
+    if (phone || !bar) return;
+
+    const right = bar.getBoundingClientRect().left + bar.scrollWidth;
+    if (right > room + 1) setNeeded(right);
+    // measured again on each resize, and when the count beside the group grows
+  }, [needed, offered, phone, resizes, rows.length]);
+
+  useEffect(() => {
+    const resized = () => setResizes((count) => count + 1);
+    window.addEventListener('resize', resized);
+    return () => window.removeEventListener('resize', resized);
+  }, []);
+
+  /*
+   * On a phone, or wherever the joined group does not fit, it ran past the
+   * screen's right edge. There the actions are one Actions button, opening the
+   * same buttons one above the other; choosing one closes the menu.
+   */
+  if (phone || needed !== null) {
     return (
       <div className="flatlist-bulk">
         <span>{`${rows.length} selected`}</span>
@@ -470,7 +518,10 @@ const SelectionActions = ({
   }
 
   return (
-    <div className="flatlist-bulk">
+    <div
+      className="flatlist-bulk"
+      ref={barRef}
+    >
       <span>{`${rows.length} selected`}</span>
       {/*
        * A Button.Group with the same dividers the card view uses, not
