@@ -204,12 +204,14 @@ const FROM_TAG = 'From the file’s BPM tag';
  */
 const BpmCell = ({ row }) => {
   const fromTag = transfersLibrary.bpmSourceOf(row) === 'tag';
+  const bpm = transfersLibrary.bpmText(row);
 
   return (
     <Table.Cell className="flatlist-bpm">
-      {transfersLibrary.bpmText(row)}
-      {/* shown only on a phone's card, where no column header names the number */}
-      <span className="flatlist-bpm-unit"> BPM</span>
+      {bpm}
+      {/* shown only on a phone's card, where no column header names the
+          number; and only with a number, or the card reads "BPM" on its own */}
+      {bpm && <span className="flatlist-bpm-unit"> BPM</span>}
       {fromTag && (
         <Icon
           aria-label={FROM_TAG}

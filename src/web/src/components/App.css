@@ -1144,14 +1144,29 @@ html.cratedig-header .ui.sidebar.navigation:not([data-fit='icons']) .item {
         font-size: 1em;
     }
 
+    /* The caret, then the name with the whole width left to wrap in; under
+       the name, one line each, the count and what the files share. As a row
+       of flex items the counts never wrapped and took the line, leaving the
+       name a column one letter wide. */
     .ui.table.flatlist > tbody > tr[data-index] .flatlist-group-head {
-        flex-wrap: wrap;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        row-gap: 4px;
+        align-items: baseline;
     }
 
     .ui.table.flatlist > tbody > tr[data-index] .flatlist-group-head .flatlist-name {
-        flex: 1 1 0;
         white-space: normal;
         overflow-wrap: anywhere;
+    }
+
+    .ui.table.flatlist > tbody > tr[data-index] .flatlist-group-head > .flatlist-group-count,
+    .ui.table.flatlist > tbody > tr[data-index] .flatlist-group-head > .flatlist-group-shared,
+    .ui.table.flatlist > tbody > tr[data-index] .flatlist-group-head > .flatlist-group-summary {
+        grid-column: 2;
+        justify-self: start;
+        max-width: 100%;
+        white-space: normal;
     }
 }
 
@@ -1446,6 +1461,49 @@ time {
 
 .ui.table.flatlist > tbody > tr.flatlist-member-last > td {
     border-bottom: 1px solid rgba(33, 133, 208, 0.45) !important;
+}
+
+/* On a phone each row is a card, and a group is a run of cards: the tint and
+   the bar go on the card itself, not its cells -- the cells there are blocks
+   with gaps between them, so a tint per cell came out patchy, and the bar on
+   the checkbox's cell shrank to a corner beside the box. The members' names
+   are not set in: the bar down the whole card says which group they are in,
+   and a name set in alone left the lines under it out of line with it. */
+@media only screen and (max-width: 767px), only screen and (max-height: 500px) and (orientation: landscape) {
+    .ui.table.flatlist > tbody > tr.flatlist-group-row,
+    .ui.table.flatlist > tbody > tr.flatlist-member {
+        box-shadow: inset 4px 0 0 rgb(33, 133, 208);
+    }
+
+    .ui.table.flatlist > tbody > tr.flatlist-group-row {
+        background: rgba(33, 133, 208, 0.14);
+        border-top: 1px solid rgba(33, 133, 208, 0.45);
+    }
+
+    .ui.table.flatlist > tbody > tr.flatlist-member {
+        background: rgba(33, 133, 208, 0.06);
+        box-shadow: inset 4px 0 0 rgba(33, 133, 208, 0.7);
+    }
+
+    .ui.table.flatlist > tbody > tr.flatlist-member-last {
+        border-bottom: 1px solid rgba(33, 133, 208, 0.45);
+    }
+
+    .ui.table.flatlist > tbody > tr.flatlist-group-row > td,
+    .ui.table.flatlist > tbody > tr.flatlist-member > td {
+        border-top: 0 !important;
+        border-bottom: 0 !important;
+        background: transparent !important;
+    }
+
+    .ui.table.flatlist > tbody > tr.flatlist-group-row > td.flatlist-selector,
+    .ui.table.flatlist > tbody > tr.flatlist-member > td.flatlist-selector {
+        box-shadow: none;
+    }
+
+    .ui.table.flatlist > tbody > tr.flatlist-member .flatlist-name {
+        padding-left: 0;
+    }
 }
 
 .flatlist-selector,
