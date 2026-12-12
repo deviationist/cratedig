@@ -1,0 +1,13 @@
+# The ffmpeg build the Windows app ships, pinned: bin/build-windows takes the ffmpeg-windows artifact of a successful
+# run of .github/workflows/ffmpeg-windows.yml on main (a push there, or started by hand on main) only where ffmpeg.exe
+# and ffprobe.exe match the SHA-256 below. Never a pull request's run.
+#
+# To pin a build, after bin/build-ffmpeg-windows changed or to take a newer run:
+#   1. Run the workflow on main (Actions, "ffmpeg for Windows", Run workflow, branch main), or let a push to main run it.
+#   2. Check the run: its commit, its log, and that its "check" job passed.
+#   3. gh run download <run id> --name ffmpeg-windows --dir <an empty folder>
+#   4. In that folder: shasum -a 256 ffmpeg.exe ffprobe.exe (or sha256sum), and put its two lines below, in place of
+#      the old ones, in a commit of their own.
+#
+# No build is pinned yet: until one is, bin/build-windows needs --ffmpeg DIR, or dist/windows/ffmpeg built by the
+# current bin/build-ffmpeg-windows.

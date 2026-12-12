@@ -17,7 +17,10 @@
 #
 # ffmpeg comes from a folder given with --ffmpeg (the ffmpeg-windows artifact of .github/workflows/ffmpeg-windows.yml,
 # or bin/build-ffmpeg-windows's output). Without one: dist/windows/ffmpeg, where bin/build-ffmpeg-windows puts it, while
-# its .built-by matches that script; otherwise the latest successful run's artifact is downloaded with gh.
+# its .built-by matches that script; otherwise the ffmpeg-windows artifact of the newest successful run on main (a push
+# there, or the workflow started by hand on main) is downloaded with gh, never a pull request's, and taken only if
+# ffmpeg.exe and ffprobe.exe match the SHA-256 pinned in windows/ffmpeg-windows.sha256. That file says how to pin a
+# new build.
 #
 # On a Linux build host without the .NET SDK and Node.js, run it in the build image: bin/container-windows
 # bin/build-windows.
@@ -57,7 +60,8 @@ while test $# -gt 0; do
       echo '--skip-tests        passed to bin/build: build the web UI and the server without running their tests'
       echo '--ffmpeg DIR        ffmpeg.exe, ffprobe.exe and their notices, as bin/build-ffmpeg-windows makes them.'
       echo '                    by default dist/windows/ffmpeg while bin/build-ffmpeg-windows is unchanged since it'
-      echo '                    built it, else the latest ffmpeg-windows artifact, downloaded with gh'
+      echo '                    built it, else the ffmpeg-windows artifact of the newest successful run on main,'
+      echo '                    downloaded with gh and checked against windows/ffmpeg-windows.sha256'
       echo '--rbx-analyze FILE  the tempo helper: rbx-analyze-<version>-x86_64-pc-windows-msvc.exe, its .sha256 beside it'
       echo '--rbx-notices DIR   rbx-sdk'"'"'s licence notices: a folder bin/build-rbx-analyze wrote. by default dist/macos/rbx/<target>'
       echo '--rbx DIR           the tempo helper as bin/build-rbx-analyze laid it out for x86_64-pc-windows-msvc, in place'
@@ -139,9 +143,17 @@ if [ -z "$ffmpeg" ] && [ -f "$root/dist/windows/ffmpeg.built-by" ]; then
 fi
 if [ -z "$ffmpeg" ]; then
   command -v gh > /dev/null || { echo "error: give --ffmpeg DIR, or install gh to download the ffmpeg-windows artifact"; exit 1; }
-  run=$(gh run list --workflow ffmpeg-windows.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+  pins=$root/windows/ffmpeg-windows.sha256
+  if ! grep -qE '^[0-9a-f]{64}  ffmpeg\.exe$' "$pins" || ! grep -qE '^[0-9a-f]{64}  ffprobe\.exe$' "$pins"; then
+    echo "error: windows/ffmpeg-windows.sha256 pins no build yet; it says how to pin one, or give --ffmpeg DIR"
+    exit 1
+  fi
+  # a run on main only, of a push there or started by hand: a pull request's run builds whatever the pull request
+  # says, and its artifact is never shipped
+  run=$(gh run list --workflow ffmpeg-windows.yml --branch main --status success --limit 50 --json databaseId,event,headBranch \
+    --jq '[.[] | select(.headBranch == "main" and (.event == "push" or .event == "workflow_dispatch"))][0].databaseId')
   if [ -z "$run" ] || [ "$run" == null ]; then
-    echo "error: no successful ffmpeg-windows run to take ffmpeg from; give --ffmpeg DIR"
+    echo "error: no successful ffmpeg-windows run on main to take ffmpeg from; start the workflow on main, or give --ffmpeg DIR"
     exit 1
   fi
   ffmpeg=$out/ffmpeg-download/$run
@@ -150,6 +162,14 @@ if [ -z "$ffmpeg" ]; then
     rm -rf "$ffmpeg"
     gh run download "$run" --name ffmpeg-windows --dir "$ffmpeg"
   fi
+  # the pinned build, whichever run it came from; checked each time, the folder kept from an earlier build included
+  if command -v sha256sum > /dev/null; then sum=(sha256sum -c); else sum=(shasum -a 256 -c); fi
+  if ! grep -E '^[0-9a-f]{64}  ' "$pins" | (cd "$ffmpeg" && "${sum[@]}" -) > /dev/null; then
+    echo "error: the ffmpeg-windows artifact of run $run does not match windows/ffmpeg-windows.sha256;"
+    echo "if that run is a build of bin/build-ffmpeg-windows you have checked, pin it as that file says"
+    exit 1
+  fi
+  echo "ffmpeg: run $run, matching windows/ffmpeg-windows.sha256"
 fi
 for f in ffmpeg.exe ffprobe.exe SOURCE.txt; do
   test -s "$ffmpeg/$f" || { echo "error: $ffmpeg/$f is missing; --ffmpeg takes what bin/build-ffmpeg-windows makes"; exit 1; }
