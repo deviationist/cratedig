@@ -62,9 +62,24 @@ public static class FileDrag
             return null;
         }
 
-        var file = Resolve(path!, linkTarget);
+        // the folder is the user's own choice, and is looked at first
         var folder = Resolve(root!, linkTarget);
-        if (file is null || folder is null || !IsInside(file, folder))
+        if (folder is null)
+        {
+            return null;
+        }
+
+        // then, before anything on disk is asked about the path: as it reads, it is inside the folder (as chosen, or
+        // where that leads). One elsewhere, another computer's share above all, which Windows would sign in to with the
+        // user's account, is never looked at
+        if (!IsInside(path!, root!) && !IsInside(path!, folder))
+        {
+            return null;
+        }
+
+        // and a link on the way that leads to a share outside the folder is not followed there either
+        var file = Resolve(path!, target => !WindowsPath.IsShareOrDevice(target) || IsInside(target, folder), linkTarget, 0);
+        if (file is null || !IsInside(file, folder))
         {
             return null;
         }
@@ -86,9 +101,9 @@ public static class FileDrag
     ///     above it: where the path really leads. Null for links that go round in circles, or that lead to something
     ///     that is not a whole path.
     /// </summary>
-    public static string? Resolve(string path, Func<string, string?> linkTarget) => Resolve(path, linkTarget, 0);
+    public static string? Resolve(string path, Func<string, string?> linkTarget) => Resolve(path, _ => true, linkTarget, 0);
 
-    private static string? Resolve(string path, Func<string, string?> linkTarget, int depth)
+    private static string? Resolve(string path, Func<string, bool> mayFollow, Func<string, string?> linkTarget, int depth)
     {
         if (depth > 16)
         {
@@ -110,13 +125,13 @@ public static class FileDrag
             var next = (resolved.EndsWith('\\') ? resolved : resolved + "\\") + WindowsPath.LastPart(step);
             if (linkTarget(next) is { } target)
             {
-                if (!WindowsPath.IsFullyQualified(target) || WindowsPath.HasRelativeParts(target))
+                if (!WindowsPath.IsFullyQualified(target) || WindowsPath.HasRelativeParts(target) || !mayFollow(target))
                 {
                     return null;
                 }
 
                 // the target may itself be reached through a link
-                var led = Resolve(target, linkTarget, depth + 1);
+                var led = Resolve(target, mayFollow, linkTarget, depth + 1);
                 if (led is null)
                 {
                     return null;

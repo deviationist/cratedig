@@ -48,14 +48,17 @@ public abstract record FolderTarget(string Path)
     /// <summary>
     ///     What to show for <paramref name="path"/>, which the page sent: nil for a path that is not a whole one, that
     ///     reads other than it leads, or whose folder is gone too. As the Mac's ShowInFinder.swift: only ever shown,
-    ///     never opened, so a path naming a program starts nothing.
+    ///     never opened, so a path naming a program starts nothing. A path on another computer's share, or a device
+    ///     path, is refused before anything on disk is asked, unless it is inside the downloads folder
+    ///     (<see cref="WindowsPath.MayTouch"/>): looking at a share signs in to its computer with the user's account.
     /// </summary>
     /// <param name="path">The path the page sent.</param>
+    /// <param name="downloads">The downloads folder, or null where there is none.</param>
     /// <param name="exists">Whether a file or folder is there.</param>
     /// <param name="isFolder">Whether a folder is there.</param>
-    public static FolderTarget? For(string? path, Func<string, bool> exists, Func<string, bool> isFolder)
+    public static FolderTarget? For(string? path, string? downloads, Func<string, bool> exists, Func<string, bool> isFolder)
     {
-        if (!WindowsPath.IsFullyQualified(path) || WindowsPath.HasRelativeParts(path!))
+        if (!WindowsPath.MayTouch(path, downloads))
         {
             return null;
         }

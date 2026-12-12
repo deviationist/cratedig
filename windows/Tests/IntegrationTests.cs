@@ -217,6 +217,52 @@ public sealed class IntegrationTests
         Assert.Null(Drag(@"D:\Downloads\cratedig\Odd\secret.txt"));
     }
 
+    [Theory]
+    [InlineData(@"\\other-pc\share\x.flac")]
+    [InlineData(@"//other-pc/share/x.flac")]
+    [InlineData(@"\\?\UNC\other-pc\share\x.flac")]
+    [InlineData(@"\\.\pipe\x")]
+    [InlineData(@"\\?\D:\Downloads\cratedig\Album\01 Track.flac")]
+    [InlineData(@"D:\Elsewhere\secret.txt")]
+    public void A_path_outside_the_folder_is_refused_before_anything_on_disk_is_asked(string path)
+    {
+        // a share is signed in to with the user's account as soon as it is looked at: not even a look
+        var asked = new List<string>();
+        var file = FileDrag.For(path, Root, p => { asked.Add(p); return IsFile(p); }, p => { asked.Add(p); return LinkTarget(p); });
+
+        Assert.Null(file);
+        Assert.DoesNotContain(asked, p => p.StartsWith(@"\\", StringComparison.Ordinal) || p.Contains("Elsewhere", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_link_in_the_folder_that_leads_to_a_share_is_not_followed_there()
+    {
+        var asked = new List<string>();
+        var links = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [@"D:\Downloads\cratedig\Remote"] = @"\\other-pc\share",
+        };
+
+        var file = FileDrag.For(
+            @"D:\Downloads\cratedig\Remote\x.flac",
+            Root,
+            p => { asked.Add(p); return true; },
+            p => { asked.Add(p); return links.GetValueOrDefault(p); });
+
+        Assert.Null(file);
+        Assert.DoesNotContain(asked, p => p.StartsWith(@"\\", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_downloads_folder_on_a_share_still_gives_its_own_files()
+    {
+        const string share = @"\\nas\music\cratedig";
+        Assert.Equal(
+            @"\\nas\music\cratedig\Album\01.flac",
+            FileDrag.For(@"\\nas\music\cratedig\Album\01.flac", share, p => p == @"\\nas\music\cratedig\Album\01.flac", _ => null));
+        Assert.Null(FileDrag.For(@"\\nas\other\x.flac", share, _ => true, _ => null));
+    }
+
     [Fact]
     public void A_path_reads_as_inside_a_folder_only_below_it()
     {

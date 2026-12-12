@@ -75,6 +75,46 @@ public static class WindowsPath
     }
 
     /// <summary>
+    ///     Whether <paramref name="path"/> starts with two separators: another computer's share (<c>\\server\share</c>)
+    ///     or a device path (<c>\\?\</c>, <c>\\.\</c>). Windows signs in to a share's computer with the user's account
+    ///     as soon as anything there is looked at, so a path like this from the page is never touched unless it is
+    ///     inside the downloads folder the user chose (<see cref="MayTouch"/>).
+    /// </summary>
+    public static bool IsShareOrDevice(string? path)
+        => path is { Length: >= 2 } && IsSeparator(path[0]) && IsSeparator(path[1]);
+
+    /// <summary>
+    ///     Whether a path the page sent may be looked at on disk at all, before anything else is asked of it: a whole
+    ///     path that reads as it leads, on one of this computer's drives, or on a share only inside
+    ///     <paramref name="downloads"/>, the downloads folder the user chose (which may itself be on a share). Never a
+    ///     device path. Read from the text alone: nothing on disk is asked.
+    /// </summary>
+    /// <param name="path">The path the page sent.</param>
+    /// <param name="downloads">The downloads folder, or null where there is none.</param>
+    public static bool MayTouch(string? path, string? downloads)
+    {
+        if (!IsFullyQualified(path) || HasRelativeParts(path!))
+        {
+            return false;
+        }
+
+        if (!IsShareOrDevice(path))
+        {
+            return true;
+        }
+
+        if (!IsFullyQualified(downloads) || HasRelativeParts(downloads!) || !IsShareOrDevice(downloads))
+        {
+            return false;
+        }
+
+        var inside = Normalize(path!);
+        var around = Normalize(downloads!);
+        return string.Equals(inside, around, StringComparison.OrdinalIgnoreCase)
+            || inside.StartsWith(around.EndsWith('\\') ? around : around + "\\", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     ///     Whether any part of <paramref name="path"/> is <c>.</c> or <c>..</c>: a path that leads somewhere other than
     ///     it reads.
     /// </summary>
