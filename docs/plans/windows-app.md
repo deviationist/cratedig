@@ -493,7 +493,7 @@ an ARM PC.
 
 ## Working from a Linux build host
 
-Planned 2026-12-11. L1 to L5 done 2026-12-12 (*L1, as built* to *L5, as
+Planned 2026-12-11. L1 to L6 done 2026-12-12 (*L1, as built* to *L6, as
 built*, under *Phases*). The Windows app is built, tested, packed and
 released from a Linux build host (x64, Ubuntu or Debian), with a Windows 11
 x64 VM started on demand for whatever has to run on Windows. The owner's Mac
@@ -648,7 +648,8 @@ Mac's pattern (`docs/build.md`, *Releasing the Mac app*). Its steps:
    from Linux*, its version line run on the Windows machine; or `--no-tempo`.
    With `--publish` and the helper, the same check as `bin/release-macos`:
    the tag's source archive downloads without credentials.
-4. **The app**: `bin/build-windows --version <version>`, its tests run.
+4. **The app**: `bin/build-windows --app-version <version>` (through
+   `bin/publish-windows`), its tests run, and `windows/Tests`.
 5. **The previous release's full package**, for the delta: `vpk download
    github --repoUrl <repo> --channel win` (a public repo needs no token).
    None before the first Windows release.
@@ -662,10 +663,16 @@ Mac's pattern (`docs/build.md`, *Releasing the Mac app*). Its steps:
    Mac's (`gh release view --json body`, then `gh release edit
    --notes-file`): installing, SmartScreen's *More info* and *Run anyway*,
    `Setup.exe`'s SHA-256, and the helper's source with it.
-8. **Upload**: `gh release upload desktop-v<version>` with every file `vpk`
-   wrote, names unchanged, as `GithubSource` finds them by name. `gh` uses the
-   owner's own sign-in; no token is written anywhere. (`vpk upload github
-   --merge` does the same but needs the token passed to it.)
+8. **Upload**: `gh release upload desktop-v<version>` with the files `vpk`
+   lists in `assets.win.json` (`Setup.exe`, the full and delta packages),
+   names unchanged, as `GithubSource` finds them by name, and
+   `releases.win.json` naming this version's packages only: `GithubSource`
+   reads every public release's feed and downloads a package from the release
+   whose feed named it, so the previous version's full package, downloaded for
+   the delta, stays on its own release. This is what `vpk upload github`
+   uploads, less the legacy `RELEASES` file, which only Squirrel-era installs
+   read. `gh` uses the owner's own sign-in; no token is written anywhere.
+   (`vpk upload github --merge` needs the token passed to it.)
 
 **One release from two machines**, in this order:
 
@@ -982,8 +989,65 @@ W9 follows as planned, on a friend's PC.
     "You have the newest version". Settings' General showed *Updates*, and
     turning it off was saved at once (`checkForUpdates` false).
 - **Not checked yet**: an update from GitHub itself, which needs two public
-  releases with Windows packages (L7 and the release after it), and the
-  release notes under "Show details" (L6 packs them).
+  releases with Windows packages (L7 and the release after it). The release
+  notes under "Show details" were checked in L6.
+
+#### L6, as built
+
+- **`bin/release-windows <version>`**, on the build host, with the build and
+  the packing in the build image (or without it where the .NET SDK and
+  Node.js are installed), `gh` and SSH on the host. It must be told about the
+  helper: `--rbx DIR` (laid out by `bin/build-rbx-analyze`, *L3, as built*),
+  `--rbx-analyze FILE` (laid out first, its version line run on the Windows
+  machine) or `--no-tempo`; which build a release carries is still open
+  question 10. Its steps are those of *Releasing*: ffmpeg kept while its
+  script is unchanged, the previous release's full package (`vpk download
+  github`, which finds none and goes on while no release has Windows
+  packages), `windows/Tests`, `bin/publish-windows` (with `bin/build`'s
+  tests), checks of what `vpk` wrote, and the notes. With `--publish` it
+  uploads to the draft and puts the Windows part of the notes between
+  `<!-- windows -->` markers, after the Mac's part or in place of an earlier
+  run's.
+- **`--publish` only adds to a draft**: it refuses a release that is not
+  there or not a draft, a checkout not clean or not on the tag, and with the
+  helper an rbx-sdk tag whose source archive does not download without
+  credentials (a trial tag goes ahead with a note). Where the draft has no
+  `appcast.xml` it warns that publishing it so would leave the Mac app without
+  updates; whether a release may carry one platform only is still open
+  question 11, so it warns and does not refuse. The repository comes from
+  `UpdateFeed.Repository`, so `gh` is given `-R` and never picks another
+  remote (in a clone with upstream's remote, `gh` alone picked upstream's).
+- **`bin/publish-windows --notes FILE`**: what changed, packed with
+  `--releaseNotes` into the packages and the feed (`NotesMarkdown`). The
+  update dialog shows it as written, so it is plain text; a list of `- `
+  lines reads well.
+- **Checked on 2026-12-12**, without `--publish`:
+  `bin/release-windows 0.1.4 --rbx dist/windows/rbx --notes FILE --tag
+  desktop-v0.1.4-test` built, tested (`windows/Tests` and `bin/build`'s) and
+  packed 0.1.4 with the helper: `Setup.exe` 160.8 MB, the full package
+  153.3 MB, `releases.win.json` naming that package with its notes, no delta
+  (no Windows release yet). The notes for the release page are as *Releasing*
+  step 7 says. On the VM, 0.1.4 installed and offered 0.1.5 from a feed
+  whose 0.1.5 carried the same notes: "Show details" showed them under the
+  installed version's line.
+- **The trial on GitHub, 2026-12-12**, as the owner chose: the tag
+  `desktop-v0.1.4-test` on the branch's commit, and a stand-in for the Mac's
+  draft made with `gh` (notes only, no Mac files, no Mac needed). Then
+  `bin/release-windows 0.1.4 --publish --rbx dist/windows/rbx --notes FILE
+  --tag desktop-v0.1.4-test`: it warned that the draft had no `appcast.xml`,
+  found the helper's source public, built, and uploaded `Setup.exe`, the full
+  package and `releases.win.json` to the draft, which stayed a draft. Its
+  notes had the stand-in's part first and the Windows part after it between
+  the markers; taking that part out again (as a second run does) left the
+  stand-in's part as it was. The draft's `Setup.exe`, downloaded with `gh
+  release download` (*Releasing the Windows app*, step 5), had the SHA-256
+  the notes give. Nothing was public: the release's public address for
+  `releases.win.json` gave 404, and the latest release stayed 0.1.3. The
+  draft and the tag were deleted afterwards (`gh release delete
+  --cleanup-tag`, `git tag -d`).
+- **Not checked with the real Mac half**: both platforms' files on one draft
+  (`appcast.xml` beside the Windows files). Each half uploads under its own
+  names, so they do not touch; L7 is the first release with both.
 
 ## Third-party pieces
 
@@ -1540,7 +1604,8 @@ What the slice decided beyond the tables and the notes:
 ### W8: packaging, updates and releases
 
 Branch `feat/windows-release`. **M.** After W4; finished after W5 to W7.
-L4 and L5 done 2026-12-12 (the installer, updates); L6 and L7 to come. Done from the Linux
+L4 to L6 done 2026-12-12 (the installer, updates, the release script); L7
+to come. Done from the Linux
 build host, as phases L4 to L7 of *Working from a Linux build host*, after L1
 to L3.
 
