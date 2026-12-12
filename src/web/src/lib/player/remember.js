@@ -23,6 +23,7 @@ import { DEFAULT_RANGE, isRange, MAX_SPAN, parseBpm } from './tempoControl';
 
 export const LAST_KEY = 'slskd-player-last';
 export const AUTOPLAY_KEY = 'slskd-player-autoplay';
+export const MIXER_METER_KEY = 'slskd-player-meter-mixer';
 export const VOLUME_KEY = 'slskd-player-volume';
 export const TEMPO_KEY = 'slskd-player-tempo-control';
 export const TEMPO_RANGE_KEY = 'slskd-player-tempo-range';
@@ -199,7 +200,13 @@ export const SETTINGS = [
     key: 'slskd-player-meter',
     label: 'Output meter',
     on: true,
-    why: 'The stereo ladder beside the clock, with the clip light above it. Its red zone means loud; whether the file itself clips is the analysis’s answer, not the meter’s.',
+    why: 'The stereo level beside the clock, with the clip light above it. Its red means loud; whether the file itself clips is the analysis’s answer, not the meter’s.',
+  },
+  {
+    key: MIXER_METER_KEY,
+    label: 'Mixer-style meter (LED columns)',
+    on: true,
+    why: 'Drawn while Output meter is on. The meter as a club mixer’s master section: two LED columns, 0 on its scale at −12 dBFS so the top mark is full scale, falling back as a peak meter does. In the drawer on a phone it lies across the width, its marks printed above it. Off, the meter is the ladder with its peak-hold lines.',
   },
   {
     key: 'slskd-player-cursor',

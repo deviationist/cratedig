@@ -15,6 +15,7 @@ import {
   laneAt,
   METER_FLOOR,
 } from '../../lib/player/meter';
+import { MIXER_METER_KEY } from '../../lib/player/remember';
 import { direction, signed, tempoChanges } from '../../lib/player/tempoControl';
 import {
   clock,
@@ -47,6 +48,7 @@ import {
   VolumeIcon,
   VolumeOffIcon,
 } from './Icons';
+import MixerMeter from './MixerMeter';
 import {
   CloseButton,
   Cover,
@@ -444,6 +446,8 @@ const Bar = ({ player }) => {
   const around = player.around();
   const artworkOn = useSetting('slskd-player-artwork');
   const meterOn = useSetting('slskd-player-meter');
+  // the meter's look: a club mixer's LED columns, or the ladder
+  const mixerOn = useSetting(MIXER_METER_KEY);
   const cursorOn = useSetting('slskd-player-cursor');
   const lanesOn = useSetting('slskd-player-lanes');
   const volumeOn = useSetting('slskd-player-volume-control');
@@ -1103,14 +1107,38 @@ const Bar = ({ player }) => {
     </div>
   );
 
-  const meterCanvas = meterOn && (
-    <canvas
-      aria-hidden="true"
-      className="player-meter"
-      height={56}
-      ref={meter}
-      title="Bars: the level of the stream you are hearing (red means loud, not clipping — a lossy decode overshoots). Light: whether the file itself clips — dark none, dim somewhere, bright here."
-      width={34}
+  // the meter beside the clock: in the drawer only the ladder stands there, the
+  // mixer's strip lying across the drawer on a row of its own under the clock
+  const meterCanvas = (shape) =>
+    meterOn &&
+    (mixerOn ? (
+      shape === 'wide' && (
+        <MixerMeter
+          clipAt={clipAt}
+          clipLane={clipLane}
+          levels={levels}
+          live={playing}
+          shape="bar"
+        />
+      )
+    ) : (
+      <canvas
+        aria-hidden="true"
+        className="player-meter"
+        height={56}
+        ref={meter}
+        title="Bars: the level of the stream you are hearing (red means loud, not clipping — a lossy decode overshoots). Light: whether the file itself clips — dark none, dim somewhere, bright here."
+        width={34}
+      />
+    ));
+
+  const strip = meterOn && mixerOn && (
+    <MixerMeter
+      clipAt={clipAt}
+      clipLane={clipLane}
+      levels={levels}
+      live={playing}
+      shape="strip"
     />
   );
 
@@ -1169,7 +1197,7 @@ const Bar = ({ player }) => {
       >
         {leading('wide')}
         {waveform}
-        {meterCanvas}
+        {meterCanvas('wide')}
         {theClock}
         {tempoControl('wide')}
         {volume}
@@ -1291,7 +1319,7 @@ const Bar = ({ player }) => {
       />
       <div
         aria-label="Player"
-        className={`player player-full${tempoShown ? ' player-has-tempo' : ''}${folding ? ' player-folding' : ''}${dragY !== null && !folding ? ' player-dragging' : ''}`}
+        className={`player player-full${tempoShown ? ' player-has-tempo' : ''}${strip ? ' player-has-deck' : ''}${folding ? ' player-folding' : ''}${dragY !== null && !folding ? ' player-dragging' : ''}`}
         // a drawer comes down the way it went up -- from the top of its content
         // only, and not across the waveform, where a drag aims at a place
         onTouchCancel={() => {
@@ -1367,7 +1395,8 @@ const Bar = ({ player }) => {
         {step('previous')}
         {theClock}
         {step('next')}
-        {meterCanvas || <span className="player-meter-space" />}
+        {meterCanvas('full') || <span className="player-meter-space" />}
+        {strip && <div className="player-deck">{strip}</div>}
         <button
           aria-label={`Back ${SEEK_STEP} seconds`}
           className="player-skip player-back"
