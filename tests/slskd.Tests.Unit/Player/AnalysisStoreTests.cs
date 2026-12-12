@@ -175,15 +175,17 @@ public sealed class AnalysisStoreTests : IDisposable
         // rather than when the first new answer happens to arrive
         var provider = Download();
         var older = Download();
+        var previous = Download();
         var current = Download();
         var store = Store();
         store.Save(provider, Document("abc-v6", "analysis-v6"));
         store.Save(older, Document("abc-slskd-v0", "slskd-v0"));
-        store.Save(current, Document("def-cratedig-v1", "cratedig-v1"));
+        store.Save(previous, Document("abc-cratedig-v1", "cratedig-v1"));
+        store.Save(current, Document("def-cratedig-v2", "cratedig-v2"));
 
         var builtin = Store(source: "builtin");
 
-        Assert.Equal([current], builtin.VerdictsOf([provider, older, current]).Keys);
+        Assert.Equal([current], builtin.VerdictsOf([provider, older, previous, current]).Keys);
         Assert.False(builtin.TryGet(provider, out _));
     }
 
@@ -197,8 +199,8 @@ public sealed class AnalysisStoreTests : IDisposable
         var tempo = Download();
         var store = Store();
         store.Save(old, Document("abc-slskd-v1", "slskd-v1"));
-        store.Save(quality, Document("abc-cratedig-v1", "cratedig-v1"));
-        store.Save(tempo, Document("def-cratedig-v1+t1", "cratedig-v1+t1"));
+        store.Save(quality, Document("abc-cratedig-v2", "cratedig-v2"));
+        store.Save(tempo, Document("def-cratedig-v2+t1", "cratedig-v2+t1"));
 
         var builtin = Store(source: "builtin", tempo: new FakeTempoTool([]) { IsAvailable = true });
 
@@ -211,7 +213,7 @@ public sealed class AnalysisStoreTests : IDisposable
         var helper = new FakeTempoTool([]) { IsAvailable = true };
         var store = Store(source: "builtin", tempo: helper);
         var first = Download();
-        store.Save(first, Document("abc-cratedig-v1+t1", "cratedig-v1+t1"));
+        store.Save(first, Document("abc-cratedig-v2+t1", "cratedig-v2+t1"));
         Assert.Equal(1, store.Count);
 
         // the helper is gone after a setting change: what it labelled is no longer the analyser's answer
@@ -219,7 +221,7 @@ public sealed class AnalysisStoreTests : IDisposable
         Assert.Equal(0, store.Count);
 
         var second = Download();
-        store.Save(second, Document("def-cratedig-v1", "cratedig-v1"));
+        store.Save(second, Document("def-cratedig-v2", "cratedig-v2"));
 
         helper.IsAvailable = true;
         Assert.Empty(store.VerdictsOf([first, second]));
@@ -336,7 +338,7 @@ public sealed class AnalysisStoreTests : IDisposable
         var helper = new FakeTempoTool(calls) { IsAvailable = true, Tempo = new Tempo(140.0, true, 0.9, []) };
         var download = Download();
         var store = Store(source: "builtin", tempo: helper);
-        store.Save(download, Document("abc-cratedig-v1+t1", "cratedig-v1+t1", tempo: new { bpm = 128.0, constant = true }));
+        store.Save(download, Document("abc-cratedig-v2+t1", "cratedig-v2+t1", tempo: new { bpm = 128.0, constant = true }));
 
         // an analysed download, one never analysed, and a repeat: only what is stored is read
         Assert.Equal(128.0, store.TempoOf([download, Download()])[download].Bpm);

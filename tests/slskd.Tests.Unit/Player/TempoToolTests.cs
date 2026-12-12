@@ -191,7 +191,7 @@ public sealed class TempoToolTests : IDisposable
 
         Assert.False(tool.Available);
         Assert.Null(await tool.MeasureAsync(Path.Combine(Temp, "a.flac")));
-        Assert.Equal("cratedig-v1", new BuiltinAnalyser(new FakeMediaTool(), tool).Version);
+        Assert.Equal("cratedig-v2", new BuiltinAnalyser(new FakeMediaTool(), tool).Version);
     }
 
     [Fact]
@@ -206,7 +206,7 @@ public sealed class TempoToolTests : IDisposable
         using var provider = services.BuildServiceProvider();
         var analyser = provider.GetRequiredService<BuiltinAnalyser>();
 
-        Assert.Equal("cratedig-v1", analyser.Version);
+        Assert.Equal("cratedig-v2", analyser.Version);
     }
 
     [Fact]
@@ -233,7 +233,7 @@ public sealed class TempoToolTests : IDisposable
         var tool = new TempoTool(Options(helper: Fake("exit 0")));
 
         Assert.True(tool.Available);
-        Assert.Equal("cratedig-v1+t1", new BuiltinAnalyser(new FakeMediaTool(), tool).Version);
+        Assert.Equal("cratedig-v2+t1", new BuiltinAnalyser(new FakeMediaTool(), tool).Version);
     }
 
     [Theory]
@@ -251,7 +251,7 @@ public sealed class TempoToolTests : IDisposable
         var tool = new TempoTool(Options(helper: Fake("exit 0", version)));
 
         Assert.False(tool.Available);
-        Assert.Equal("cratedig-v1", new BuiltinAnalyser(new FakeMediaTool(), tool).Version);
+        Assert.Equal("cratedig-v2", new BuiltinAnalyser(new FakeMediaTool(), tool).Version);
     }
 
     [Fact]
@@ -489,8 +489,8 @@ public sealed class TempoToolTests : IDisposable
         var document = await analyser.AnalyseAsync(new FileInfo(file));
 
         Assert.Equal("cratedig", document.GetProperty("provider").GetProperty("name").GetString());
-        Assert.Equal("cratedig-v1+t1", document.GetProperty("provider").GetProperty("version").GetString());
-        Assert.EndsWith("-cratedig-v1+t1", document.GetProperty("id").GetString());
+        Assert.Equal("cratedig-v2+t1", document.GetProperty("provider").GetProperty("version").GetString());
+        Assert.EndsWith("-cratedig-v2+t1", document.GetProperty("id").GetString());
         Assert.InRange(document.GetProperty("tempo").GetProperty("bpm").GetDouble(), 127.95, 128.05);
 
         // and a file the analyser itself cannot decode fails as before, with no tempo asked for

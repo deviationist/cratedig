@@ -92,6 +92,55 @@ namespace slskd.Tests.Unit.Player
         }
 
         [Fact]
+        public void A_fade_out_that_sinks_below_the_floor_before_a_last_click_is_not_a_dropout()
+        {
+            // a regression: a release (Sunkissed - Spellbound, 1999, WEB FLAC) fades out to -84 dB at 8:44.0, is
+            // silent below -80 dB for 0.19s, ticks once at -42 dB at 8:44.1 and is silent to its end at 8:46. The
+            // click put the music's end after the silence, and the fade's tail was reported as a 0.19s gap at 8:43.
+            // Rebuilt here: music to 0:12, a fade to -90 dB by 0:17.7, one click at -42 dB there, then silence
+            var left = Noise(20, seed: 1);
+            var right = Noise(20, seed: 2);
+            var fadeFrom = 12 * Rate;
+            var click = (int)(17.7 * Rate);
+
+            foreach (var channel in new[] { left, right })
+            {
+                for (var n = fadeFrom; n < channel.Length; n++)
+                {
+                    var db = -90.0 * (n - fadeFrom) / (click - fadeFrom);
+                    channel[n] = n < click ? (float)(channel[n] * Math.Pow(10, db / 20)) : 0f;
+                }
+
+                channel[click] = (float)Math.Pow(10, -42 / 20.0);
+            }
+
+            var m = Measure(left, right, Facts("flac"));
+
+            Assert.Equal(0, m.Dropouts);
+            Assert.Equal("ok", Report.Findings(m).Single(f => f.Code == "dropouts").Level);
+        }
+
+        [Fact]
+        public void A_cut_near_the_end_is_still_a_dropout()
+        {
+            // the fade rule is about how the silence starts, not where: music cut off and let back in counts two seconds
+            // from the end as it does anywhere
+            var left = Noise(20, seed: 1);
+            var right = Noise(20, seed: 2);
+
+            foreach (var channel in new[] { left, right })
+            {
+                Array.Clear(channel, (int)(17.5 * Rate), Rate / 10);
+                Array.Clear(channel, (int)(18.5 * Rate), channel.Length - (int)(18.5 * Rate));
+            }
+
+            var m = Measure(left, right, Facts("flac"));
+
+            Assert.Equal(1, m.Dropouts);
+            Assert.Equal(17.5, m.DropoutAtSeconds);
+        }
+
+        [Fact]
         public void Identical_channels_are_mono_in_a_stereo_file()
         {
             var wave = Noise(10, seed: 1);
@@ -231,9 +280,9 @@ namespace slskd.Tests.Unit.Player
                 var document = await new BuiltinAnalyser(tool).AnalyseAsync(file);
 
                 Assert.Equal(AnalysisProvider.Contract, document.GetProperty("contract").GetInt32());
-                Assert.Equal($"{new string('c', 64)}-cratedig-v1", document.GetProperty("id").GetString());
+                Assert.Equal($"{new string('c', 64)}-cratedig-v2", document.GetProperty("id").GetString());
                 Assert.Equal("cratedig", document.GetProperty("provider").GetProperty("name").GetString());
-                Assert.Equal("cratedig-v1", document.GetProperty("provider").GetProperty("version").GetString());
+                Assert.Equal("cratedig-v2", document.GetProperty("provider").GetProperty("version").GetString());
                 Assert.False(document.TryGetProperty("tempo", out _));
                 Assert.Equal("bad", document.GetProperty("verdict").GetProperty("level").GetString());
                 Assert.Equal(8, document.GetProperty("findings").GetArrayLength());
@@ -260,8 +309,8 @@ namespace slskd.Tests.Unit.Player
             {
                 var document = await new BuiltinAnalyser(tool, tempo).AnalyseAsync(file);
 
-                Assert.Equal($"{new string('c', 64)}-cratedig-v1+t1", document.GetProperty("id").GetString());
-                Assert.Equal("cratedig-v1+t1", document.GetProperty("provider").GetProperty("version").GetString());
+                Assert.Equal($"{new string('c', 64)}-cratedig-v2+t1", document.GetProperty("id").GetString());
+                Assert.Equal("cratedig-v2+t1", document.GetProperty("provider").GetProperty("version").GetString());
 
                 // the same keys, types and values as the contract's example
                 using var example = JsonDocument.Parse(File.ReadAllText(Path.Combine(FixturesRoot(), "analysis", "tempo-example.json")));
@@ -301,7 +350,7 @@ namespace slskd.Tests.Unit.Player
                 var failed = await new BuiltinAnalyser(tool, new FakeTempoTool(tool.Calls) { Tempo = null }).AnalyseAsync(file);
 
                 Assert.False(failed.TryGetProperty("tempo", out _));
-                Assert.Equal("cratedig-v1+t1", failed.GetProperty("provider").GetProperty("version").GetString());
+                Assert.Equal("cratedig-v2+t1", failed.GetProperty("provider").GetProperty("version").GetString());
                 Assert.Equal(without.GetProperty("verdict").GetRawText(), failed.GetProperty("verdict").GetRawText());
                 Assert.Equal(without.GetProperty("findings").GetRawText(), failed.GetProperty("findings").GetRawText());
             }
@@ -322,7 +371,7 @@ namespace slskd.Tests.Unit.Player
             {
                 var document = await new BuiltinAnalyser(tool, tempo).AnalyseAsync(file);
 
-                Assert.Equal("cratedig-v1", document.GetProperty("provider").GetProperty("version").GetString());
+                Assert.Equal("cratedig-v2", document.GetProperty("provider").GetProperty("version").GetString());
                 Assert.DoesNotContain(tool.Calls, c => c.StartsWith("tempo:", StringComparison.Ordinal));
             }
             finally
