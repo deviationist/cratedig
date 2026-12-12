@@ -201,6 +201,8 @@ const BpmCell = ({ row }) => {
   return (
     <Table.Cell className="flatlist-bpm">
       {transfersLibrary.bpmText(row)}
+      {/* shown only on a phone's card, where no column header names the number */}
+      <span className="flatlist-bpm-unit"> BPM</span>
       {fromTag && (
         <Icon
           aria-label={FROM_TAG}

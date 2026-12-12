@@ -885,6 +885,11 @@ html.cratedig-header .ui.sidebar.navigation:not([data-fit='icons']) .item {
     opacity: 0.55;
 }
 
+/* the unit: the column's header says BPM in the table, a phone's card has no header */
+.flatlist-bpm-unit {
+    display: none;
+}
+
 .flatlist-speed {
     width: 100px;
 }
@@ -990,10 +995,15 @@ html.cratedig-header .ui.sidebar.navigation:not([data-fit='icons']) .item {
         opacity: 0.8;
     }
 
+    /* Flex, so the box starts at the cell's top rather than on a line of
+       text 2.3px lower; top puts its middle on the name's first line (the
+       card's 8px padding and half a 20px line, less half the 17px box), or on
+       the play button's, below. */
     .ui.table.flatlist > tbody > tr[data-index] > td.flatlist-selector {
         position: absolute;
         left: 12px;
-        top: 10px;
+        top: 9.5px;
+        display: flex;
         opacity: 1;
         font-size: 1em;
     }
@@ -1012,6 +1022,41 @@ html.cratedig-header .ui.sidebar.navigation:not([data-fit='icons']) .item {
         flex: 1 1 0;
         white-space: normal;
         overflow-wrap: anywhere;
+    }
+
+    /* The play button and the badge keep to the name's first line, level with
+       the checkbox, however many lines the name wraps to: centred against a
+       wrapped name they sank below the checkbox. Each is moved down by half
+       the difference between its height and the line's, so the first line's
+       middle is theirs. */
+    .ui.table.flatlist > tbody > tr[data-index] > td.flatlist-filename > .flatlist-cell {
+        align-items: flex-start;
+    }
+
+    .ui.table.flatlist > tbody > tr[data-index] .flatlist-cell > .player-row-play ~ .flatlist-name {
+        margin-top: max(0px, calc((var(--flatlist-play-size) - 1lh) / 2));
+    }
+
+    .ui.table.flatlist > tbody > tr[data-index] .flatlist-cell > .player-badge {
+        margin-top: max(0px, calc((var(--flatlist-play-size) - 1lh) / 2));
+    }
+
+    /* The checkbox on the play button's middle: the card's 8px padding, half
+       the button, less half the 17px box. Without a button the name's first
+       line is the middle, as set above. */
+    .ui.table.flatlist > tbody > tr[data-index]:has(.player-row-play) > td.flatlist-selector {
+        top: calc(8px + var(--flatlist-play-size) / 2 - 8.5px);
+    }
+
+    /* the play button's size (Player.css): bigger where it is tapped */
+    .ui.table.flatlist > tbody > tr[data-index] {
+        --flatlist-play-size: 24px;
+    }
+
+    @media (pointer: coarse) {
+        .ui.table.flatlist > tbody > tr[data-index] {
+            --flatlist-play-size: 30px;
+        }
     }
 
     .ui.table.flatlist > tbody > tr[data-index] > td.flatlist-user {
@@ -1035,7 +1080,11 @@ html.cratedig-header .ui.sidebar.navigation:not([data-fit='icons']) .item {
         min-width: 120px !important;
         order: 5;
         opacity: 1;
-        margin-top: 4px;
+        margin: 4px 0 8px;
+    }
+
+    .ui.table.flatlist > tbody > tr[data-index] > td.flatlist-bpm .flatlist-bpm-unit {
+        display: inline;
     }
 
     /* The row's actions, and a search result's download button: things to
