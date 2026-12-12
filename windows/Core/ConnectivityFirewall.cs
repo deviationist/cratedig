@@ -303,15 +303,14 @@ public static class FirewallCheck
 }
 
 /// <summary>
-///     The fix: the app starts itself again as an administrator, after one UAC prompt, with one argument; that copy
-///     removes the server's inbound rules and adds two that allow it, for TCP and for UDP as Windows' own Allow does,
-///     with <c>netsh</c>, and exits.
+///     The fix: Windows' own <c>netsh.exe</c>, started as an administrator after a UAC prompt, with arguments fixed
+///     here (<see cref="Steps"/>). Never the app's own program: it sits in a folder the user can write to, and whatever
+///     ran as the user could swap it, or a library beside it, while the prompt waits for an administrator. One rule,
+///     for the server's program and for the port Soulseek listens on, TCP only: nothing else the server could ever
+///     listen on is opened by it.
 /// </summary>
 public static class FirewallFix
 {
-    /// <summary>The one argument the elevated copy is started with. It takes no other input.</summary>
-    public const string Argument = "--allow-server";
-
     /// <summary>The rule's name, the server's own in Windows' question.</summary>
     public const string RuleName = "cratedig server";
 
@@ -327,7 +326,7 @@ public static class FirewallFix
     /// </remarks>
     public const string Profiles = "private,public";
 
-    /// <summary>What the elevated copy answers with, as its exit code.</summary>
+    /// <summary>What the fix comes to: the rule added, netsh's refusal, or no server to make it for.</summary>
     public const int Allowed = 0;
     public const int RuleRefused = 1;
     public const int NoServer = 2;
@@ -336,40 +335,65 @@ public static class FirewallFix
     public const int UacRefused = 1223;
 
     /// <summary>
-    ///     <c>netsh</c>'s arguments to remove every inbound rule for a program. For the server: block rules, and
-    ///     allow rules for other kinds of network. For the app itself, which listens for nothing and needs no rule:
-    ///     the block rules an earlier version's question may have left, with nothing added in their place. No
-    ///     <c>profile=</c>, which would match only rules with exactly that list.
+    ///     The <c>netsh</c> commands the fix runs, in order, each after a UAC prompt of its own: where the server has
+    ///     any inbound rule other than the one <see cref="Add"/> makes (Windows' block rules after Cancel, its
+    ///     program-wide rules after Allow, an earlier version's TCP and UDP rules for every port, a rule for a port no
+    ///     longer listened on), all of them are removed first, since a block rule wins over any allow rule; then the
+    ///     rule is added. So a computer with no rules for the server yet is asked once, and one with old rules twice.
+    ///     Where the rules could not be read, they are removed all the same.
+    /// </summary>
+    /// <param name="reading">The firewall as read just before, or null where it could not be read.</param>
+    /// <param name="server">The server's full path.</param>
+    /// <param name="port">The TCP port Soulseek listens on.</param>
+    /// <param name="expand">Expands <c>%NAME%</c> as Windows does.</param>
+    public static IReadOnlyList<IReadOnlyList<string>> Steps(FirewallReading? reading, string server, int port, Func<string, string> expand)
+    {
+        var add = Add(server, port);
+        var others = reading is null || reading.Rules.Any(rule =>
+            rule.Inbound && FirewallCheck.SameProgram(rule.Program, server, expand) && !IsTheRule(rule, port));
+
+        return others ? [Delete(server), add] : [add];
+    }
+
+    /// <summary>
+    ///     <c>netsh</c>'s arguments to remove every inbound rule for a program: block rules, and allow rules for other
+    ///     kinds of network, ports or protocols. No <c>profile=</c>, which would match only rules with exactly that
+    ///     list.
     /// </summary>
     public static IReadOnlyList<string> Delete(string program)
         => ["advfirewall", "firewall", "delete", "rule", "name=all", "dir=in", $"program={Checked(program)}"];
 
-    /// <summary>The protocols the fix allows, one rule each, as Windows' own Allow makes them.</summary>
-    public static readonly IReadOnlyList<string> Protocols = ["TCP", "UDP"];
-
     /// <summary>
-    ///     <c>netsh</c>'s arguments to add the rule for one of <see cref="Protocols"/>. No <c>localport</c>: the
-    ///     listening port can change, and the rule is tied to the program already.
+    ///     <c>netsh</c>'s arguments to add the rule: incoming TCP to the server's program on <paramref name="port"/>,
+    ///     the one Soulseek listens on, and nothing else. Where the port changes, the rule no longer covers it, and
+    ///     the app says so and offers the fix again.
     /// </summary>
-    public static IReadOnlyList<string> Add(string server, string protocol)
+    public static IReadOnlyList<string> Add(string server, int port)
     {
-        if (!Protocols.Contains(protocol))
+        if (port is < 1 or > 65535)
         {
-            throw new ArgumentException("TCP or UDP", nameof(protocol));
+            throw new ArgumentException("a port from 1 to 65535", nameof(port));
         }
 
         return
         [
             "advfirewall", "firewall", "add", "rule", $"name={RuleName}", "dir=in", "action=allow",
-            $"program={Checked(server)}", $"protocol={protocol}", $"profile={Profiles}", "enable=yes",
+            $"program={Checked(server)}", "protocol=TCP", $"localport={port.ToString(CultureInfo.InvariantCulture)}",
+            $"profile={Profiles}", "enable=yes",
         ];
     }
+
+    /// <summary>Whether <paramref name="rule"/> is the one <see cref="Add"/> makes for <paramref name="port"/>, as it reads back.</summary>
+    private static bool IsTheRule(FirewallRule rule, int port)
+        => rule.Enabled && rule.Allow && rule.Protocol == FirewallCheck.Tcp
+            && rule.LocalPorts?.Trim() == port.ToString(CultureInfo.InvariantCulture)
+            && (rule.Profiles & (FirewallCheck.Private | FirewallCheck.Public)) == (FirewallCheck.Private | FirewallCheck.Public);
 
     /// <summary>
     ///     What to tell the user after the fix, or null when others can now connect: what the rules say afterwards is
     ///     the result, not the exit code.
     /// </summary>
-    /// <param name="exitCode">The elevated copy's exit code, <see cref="UacRefused"/> where it never started, or null where it could not be started at all.</param>
+    /// <param name="exitCode">What the fix came to (<see cref="Allowed"/>, <see cref="RuleRefused"/>, <see cref="NoServer"/>), <see cref="UacRefused"/> where a prompt was answered No, or null where netsh could not be started at all.</param>
     /// <param name="after">The firewall's state, read again.</param>
     public static string? Outcome(int? exitCode, FirewallState after)
     {
@@ -378,10 +402,11 @@ public static class FirewallFix
             return null;
         }
 
+        // where the fix takes two prompts, the first may have been answered yes: "not added", not "nothing changed"
         return exitCode switch
         {
-            UacRefused => "Nothing was changed: the change needs an administrator’s yes.",
-            null => "Nothing was changed: cratedig could not ask Windows for an administrator’s yes.",
+            UacRefused => "The rule was not added: the change needs an administrator’s yes.",
+            null => "The rule was not added: cratedig could not ask Windows for an administrator’s yes.",
             NoServer => "Nothing was changed: cratedig’s server was not found beside the app.",
             RuleRefused => "Windows Firewall did not take the rule.",
             _ => after == FirewallState.BlocksEverything
@@ -391,12 +416,13 @@ public static class FirewallFix
     }
 
     /// <summary>
-    ///     A path as one <c>netsh</c> argument. A Windows path cannot hold a quotation mark; one that does is not a
-    ///     path, and is refused before it reaches a command line.
+    ///     A path as one <c>netsh</c> argument: a whole path on one of this computer's drives. A Windows path cannot
+    ///     hold a quotation mark; one that does is not a path, and is refused before it reaches a command line.
     /// </summary>
     private static string Checked(string server)
     {
-        if (!WindowsPath.IsFullyQualified(server) || server.Contains('"') || WindowsPath.HasRelativeParts(server))
+        if (!WindowsPath.IsFullyQualified(server) || WindowsPath.IsShareOrDevice(server) || server.Contains('"')
+            || WindowsPath.HasRelativeParts(server))
         {
             throw new ArgumentException("not a full Windows path", nameof(server));
         }

@@ -1460,26 +1460,43 @@ Branch `feat/windows-connectivity`.
   as "waiting for your answer to Windows" for a minute, and as "blocked"
   after that, with the fix. Rules already there at the first reading are
   "blocked" at once.
-- **The fix also removes every inbound rule for `cratedig.exe`** and adds
-  none: the app listens for nothing and needs no rule, and block rules the
-  first build's prompt left for it go. `netsh`'s delete cannot pick block
-  rules alone, so an allow rule for the app, of no use either, goes too.
-- **So the fix** removes every inbound rule for the server and adds two
-  allow rules, TCP and UDP, for **private and public networks**
-  (`FirewallFix.Profiles`, the one place to change it). That is more than
-  Windows' own Allow, which covers the current kind of network only: with
-  the fix, one answer lasts on any network the user joins. Domain networks
-  are left out.
+- **The fix** (changed 2026-12-10) adds **one allow
+  rule: TCP, the server's program, the port Soulseek listens on**, for
+  **private and public networks** (`FirewallFix.Profiles`, the one place to
+  change it). Not the whole program on every port and protocol, as before
+  and as Windows' own Allow makes it: with the desktop's web UI held on
+  loopback (a profile lock), nothing else the server listens on is opened.
+  Where the server already has inbound rules other than that one (Windows'
+  block rules after Cancel, its program-wide rules after Allow, an earlier
+  build's TCP and UDP rules for every port, a rule for a port no longer
+  listened on), every inbound rule for it is removed first, since a block
+  rule wins over any allow rule. The private-and-public choice is more than
+  Windows' own Allow, which covers the current kind of network only: one
+  answer lasts on any network the user joins. Domain networks are left out.
+- **When the listening port changes**, the rule no longer covers it: the
+  firewall reads as not allowed yet, and the fix replaces the rule.
+- **An existing install** whose rules already read as open (an earlier
+  build's fix, or Windows' Allow) keeps them: the fix is offered only where
+  others cannot connect. Its rules are replaced the next time the fix runs.
+- **No longer done:** removing the rules an earlier build's prompt left for
+  `cratedig.exe` itself. They are harmless (the app listens for nothing), and
+  removing them would take a UAC prompt of its own.
 - **The states**: open, off, not allowed yet (no rule), blocked (a block
   rule on this kind of network; it wins over an allow rule), blocked on this
   network (rules exist, but only for another kind of network), blocking all
   incoming connections (no fix offered), and could not be read. A network
   marked public is said where others cannot connect.
-- **The elevated copy** (`--allow-server`, handled first in `Main`, taken
-  only as the single argument) works out the server's path from its own
-  folder, runs `netsh` directly and exits with 0 (allowed), 1 (the rule was
-  refused) or 2 (no server beside the app). The app then reads the rules
-  again: what they say is the result.
+- **What is elevated** is Windows' own `%SystemRoot%\System32\netsh.exe`
+  (the path from `Environment.SystemDirectory`), with arguments fixed before
+  the UAC prompt shows them: one prompt where there are no rules for the
+  server yet (the add), two where old ones are removed first (the delete,
+  then the add). Until 2026-12-10 the app started its own program again as
+  an administrator (`--allow-server`); that program sits in
+  `%LOCALAPPDATA%`, where anything running as a standard user could swap it,
+  or a library beside it, while the prompt waits for an administrator's
+  password. The app then reads the rules again: what they say is the result.
+  Still to measure on the VM: both prompts, and the rule as Windows reads it
+  back (`LocalPorts` the port, `Protocol` 6).
 - **Where it shows.** The notification area's menu has a router line (hidden
   when the port is switched off) and a firewall line under the status, and
   *Network…*, which opens the panel in a small window of its own until
@@ -2021,7 +2038,10 @@ Source links are of the form
   to name.
   <https://docs.velopack.io/integrating/overview>
 
-**The fix: one UAC prompt.**
+**The fix: one UAC prompt.** (Superseded on 2026-12-10, see W6 above: the
+app now elevates `netsh.exe` itself, once per command, and the rule is TCP on
+the listening port only. What follows is the first design, kept for its
+reasons.)
 - Chosen: the shell starts itself elevated with one argument, and that copy
   does the work and exits: `Process.Start(new ProcessStartInfo(Environment.ProcessPath)
   { UseShellExecute = true, Verb = "runas", ArgumentList = { "--allow-server" } })`.

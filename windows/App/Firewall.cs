@@ -37,6 +37,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Cratedig.Desktop;
 
@@ -44,8 +45,10 @@ namespace Cratedig.Shell;
 
 /// <summary>
 ///     Windows Defender Firewall, for the server: its rules read (no administrator needed), and the fix, which is
-///     this app started again as an administrator after one UAC prompt (docs/plans/windows-app.md, "Firewall").
-///     What the rules mean, and the words for it, are windows/Core's <see cref="FirewallCheck"/>.
+///     Windows' own <c>netsh.exe</c> started as an administrator with fixed arguments, after a UAC prompt for each
+///     command (docs/plans/windows-app.md, "Firewall"). Never this app's own program, which sits in a folder the user
+///     can write to. What the rules mean, and the words for it, are windows/Core's <see cref="FirewallCheck"/> and
+///     <see cref="FirewallFix"/>.
 /// </summary>
 internal static class Firewall
 {
@@ -138,30 +141,86 @@ internal static class Firewall
         => type.InvokeMember(property, BindingFlags.GetProperty, null, policy, [kind]) is true;
 
     /// <summary>
-    ///     Starts this app again as an administrator with <see cref="FirewallFix.Argument"/>, which Windows asks the
-    ///     user about (UAC), and waits for it. Its exit code; <see cref="FirewallFix.UacRefused"/> where the user
-    ///     said no; null where it could not be started.
+    ///     The fix for the server at <paramref name="server"/>, listening on TCP <paramref name="port"/>: the rules read
+    ///     again, then each of <see cref="FirewallFix.Steps"/> run by Windows' own <c>netsh.exe</c> as an administrator,
+    ///     which Windows asks the user about (UAC) each time. <see cref="FirewallFix.Allowed"/> when the rule was added;
+    ///     <see cref="FirewallFix.UacRefused"/> where the user said no; another of <see cref="FirewallFix"/>'s answers,
+    ///     or null where netsh could not be started.
     /// </summary>
-    public static async Task<int?> AllowAsync()
+    public static async Task<int?> AllowAsync(string server, int port)
+    {
+        if (!File.Exists(server))
+        {
+            return FirewallFix.NoServer;
+        }
+
+        IReadOnlyList<IReadOnlyList<string>> steps;
+        try
+        {
+            var reading = await Task.Run(() => Read(server));
+            steps = FirewallFix.Steps(reading, server, port, Environment.ExpandEnvironmentVariables);
+        }
+        catch (ArgumentException e)
+        {
+            ShellLog.Write($"firewall: no rule for this server or port: {e.Message}");
+            return FirewallFix.RuleRefused;
+        }
+
+        int? answer = null;
+        foreach (var step in steps)
+        {
+            answer = await ElevatedNetshAsync(step);
+            if (answer is null or FirewallFix.UacRefused)
+            {
+                return answer;
+            }
+        }
+
+        // the last step adds the rule; a delete before it answers 1 where no rule matched, which is fine
+        return answer == 0 ? FirewallFix.Allowed : FirewallFix.RuleRefused;
+    }
+
+    /// <summary>
+    ///     <c>%SystemRoot%\System32\netsh.exe</c> started as an administrator with <paramref name="arguments"/>, and
+    ///     waited for. Its exit code; <see cref="FirewallFix.UacRefused"/> where the user said no; null where it could
+    ///     not be started or did not finish in a minute. The path is the system folder's, from Windows
+    ///     (<see cref="Environment.SystemDirectory"/>), and the arguments are fixed before the prompt shows them.
+    /// </summary>
+    private static async Task<int?> ElevatedNetshAsync(IReadOnlyList<string> arguments)
     {
         try
         {
-            var start = new ProcessStartInfo(Environment.ProcessPath!)
+            var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "netsh.exe"))
             {
                 UseShellExecute = true,
                 Verb = "runas",
+                WindowStyle = ProcessWindowStyle.Hidden,
             };
-            start.ArgumentList.Add(FirewallFix.Argument);
 
-            using var elevated = Process.Start(start);
-            if (elevated is null)
+            foreach (var argument in arguments)
+            {
+                start.ArgumentList.Add(argument);
+            }
+
+            using var netsh = Process.Start(start);
+            if (netsh is null)
             {
                 return null;
             }
 
-            await elevated.WaitForExitAsync();
-            ShellLog.Write($"firewall: the elevated copy answered {elevated.ExitCode}");
-            return elevated.ExitCode;
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+            try
+            {
+                await netsh.WaitForExitAsync(timeout.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                ShellLog.Write("firewall: netsh did not finish in a minute");
+                return null;
+            }
+
+            ShellLog.Write($"firewall: netsh {arguments[2]} answered {netsh.ExitCode}");
+            return netsh.ExitCode;
         }
         catch (Win32Exception e) when (e.NativeErrorCode == FirewallFix.UacRefused)
         {
@@ -170,72 +229,9 @@ internal static class Firewall
         }
         catch (Exception e) when (e is Win32Exception or InvalidOperationException)
         {
-            ShellLog.Write($"firewall: the elevated copy could not be started: {e.Message}");
+            ShellLog.Write($"firewall: netsh could not be started as an administrator: {e.Message}");
             return null;
         }
     }
 
-    /// <summary>
-    ///     What the elevated copy does, and all it does: removes every inbound rule for the server beside it and for
-    ///     the app itself, then adds the server's allow rules, with <c>netsh</c> run directly. It takes no input: the server's path comes from its
-    ///     own folder, which also holds when another account's administrator answered the prompt. Its exit code.
-    /// </summary>
-    public static int AllowServer()
-    {
-        var server = Path.GetFullPath(Paths.Resolve(_ => null, string.Empty, string.Empty, string.Empty, AppContext.BaseDirectory).Server);
-        if (!File.Exists(server))
-        {
-            return FirewallFix.NoServer;
-        }
-
-        try
-        {
-            // "no rules match" is fine: its exit code is not looked at
-            Netsh(FirewallFix.Delete(server));
-
-            // the app itself listens for nothing and needs no rule; block rules an earlier version's question left
-            // for it are removed, and nothing is added in their place
-            if (Environment.ProcessPath is { } app)
-            {
-                Netsh(FirewallFix.Delete(Path.GetFullPath(app)));
-            }
-
-            foreach (var protocol in FirewallFix.Protocols)
-            {
-                if (Netsh(FirewallFix.Add(server, protocol)) != 0)
-                {
-                    return FirewallFix.RuleRefused;
-                }
-            }
-
-            return FirewallFix.Allowed;
-        }
-        catch (Exception e) when (e is Win32Exception or InvalidOperationException or ArgumentException)
-        {
-            return FirewallFix.RuleRefused;
-        }
-    }
-
-    private static int Netsh(IReadOnlyList<string> arguments)
-    {
-        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "netsh.exe"))
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-
-        foreach (var argument in arguments)
-        {
-            start.ArgumentList.Add(argument);
-        }
-
-        using var netsh = Process.Start(start) ?? throw new InvalidOperationException("netsh did not start");
-        if (!netsh.WaitForExit(30_000))
-        {
-            netsh.Kill();
-            return -1;
-        }
-
-        return netsh.ExitCode;
-    }
 }
