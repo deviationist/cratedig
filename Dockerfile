@@ -5,16 +5,21 @@
 # note: pin this to amd64 to speed it up, it is prohibitively slow under QEMU
 FROM --platform=$BUILDPLATFORM node:22-alpine AS web
 
-WORKDIR /slskd
+WORKDIR /slskd/src/web
 
-COPY bin bin/.
-COPY src/web src/web/.
+# the packages first, on their own: a change to the app's code then reuses this layer rather than installing every
+# package again. node_modules is in .dockerignore, so the copy of the source below does not overwrite it
+COPY src/web/package.json src/web/package-lock.json ./
+RUN npm ci
+
+COPY src/web .
 
 # the filter vectors, which the web tests read. they are shared with the server's own suite and so live outside both
 # implementations; this stage runs those tests, and without them the suite fails to run at all
-COPY tests/fixtures tests/fixtures/.
+COPY tests/fixtures /slskd/tests/fixtures/.
 
-RUN sh ./bin/build --web-only --version 0.0.1.65534-local
+# what bin/build --web-only does after its own npm ci
+RUN npm run test-unattended && npm run build
 
 # build, test, and publish application binaries
 # note: this needs to be pinned to an amd64 image in order to publish armv7 binaries
@@ -31,9 +36,13 @@ COPY config config/.
 COPY src/slskd src/slskd/.
 COPY tests tests/.
 
-COPY --from=web /slskd/src/web/build /slskd/src/slskd/wwwroot/.
+# the one web file the server's tests read (the share link page); the rest of the web build comes in after them, so a
+# change to the web app alone reuses the server's build and tests from the cache and only publishes again
+COPY src/web/public/share-link.html src/web/public/
 
 RUN bash ./bin/build --dotnet-only --version $VERSION
+
+COPY --from=web /slskd/src/web/build /slskd/src/slskd/wwwroot/.
 
 RUN bash ./bin/publish --no-prebuild --platform $TARGETPLATFORM --version $VERSION --output ../../dist/${TARGETPLATFORM}
 
