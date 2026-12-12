@@ -101,9 +101,7 @@ The **preset** holds defaults suited to the desktop. Each is an ordinary option,
 
 | Option                                          | Desktop value                        | Why                                                         |
 | ----------------------------------------------- | ------------------------------------ | ----------------------------------------------------------- |
-| `web.ip_address`                                | `127.0.0.1`                          | The app on the same machine is the only client              |
-| `web.https.disabled`                            | `true`                               | The app talks to the server over loopback                   |
-| `web.https.ip_address`                          | `127.0.0.1`                          | HTTPS has an address of its own, and listens everywhere without one |
+| `web.https.disabled`                            | `true`                               | The app talks to the server over loopback; HTTPS turned back on stays on loopback (a lock) |
 | `soulseek.distributed_network.disable_children` | `true`                               | Relaying other users' searches costs a laptop wakeups and traffic; the user's own files are still searched |
 | `shares.music_only`                             | `true`                               | A share is a folder a friend chose; only music leaves the Mac |
 | `shares.cache.workers`                          | `2`                                  | A first scan should not occupy every core                   |
@@ -123,17 +121,20 @@ The **preset** holds defaults suited to the desktop. Each is an ordinary option,
 | `player.originals`                              | `flac,wav,mp3,ogg,opus,aiff,aif,m4a` | The Mac's web view plays AIFF and M4A as they are           |
 | `metrics.runtime_stats`                         | `false`                              | Nothing scrapes Prometheus on a desktop                     |
 
-The **locks** keep off the features that only work on a machine that is always on and that others can reach. They come after every
-other source, the run-time overlay included, so nothing switches them back on:
+The **locks** keep the web UI on loopback, and keep off the features that only work on a machine that is always on and that others can
+reach. They come after every other source, the run-time overlay included, so no configuration file, environment variable or overlay
+changes them:
 
-| Option                                                  | Why                                                                 |
-| ------------------------------------------------------- | ------------------------------------------------------------------- |
-| `transfers.share_links.enabled`                         | A link is opened by someone else, whenever they choose               |
-| `relay.enabled`                                         | A relay controller and its agents reach each other across machines   |
-| `metrics.enabled`                                       | Prometheus pulls from an address it can always reach                 |
-| `integrations.vpn.enabled`                              | The Gluetun integration is a container beside a container            |
-| `integrations.notifications.events.connection_lost.enabled` | A laptop closing its lid or changing network is not news         |
-| `remote_file_retrieval`                                 | Handing a file to the browser copies it from this Mac to itself; the app shows it in Finder |
+| Option                                                  | Locked to   | Why                                                                 |
+| ------------------------------------------------------- | ----------- | ------------------------------------------------------------------- |
+| `web.ip_address`                                        | `127.0.0.1` | The app on the same machine is the only client, and logs the UI in itself; nothing else on the network reaches the UI |
+| `web.https.ip_address`                                  | `127.0.0.1` | HTTPS has an address of its own, and listens everywhere without one  |
+| `transfers.share_links.enabled`                         | `false`     | A link is opened by someone else, whenever they choose               |
+| `relay.enabled`                                         | `false`     | A relay controller and its agents reach each other across machines   |
+| `metrics.enabled`                                       | `false`     | Prometheus pulls from an address it can always reach                 |
+| `integrations.vpn.enabled`                              | `false`     | The Gluetun integration is a container beside a container            |
+| `integrations.notifications.events.connection_lost.enabled` | `false` | A laptop closing its lid or changing network is not news             |
+| `remote_file_retrieval`                                 | `false`     | Handing a file to the browser copies it from this Mac to itself; the app shows it in Finder |
 
 The garbage collector and thread pool settings the desktop also wants are runtime settings, not options. The Mac app's build (`bin/publish-macos`) builds
 them into its server with `-p:CratedigDesktop=true`; no other build does.
