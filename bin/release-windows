@@ -1,0 +1,307 @@
+#!/usr/bin/env bash
+# Makes the Windows half of a release: the app built and tested, packed by bin/publish-windows into its installer and
+# update packages in dist/windows/release, with the notes for the release page. With --publish it adds them to the
+# GitHub Release desktop-v<version>, which the Mac's half (bin/release-macos --publish --draft) made as a draft. Runs on
+# a Linux build host (docs/build.md, *Releasing the Windows app*): the build and the packing in the build image
+# (bin/container-windows), gh and SSH on the host. Where the .NET SDK and Node.js are installed, it builds without the
+# image.
+#
+#   bin/release-windows <version> --rbx DIR           e.g. 1.2.0, with the tempo helper as bin/build-rbx-analyze laid it
+#                                                     out for x86_64-pc-windows-msvc (docs/tempo-helper.md)
+#   bin/release-windows <version> --rbx-analyze FILE  the same, laid out here first from rbx-sdk's Windows build: its
+#                                                     version line is run on the Windows machine CRATEDIG_WINDOWS_SSH
+#                                                     names
+#   bin/release-windows <version> --no-tempo          without the helper, so without BPM
+#   ... --notes FILE                                  what changed, as plain text: the update dialog shows it
+#   ... --publish                                     also uploads to the draft release desktop-v<version>; the tag
+#                                                     must be on the commit being built, the checkout clean
+#   ... --tag desktop-v<version>-test                 the tag being released, where it is not desktop-v<version>: a
+#                                                     trial, as bin/release-macos takes it
+#
+# --publish only ever adds to a draft: a published release is what installed apps read, so it is published by hand
+# once both halves are on it and checked. Each platform reads its feed from GitHub's latest release (the Mac's
+# appcast.xml, Windows' releases.win.json), so a release published with one platform's files only would leave the other
+# platform's apps without updates; it warns where the Mac's half is missing.
+#
+# The update packages: the previous release's full package is downloaded first (vpk download github, no token, public
+# releases only), so vpk makes a delta from it. Uploaded with gh, under the owner's own sign-in: Setup.exe and the
+# packages vpk lists in assets.win.json, and releases.win.json naming this version's packages only, as vpk upload
+# would (each release's feed names the packages on that release; an installed app reads every release's).
+#
+# The helper is GPL-3.0 or later, and its source is offered as rbx-sdk's public repository at the pinned tag: with
+# --publish, its source archive must download without credentials (as bin/release-macos checks), except for a trial.
+#
+# Nothing is signed (docs/plans/windows-app.md, Signing): SmartScreen warns once, and the notes say what to click.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+version=""
+tempo=""
+rbx_dir=""
+rbx_file=""
+notes=""
+publish=false
+tag=""
+
+while test $# -gt 0; do
+  case "$1" in
+    -h|--help)
+      awk 'NR > 1 && !/^#/ { exit } NR > 1' "$0" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    --publish)
+      publish=true
+      shift
+      ;;
+    --rbx)
+      rbx_dir=${2:-}
+      tempo=true
+      shift 2
+      ;;
+    --rbx-analyze)
+      rbx_file=${2:-}
+      tempo=true
+      shift 2
+      ;;
+    --no-tempo)
+      tempo=false
+      shift
+      ;;
+    --notes)
+      notes=${2:-}
+      shift 2
+      ;;
+    --tag)
+      tag=${2:-}
+      shift 2
+      ;;
+    -*)
+      echo "error: unknown option $1"
+      exit 1
+      ;;
+    *)
+      version=$1
+      shift
+      ;;
+  esac
+done
+
+if ! echo "$version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+  echo "usage: bin/release-windows <version> (--rbx DIR | --rbx-analyze FILE | --no-tempo) [--notes FILE] [--publish]"
+  echo "the version is three numbers, such as 1.2.0"
+  exit 1
+fi
+if [ -z "$tempo" ]; then
+  echo "error: say whether the release carries the tempo helper: --rbx DIR, --rbx-analyze FILE, or --no-tempo"
+  exit 1
+fi
+if [ -n "$rbx_dir" ] && [ -n "$rbx_file" ] || { [ "$tempo" == false ] && [ -n "$rbx_dir$rbx_file" ]; }; then
+  echo "error: one of --rbx, --rbx-analyze and --no-tempo"
+  exit 1
+fi
+if [ -n "$notes" ] && [ ! -s "$notes" ]; then
+  echo "error: --notes $notes is not a file with text in it"
+  exit 1
+fi
+
+cd "$root"
+tag=${tag:-desktop-v$version}
+trial=false
+case $tag in
+  "desktop-v$version") ;;
+  "desktop-v$version"-*) trial=true ;;
+  *)
+    echo "error: the tag $tag is not desktop-v$version or a trial of it (desktop-v$version-test)"
+    exit 1
+    ;;
+esac
+
+# the repository, from the address the app reads its updates from (UpdateFeed.Repository)
+repo_url=$(sed -nE 's/.*const string Repository = "([^"]+)".*/\1/p' windows/Core/Updates.cs)
+case $repo_url in
+  https://github.com/*/*) ;;
+  *) echo "error: UpdateFeed.Repository not found in windows/Core/Updates.cs"; exit 1 ;;
+esac
+repo=${repo_url#https://github.com/}
+
+out=$root/dist/windows
+release=$out/release
+setup=cratedig-win-Setup.exe
+
+# the build environment: this machine's own .NET SDK and Node.js, or else the build image
+in_build() {
+  if command -v dotnet > /dev/null && command -v node > /dev/null; then
+    "$@"
+  else
+    "$root/bin/container-windows" "$@"
+  fi
+}
+
+# the helper's source: rbx-sdk's public repository at the pinned tag
+rbx_source=""
+if [ "$tempo" == true ]; then
+  rbx_tag=$(bin/build-rbx-analyze --print-tag)
+  rbx_repo=$(bin/build-rbx-analyze --print-repo)
+  rbx_source=$rbx_repo/tree/$rbx_tag
+fi
+
+command -v jq > /dev/null || { echo "error: needs jq"; exit 1; }
+if [ "$publish" == true ]; then
+  command -v gh > /dev/null || { echo "error: --publish needs gh, signed in as an owner of $repo"; exit 1; }
+  if [ "$(git rev-parse "$tag^{commit}" 2> /dev/null)" != "$(git rev-parse HEAD)" ]; then
+    echo "error: --publish needs the tag $tag on the commit being built ($(git rev-parse --short HEAD))"
+    exit 1
+  fi
+  if ! git diff --quiet HEAD; then
+    echo "error: --publish needs a clean checkout: a release is what the tag says, nothing more"
+    exit 1
+  fi
+  # the release must be there, as the Mac's half made it, and still a draft
+  if ! state=$(gh release view "$tag" -R "$repo" --json isDraft,assets 2> /dev/null); then
+    echo "error: no release $tag on $repo yet: the Mac's half makes it (bin/release-macos $version --publish --draft)"
+    exit 1
+  fi
+  if [ "$(echo "$state" | jq -r .isDraft)" != true ]; then
+    echo "error: the release $tag is published already; the Windows half is added to a draft only"
+    exit 1
+  fi
+  if ! echo "$state" | jq -e '.assets | map(.name) | index("appcast.xml")' > /dev/null; then
+    echo "warning: the draft $tag has no appcast.xml, the Mac's update feed: published like this, it would become the"
+    echo "latest release and the Mac app would find no updates. Add the Mac's half before publishing it"
+  fi
+  if [ "$tempo" == true ]; then
+    # as a friend would reach it: no credentials (-q: no .curlrc; no .netrc either) and a time limit
+    archive=$rbx_repo/archive/refs/tags/$rbx_tag.tar.gz
+    status=$(curl -q --silent --head --location --max-time 30 --output /dev/null --write-out '%{http_code}' \
+      "$archive" || true)
+    if [ "$status" == 200 ]; then
+      echo "the tempo helper's source is public: $rbx_source"
+    elif [ "$trial" == true ]; then
+      echo "note: the tempo helper's source cannot be downloaded without credentials: $archive gave HTTP"
+      echo "${status:-none}. A trial goes ahead; a release needs rbx-sdk public first"
+    else
+      echo "error: the release carries the tempo helper, whose source must be public, and it cannot be downloaded"
+      echo "without credentials: $archive gave HTTP ${status:-none}. Make rbx-sdk public, or release with --no-tempo"
+      exit 1
+    fi
+  fi
+fi
+
+printf '\n%s\n' "ffmpeg"
+# kept between runs while the script that built it is unchanged (its .built-by), never taken from a CI run
+if [ "$(cat "$out/ffmpeg.built-by" 2> /dev/null)" == "$(sha256sum < bin/build-ffmpeg-windows | cut -d' ' -f1)" ] \
+  && [ -s "$out/ffmpeg/ffmpeg.exe" ]; then
+  echo "dist/windows/ffmpeg, built by the current bin/build-ffmpeg-windows"
+else
+  in_build bin/build-ffmpeg-windows
+fi
+
+build_args=(--ffmpeg "$out/ffmpeg")
+if [ "$tempo" == true ]; then
+  printf '\n%s\n' "the tempo helper"
+  if [ -n "$rbx_file" ]; then
+    # laid out here: rbx-sdk's notices at the tag, the checksum, and the version line run on the Windows machine
+    rbx_dir=$out/rbx
+    bin/build-rbx-analyze --target x86_64-pc-windows-msvc --prebuilt "$rbx_file" --output "$rbx_dir"
+  fi
+  rbx_dir=$(cd "$rbx_dir" && pwd)
+  case $rbx_dir in
+    "$root"/*) ;;
+    *) echo "error: --rbx $rbx_dir must be inside the checkout, where the build image sees it"; exit 1 ;;
+  esac
+  # bin/build-windows checks the folder: its target, files, checksum and the pinned tag
+  cat "$rbx_dir/VERSION"
+  build_args+=(--rbx "$rbx_dir")
+fi
+
+printf '\n%s\n' "the previous release's full package, for the delta"
+rm -rf "$release"
+mkdir -p "$release"
+in_build bash -c 'dotnet tool restore > /dev/null && dotnet vpk download github --repoUrl "$1" --channel win --outputDir "$2"' \
+  _ "$repo_url" "$release"
+previous=$(cd "$release" && ls -- *-full.nupkg 2> /dev/null || true)
+echo "${previous:-none: no Windows release yet, so no delta}"
+
+pack_args=()
+if [ -n "$notes" ]; then
+  # inside the checkout, where the build image sees it
+  cp "$notes" "$out/release-notes.md"
+  pack_args=(--notes "$out/release-notes.md")
+fi
+
+printf '\n%s\n' "build, test and pack"
+in_build dotnet test windows/Tests
+in_build bin/publish-windows --app-version "$version" --release "$release" ${pack_args[@]+"${pack_args[@]}"} \
+  "${build_args[@]}"
+
+printf '\n%s\n' "check"
+feed=$release/releases.win.json
+mapfile -t files < <(jq -r '.[].RelativeFileName' "$release/assets.win.json")
+for f in "${files[@]}"; do
+  test -s "$release/$f" || { echo "error: vpk listed $f, and it is not in $release"; exit 1; }
+done
+[ "$(jq -r --arg v "$version" '[.Assets[] | select(.Version == $v and .Type == "Full")] | length' "$feed")" == 1 ] \
+  || { echo "error: $feed does not name the full package of $version"; exit 1; }
+printf '%s\n' "${files[@]}" | grep -qx "$setup" || { echo "error: vpk made no $setup"; exit 1; }
+if [ -n "$previous" ]; then
+  printf '%s\n' "${files[@]}" | grep -qx "cratedig-$version-delta.nupkg" \
+    || { echo "error: no delta from $previous"; exit 1; }
+fi
+if grep -q "(rbx-sdk " "$out/cratedig/rbx/VERSION" 2> /dev/null; then
+  [ "$tempo" == true ] || { echo "error: the app carries the tempo helper, and --no-tempo was given"; exit 1; }
+elif [ "$tempo" == true ]; then
+  echo "error: the app does not carry the tempo helper"
+  exit 1
+fi
+
+# the feed uploaded with this release names this version's packages only, as vpk upload writes it
+mkdir -p "$release/upload"
+jq --arg v "$version" '.Assets |= map(select(.Version == $v))' "$feed" > "$release/upload/releases.win.json"
+uploads=()
+for f in "${files[@]}"; do
+  uploads+=("$release/$f")
+done
+uploads+=("$release/upload/releases.win.json")
+
+printf '\n%s\n' "notes"
+checksum=$(sha256sum "$release/$setup" | cut -d' ' -f1)
+{
+  echo "<!-- windows -->"
+  echo "### Windows"
+  echo
+  echo "**Installing:** download \`$setup\` below and open it. It installs for you alone, with no administrator prompt, and adds cratedig to the Start menu."
+  echo
+  echo "**The first time**, Windows says it protected your PC: click More info, then Run anyway. After that the app opens from the Start menu like any other, and it offers its own updates."
+  echo
+  echo "**Checking the download** (optional): the SHA-256 of \`$setup\` is \`$checksum\`. In PowerShell, \`Get-FileHash ~\\Downloads\\$setup\` prints the same."
+  if [ "$tempo" == true ]; then
+    echo
+    echo "The Windows app includes rbx-analyze too, which measures a track's tempo, under the GNU GPL v3 or later. Its source: $rbx_source"
+  fi
+  echo "<!-- /windows -->"
+} > "$release/notes.md"
+cat "$release/notes.md"
+
+printf '\n'
+for f in "${uploads[@]}"; do
+  printf '%s %s\n' "$(stat -c %s "$f")" "$(basename "$f")"
+done
+
+if [ "$publish" == true ]; then
+  printf '\n%s\n' "GitHub Release $tag (draft)"
+  # the release's notes: the Windows part, between its markers, put in place of an earlier one or after the Mac's
+  kept=$(gh release view "$tag" -R "$repo" --json body --jq .body \
+    | awk '/^<!-- windows -->$/ { skip = 1 } !skip { print } /^<!-- \/windows -->$/ { skip = 0 }')
+  {
+    if [ -n "$kept" ]; then
+      printf '%s\n\n' "$kept"
+    fi
+    cat "$release/notes.md"
+  } > "$release/body.md"
+  # a draft only, so files of an earlier run of this version are replaced
+  gh release upload "$tag" -R "$repo" --clobber "${uploads[@]}"
+  gh release edit "$tag" -R "$repo" --notes-file "$release/body.md"
+  gh release view "$tag" -R "$repo" --json isDraft,assets --jq '"draft: \(.isDraft)", (.assets[] | "\(.size) \(.name)")'
+fi
+
+printf '\n%s\n' "Windows release $version made"

@@ -102,8 +102,14 @@ release/
 `--app-version` is the app's own version, three numbers, which Velopack
 compares; the server keeps upstream's version, as on the Mac. Every other
 option goes to `bin/build-windows`; `--no-build` packs `dist/windows/cratedig`
-as it is. Nothing is signed or uploaded: SmartScreen asks once, with *More
-info* and *Run anyway*.
+as it is; `--notes FILE` packs what changed, which the update dialog shows
+as written, under "Show details" (plain text; a list of `- ` lines reads well). Nothing is signed or uploaded: SmartScreen
+asks once, with *More info* and *Run anyway*.
+
+A release is made with `bin/release-windows`, which runs this, downloads the
+previous release's full package first so `vpk` makes the delta, and adds the
+result to the release's draft on GitHub: [docs/build.md](../docs/build.md),
+*Releasing the Windows app*.
 
 ## Try it on a Windows machine
 

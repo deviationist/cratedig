@@ -95,6 +95,31 @@ Releases are built and published from the owner's Mac, which holds the release c
 
 Where the owner's Mac is not available, the `Mac app` workflow does steps 2 and 3 on a GitHub runner: `gh workflow run macos.yml --ref desktop-v<version>`, after step 1.
 
+## The Windows app
+
+The Windows app (`windows/`) is built from the same server and web UI. Its scripts run on Windows (Git Bash), and on a Linux build host in the build image (`bin/container-windows <script>`), so that host needs only Docker; [windows/README.md](../windows/README.md) has the details.
+
+| Script | What it does |
+| ------ | ------------ |
+| `bin/build-ffmpeg-windows` | Cross-builds the LGPL-only `ffmpeg.exe` and `ffprobe.exe` with mingw-w64 |
+| `bin/build-windows` | Puts `dist/windows/cratedig` together: the app, the server for `win-x64` with the web UI, ffmpeg and, with `--rbx` or `--rbx-analyze`, the tempo helper ([tempo-helper.md](tempo-helper.md)) |
+| `bin/publish-windows` | Packs that folder with Velopack's `vpk` into the installer, the update packages and their feed, in `dist/windows/release` |
+| `bin/try-windows` | Tries a build or an installer on a Windows machine over SSH, with the smoke run |
+| `bin/release-windows` | Makes the Windows half of a release ([below](#releasing-the-windows-app)) |
+
+### Releasing the Windows app
+
+A release carries both apps, on one GitHub Release `desktop-v<version>`: each reads its updates from GitHub's latest release (the Mac's `appcast.xml`, Windows' `releases.win.json`), so a release published with one app's files only leaves the other app without updates. The Mac's half is made first, as a draft; the Windows half is added to it on a Linux build host, which holds no signing key (the Windows app is not signed).
+
+1. The tag, as in step 1 of [Releasing the Mac app](#releasing-the-mac-app).
+2. The Mac's half, as a draft: on the owner's Mac, `bin/release-macos <version> --publish --draft` (steps 2 and 3 there).
+3. The tempo helper for Windows at the tag `rbx-sdk.env` pins, laid out with its version line run on a Windows machine: `CRATEDIG_WINDOWS_SSH=<host> bin/build-rbx-analyze --target x86_64-pc-windows-msvc --prebuilt <rbx-analyze-<version>-x86_64-pc-windows-msvc.exe> --output dist/windows/rbx` ([tempo-helper.md](tempo-helper.md)).
+4. On the build host, on the tag, clean: `bin/release-windows <version> --publish --rbx dist/windows/rbx [--notes <what changed>]`. It builds ffmpeg where the one in `dist/windows` is not from the current script, downloads the previous release's full package (for the delta), builds and tests the app, packs it with the notes (plain text, which the update dialog shows as written), and uploads `cratedig-win-Setup.exe`, the packages and `releases.win.json` to the draft, with the Windows part of the notes (installing, SmartScreen's *More info* and *Run anyway*, the SHA-256, the helper's source). It refuses a checkout that is not clean or not on the tag, a release that is not there or not a draft, and, with the helper, a tag of rbx-sdk whose source cannot be downloaded without credentials. Run again, it replaces its own files and its part of the notes.
+5. Try the draft's installer on a Windows machine: `gh release download desktop-v<version> --pattern cratedig-win-Setup.exe --dir dist/windows/draft`, then `bin/try-windows --setup dist/windows/draft/cratedig-win-Setup.exe --silent`.
+6. Publish: `gh release edit desktop-v<version> --draft=false`. Then check from the public addresses: step 4 of the Mac's, and `releases/download/desktop-v<version>/releases.win.json` naming the version, the installer's SHA-256 against the notes.
+
+A trial runs the same with a tag `desktop-v<version>-test` (`--tag` on both scripts), and afterwards its draft and tag are deleted: `gh release delete desktop-v<version>-test --cleanup-tag`, then `git tag -d desktop-v<version>-test`. In a clone where `gh` picks another repository (such as upstream's), add `-R <owner>/<repo>` to each `gh` command.
+
 ## Hard Way
 
 Your best bet will be to review the scripts in the `/bin` directory, but if your goal is to do this the hard way you've probably seen those and don't trust them for some reason.

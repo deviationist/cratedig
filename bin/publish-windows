@@ -14,7 +14,10 @@
 # version of the app's Velopack package. Nothing is signed (docs/plans/windows-app.md, Signing), and nothing is uploaded:
 # bin/release-windows does that.
 #
-#   bin/publish-windows --app-version 0.2.0 [bin/build-windows's options]
+#   bin/publish-windows --app-version 0.2.0 [--notes FILE] [bin/build-windows's options]
+#
+# --notes FILE: what changed in this version, packed into the update package; an installed app shows it under "Show
+# details" when it offers the update, as written (plain text: a Markdown list shows its dashes, which reads well).
 #
 # Packing a second version into the same folder makes the delta from the first, as an update would use it; a version
 # already in the folder is refused by vpk.
@@ -23,6 +26,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 app_version=""
 release=""
+notes=""
 build=true
 build_args=()
 
@@ -33,6 +37,7 @@ while test $# -gt 0; do
       echo '-h, --help          show help'
       echo '--app-version       the version to pack, three numbers (required)'
       echo '--release DIR       where the packages go. defaults to dist/windows/release'
+      echo '--notes FILE        what changed: the update dialog shows it as written, under "Show details"'
       echo '--no-build          pack dist/windows/cratedig as it is, without bin/build-windows'
       echo 'any other option is passed to bin/build-windows (--rbx DIR, --ffmpeg DIR, --skip-tests, --version, ...)'
       exit 0
@@ -43,6 +48,10 @@ while test $# -gt 0; do
       ;;
     --release)
       release=${2:-}
+      shift 2
+      ;;
+    --notes)
+      notes=${2:-}
       shift 2
       ;;
     --no-build)
@@ -69,6 +78,11 @@ if ! echo "$app_version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
   exit 1
 fi
 
+if [ -n "$notes" ]; then
+  test -s "$notes" || { echo "error: --notes $notes is not a file with text in it"; exit 1; }
+  notes=$(cd "$(dirname "$notes")" && pwd)/$(basename "$notes")
+fi
+
 cd "$root"
 app=$root/dist/windows/cratedig
 release=${release:-$root/dist/windows/release}
@@ -91,6 +105,10 @@ dotnet tool restore
 aumid=$(sed -nE 's/.*AppUserModelId = "([^"]+)".*/\1/p' windows/Core/Notifications.cs)
 test -n "$aumid" || { echo "error: AppIdentity.AppUserModelId not found in windows/Core/Notifications.cs"; exit 1; }
 mkdir -p "$release"
+notes_args=()
+if [ -n "$notes" ]; then
+  notes_args=(--releaseNotes "$notes")
+fi
 printf '\n%s\n' "vpk pack $app_version into $release"
 dotnet vpk '[win]' pack \
   --skip-updates \
@@ -108,6 +126,7 @@ dotnet vpk '[win]' pack \
   --channel win \
   --runtime win-x64 \
   --noPortable \
+  ${notes_args[@]+"${notes_args[@]}"} \
   --outputDir "$release"
 
 printf '\n%s\n' "$release"
