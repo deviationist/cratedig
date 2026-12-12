@@ -1,0 +1,215 @@
+#!/usr/bin/env bash
+# Tries the Windows app on a Windows machine reached over SSH, from Linux or a Mac (docs/plans/windows-app.md, *The VM
+# loop*): what a person did by hand in W4 to W7, and what windows.yml's smoke run does on a runner.
+#
+#   1. copies the app (dist/windows/cratedig-win-x64.zip, from bin/build-windows) and windows/Smoke in, into a test
+#      folder of its own in the Windows user's TEMP: the app gets its own APPDATA, LOCALAPPDATA and downloads folder
+#      there, so the user's own cratedig, if any, is not touched
+#   2. runs windows/Smoke/smoke.ps1 there, which starts the app in the signed-in desktop session through a scheduled
+#      task (a program started from SSH has no desktop), with its debug bridge, and goes through its checks
+#   3. brings the app's logs back into dist/windows/try/<run>/ (the logs folder only, never desktop.json)
+#   4. removes what it started: the task and the processes (smoke.ps1, whatever happened), then the test folder; and
+#      checks that none of them is left
+#
+# The machine is named by CRATEDIG_WINDOWS_SSH (or --ssh): an SSH host as ssh takes it, landing in PowerShell, with
+# a user signed in to the desktop, Node.js 22 or later for smoke.mjs, and the WebView2 runtime (Windows 10 and 11 have
+# it). Nothing is installed there. Starting and stopping the machine is not this script's: that stays a person's step.
+#
+# The hands-on part (the firewall prompt, toasts, the notification area, drag and drop, sound) is still done over
+# remote desktop, on a copy left with --keep or started by hand.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+host=${CRATEDIG_WINDOWS_SSH:-}
+zip=$root/dist/windows/cratedig-win-x64.zip
+node=node
+keep=false
+clean=false
+
+while test $# -gt 0; do
+  case "$1" in
+    -h|--help)
+      echo 'usage: bin/try-windows [options]'
+      echo 'options:'
+      echo '-h, --help       show help'
+      echo '--ssh HOST       the Windows machine, as ssh takes it. default: $CRATEDIG_WINDOWS_SSH'
+      echo '--zip FILE       the app, as bin/build-windows zips it. default: dist/windows/cratedig-win-x64.zip'
+      echo '--node PATH      Node.js on the Windows machine, for smoke.mjs. default: node'
+      echo '--keep           leave the test folder there afterwards (the app is still stopped), and say where'
+      echo '--clean          only remove what earlier runs left there: test folders, tasks, processes'
+      exit 0
+      ;;
+    --ssh)
+      host=${2:-}
+      shift 2
+      ;;
+    --zip)
+      zip=${2:-}
+      shift 2
+      ;;
+    --node)
+      node=${2:-}
+      shift 2
+      ;;
+    --keep)
+      keep=true
+      shift
+      ;;
+    --clean)
+      clean=true
+      shift
+      ;;
+    *)
+      echo "error: unknown option $1"
+      exit 1
+      ;;
+  esac
+done
+
+[ -n "$host" ] || { echo "error: set CRATEDIG_WINDOWS_SSH (or give --ssh): the Windows machine, as ssh takes it"; exit 1; }
+for tool in ssh scp base64; do
+  command -v "$tool" > /dev/null || { echo "error: needs $tool"; exit 1; }
+done
+
+ssh_options=(-o BatchMode=yes -o ConnectTimeout=15)
+
+# runs a PowerShell script on the machine: sent as base64, so nothing in it is taken apart on the way, and run by the
+# session's own PowerShell (a second powershell.exe under it would write its host and progress lines as CLIXML). Scripts
+# it calls may run whatever the machine's execution policy says, for this process only
+remote() {
+  local encoded
+  encoded=$(printf '%s' "$1" | base64 | tr -d '\n')
+  ssh "${ssh_options[@]}" "$host" "\$ProgressPreference = 'SilentlyContinue'; Set-ExecutionPolicy -Scope Process Bypass -Force; iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('$encoded')))"
+}
+
+# a value for a PowerShell script: single-quoted, its quotes doubled
+quoted() {
+  printf "'%s'" "${1//\'/\'\'}"
+}
+
+# what any run may have left, and whether it is there: the folders by their name, the tasks by theirs, the processes by
+# where they run from or, for WebView2, the folder they keep their data in, and the firewall rules by the program they
+# name (by its path, as Windows Firewall keeps it)
+leftovers='
+$folders = @(Get-ChildItem -LiteralPath $env:TEMP -Directory -Filter "cratedig-try-*" -ErrorAction SilentlyContinue)
+$tasks = @(Get-ScheduledTask -TaskName "cratedig smoke *" -ErrorAction SilentlyContinue)
+$processes = @(Get-CimInstance Win32_Process | Where-Object {
+  ($_.ExecutablePath -and $_.ExecutablePath.IndexOf("\cratedig-try-", [StringComparison]::OrdinalIgnoreCase) -ge 0) -or
+  ($_.Name -eq "msedgewebview2.exe" -and $_.CommandLine -and $_.CommandLine.IndexOf("\cratedig-try-", [StringComparison]::OrdinalIgnoreCase) -ge 0) })
+$programs = @((New-Object -ComObject HNetCfg.FwPolicy2).Rules | Where-Object {
+  $_.ApplicationName -and $_.ApplicationName.IndexOf("\cratedig-try-", [StringComparison]::OrdinalIgnoreCase) -ge 0 } |
+  ForEach-Object { $_.ApplicationName } | Sort-Object -Unique)
+'
+
+# with a run's name, only that run's; with a second argument, its folder is kept
+remove_leftovers() {
+  local only=$1 keep_folder=${2:-}
+  remote "$leftovers"'
+$only = '"$(quoted "$only")"'
+if ('"$(quoted "$keep_folder")"') { $folders = @() }
+if ($only) {
+  $folders = @($folders | Where-Object { $_.Name -eq $only })
+  $processes = @($processes | Where-Object { ($_.ExecutablePath + " " + $_.CommandLine).IndexOf("\" + $only + "\", [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+  $programs = @($programs | Where-Object { $_.IndexOf("\" + $only + "\", [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+}
+foreach ($p in $processes) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+# every inbound rule for the program, whatever made it: the run'"'"'s own, or Windows'"'"' when it asked
+foreach ($program in $programs) { netsh.exe advfirewall firewall delete rule name=all dir=in "program=$program" | Out-Null }
+foreach ($t in $tasks) { Unregister-ScheduledTask -TaskName $t.TaskName -Confirm:$false }
+# WebView2 lets go of its files a moment after its processes end
+foreach ($f in $folders) {
+  $deadline = (Get-Date).AddSeconds(30)
+  while ((Test-Path -LiteralPath $f.FullName) -and (Get-Date) -lt $deadline) {
+    Remove-Item -LiteralPath $f.FullName -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $f.FullName) { Start-Sleep -Seconds 1 }
+  }
+}
+Write-Host ("removed: {0} test folders, {1} tasks, {2} processes, the firewall rules for {3} programs" -f $folders.Count, $tasks.Count, $processes.Count, $programs.Count)
+'
+}
+
+# nothing of the runs is there: no test folder (or only the one kept), no task, no process
+check_nothing_left() {
+  local kept=$1
+  remote "$leftovers"'
+$kept = '"$(quoted "$kept")"'
+$folders = @($folders | Where-Object { $_.Name -ne $kept })
+$left = @()
+if ($folders.Count) { $left += "test folders: " + (($folders | ForEach-Object { $_.Name }) -join ", ") }
+if ($tasks.Count) { $left += "tasks: " + (($tasks | ForEach-Object { $_.TaskName }) -join ", ") }
+if ($processes.Count) { $left += "processes: " + (($processes | ForEach-Object { "$($_.Name) $($_.ProcessId)" }) -join ", ") }
+if ($programs.Count) { $left += "firewall rules for: " + ($programs -join ", ") }
+if ($left.Count) { Write-Host ("left on the machine: " + ($left -join "; ")); exit 1 }
+Write-Host "nothing left on the machine: no test folder, task, process or firewall rule"
+'
+}
+
+if [ "$clean" == true ]; then
+  remove_leftovers ""
+  check_nothing_left ""
+  exit 0
+fi
+
+[ -f "$zip" ] || { echo "error: no $zip; run bin/build-windows first (bin/container-windows bin/build-windows on a Linux build host)"; exit 1; }
+
+run=cratedig-try-$(date +%Y%m%d-%H%M%S)
+logs=$root/dist/windows/try/$run
+
+printf '\n%s\n' "== $host: who is signed in, and nothing of an earlier run"
+remote '
+$user = (Get-CimInstance Win32_ComputerSystem).UserName
+if (-not $user) { Write-Host "nobody is signed in to the desktop: sign in (remote desktop), then try again"; exit 1 }
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+if ($user -ne $me) { Write-Host "$user is signed in to the desktop, not ${me}: the app would have no desktop to start in"; exit 1 }
+Write-Host "signed in to the desktop: $user, as this SSH session"
+'"$leftovers"'
+if ($folders.Count -or $tasks.Count -or $processes.Count -or $programs.Count) {
+  Write-Host "an earlier run left things behind: bin/try-windows --clean removes them"; exit 1
+}
+'
+
+printf '\n%s\n' "== copying the app and windows/Smoke in"
+dir=$(remote 'Write-Output (Join-Path $env:TEMP '"$(quoted "$run")"')' | tr -d '\r')
+remote 'New-Item -ItemType Directory -Force -Path '"$(quoted "$dir\\smoke")"' | Out-Null'
+# scp speaks SFTP to Windows' sshd, which takes a drive path as /C:/...
+target=/$(printf '%s' "$dir" | tr '\\' '/')
+scp "${ssh_options[@]}" -q "$zip" "$host:$target/cratedig.zip"
+scp "${ssh_options[@]}" -q "$root/windows/Smoke/smoke.ps1" "$root/windows/Smoke/smoke.mjs" "$host:$target/smoke/"
+# tar comes with Windows 10 and 11, and reads zip files: much faster than Expand-Archive
+remote 'Set-Location -LiteralPath '"$(quoted "$dir")"'; tar -xf cratedig.zip; if ($LASTEXITCODE) { exit 1 }; Remove-Item cratedig.zip; Write-Host "in $(Get-Location)"'
+
+# the server listens for Soulseek on every interface, and with no rule for it Windows asks on the desktop, adding block
+# rules as it does; a run that is not watched answers first, with a block rule of its own (the server is signed out
+# and needs no one to connect). The app then reads the firewall as blocked. Removed with the rest
+printf '\n%s\n' "== a firewall rule for the run's server, so Windows does not ask"
+remote '$server = '"$(quoted "$dir\\cratedig\\server\\slskd.exe")"'
+netsh.exe advfirewall firewall add rule "name=cratedig try-windows" dir=in action=block "program=$server" enable=yes | Out-Null
+if ($LASTEXITCODE) { Write-Host "could not add the rule (an administrator'"'"'s session is needed): Windows will ask on the desktop" } else { Write-Host "blocked: $server" }'
+
+status=0
+printf '\n%s\n' "== the smoke run, on $host"
+remote '
+& '"$(quoted "$dir\\smoke\\smoke.ps1")"' -App '"$(quoted "$dir\\cratedig")"' -Work '"$(quoted "$dir\\work")"' -Launch Task -Node '"$(quoted "$node")"'
+exit $LASTEXITCODE
+' || status=$?
+
+printf '\n%s\n' "== the logs, into $logs"
+mkdir -p "$logs"
+scp "${ssh_options[@]}" -q -r "$host:$target/work/appdata/cratedig/logs" "$logs/" || { echo "no logs to bring back"; rmdir "$logs"; }
+ls -l "$logs/logs" 2> /dev/null || true
+
+printf '\n%s\n' "== removing what the run made on $host"
+if [ "$keep" == true ]; then
+  remove_leftovers "$run" keep
+  check_nothing_left "$run"
+  echo "kept: $dir (bin/try-windows --clean removes it)"
+else
+  remove_leftovers "$run"
+  check_nothing_left ""
+fi
+
+if [ "$status" != 0 ]; then
+  printf '\n%s\n' "smoke run failed on $host (exit $status); its logs are in $logs"
+  exit 1
+fi
+printf '\n%s\n' "smoke run passed on $host; its logs are in $logs"

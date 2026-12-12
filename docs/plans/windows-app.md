@@ -491,7 +491,7 @@ an ARM PC.
 
 ## Working from a Linux build host
 
-Planned 2026-12-11. Not started. The Windows app is built, tested, packed and
+Planned 2026-12-11. L1 to L3 done 2026-12-12 (*L1, as built* to *L3, as built*, under *Phases*). The Windows app is built, tested, packed and
 released from a Linux build host (x64, Ubuntu or Debian), with a Windows 11
 x64 VM started on demand for whatever has to run on Windows. The owner's Mac
 is not needed, and GitHub's runners are not in the loop: GitHub hosts the
@@ -527,15 +527,28 @@ Git Bash on Windows and on a Mac; nothing here takes that away.
 
 ### The build host
 
-Installed once, by the owner, with the distribution's packages or the
-projects' own installers: the .NET 10 SDK, Node.js 22, `mingw-w64`, `make`,
-`pkg-config`, `xz-utils` and `curl` (what `windows.yml` installs for ffmpeg),
-`zip`, and `gh`, signed in as the owner, for releases only. `vpk` is
-pinned in the repo's tool manifest (`.config/dotnet-tools.json`,
+The host needs Docker, `git`, and `gh` (signed in as the owner, for releases
+only); nothing else is installed on it. Every build step runs in the build
+image, `windows/Build/Dockerfile`, through `bin/container-windows <command>`:
+the .NET 10 SDK image the server's `Dockerfile` builds with
+(`mcr.microsoft.com/dotnet/sdk:10.0-noble`, Ubuntu 24.04 as the runner),
+Node.js 22 copied from the official `node:22-bookworm-slim` image, and from
+Ubuntu's archive what `windows.yml` installs for ffmpeg (`mingw-w64`, `make`,
+`pkg-config`, `xz-utils`, `curl`), `gcc` (ffmpeg builds a few tools for the
+machine it builds on; the runner has it already) and `zip`. The checkout is
+mounted at its own path and the command runs as the calling user; NuGet's
+and npm's caches stay in a volume between runs. The image has no `gh` and no
+SSH: fetching from GitHub, releasing and reaching the VM stay on the host.
+Chosen over installing the tools on the host on 2026-12-12: the host keeps
+no SDK or cross compiler to update, the SDK is Microsoft's own build (as
+`setup-dotnet` gives the runner) rather than the distribution's source build,
+and any Linux machine with Docker builds the same way.
+
+`vpk` is pinned in the repo's tool manifest (`.config/dotnet-tools.json`,
 `dotnet tool restore`) at the same version as the app's `Velopack` package
-(*Third-party pieces*). Rust is not needed (*The tempo helper from Linux*).
-The VM shares the host's memory and processors, so a build runs before the
-VM starts, and the VM is stopped when a test ends.
+(*Third-party pieces*), and runs in the image too. Rust is not needed (*The
+tempo helper from Linux*). The VM shares the host's memory and processors,
+so a build runs before the VM starts, and the VM is stopped when a test ends.
 
 ### The tempo helper from Linux
 
@@ -585,12 +598,11 @@ by hand in W4 to W7:
    registered for the signed-in user with an interactive logon
    (`Register-ScheduledTask` with `-LogonType Interactive`), started at once
    and removed afterwards, with `CRATEDIG_DEBUG_PORT` set.
-3. **Runs the smoke run there.** The checks now written as steps in
-   `windows.yml` move into one PowerShell script, `windows/Smoke/smoke.ps1`,
+3. **Runs the smoke run there.** The checks once written as steps in
+   `windows.yml` are in one PowerShell script, `windows/Smoke/smoke.ps1`,
    which `windows.yml` and `bin/try-windows` both run, so the runner and the
-   VM check the same things. `smoke.mjs` stays as it is and needs Node.js 22
-   in the VM; or its DevTools checks are reached from Linux through ports
-   forwarded over SSH, as *Testing on Windows* says.
+   VM check the same things. `smoke.mjs` stays, and needs Node.js 22 on the
+   Windows machine (the VM has it from its own setup).
 4. **Brings the logs back** (the shell's and the server's, never
    `desktop.json`) and **removes what it started**: the task, the app, the
    test folder.
@@ -714,6 +726,109 @@ before it passes, except where said.
 
 W9 follows as planned, on a friend's PC.
 
+#### L1, as built
+
+- **The tools are in an image, not on the host** (*The build host*):
+  `windows/Build/Dockerfile`, run through `bin/container-windows`. Asked
+  for by the owner in place of installing the SDK, Node.js and mingw-w64 on
+  the host.
+- **`gcc` was missing from the list**: ffmpeg's `configure` needs a C
+  compiler for the build machine itself, which GitHub's runner has without
+  asking. The image has it, and `bin/build-ffmpeg-windows` now checks for it
+  with the cross compiler.
+- **`bin/build-ffmpeg-windows` writes `OUT.built-by`** beside its folder,
+  last (the script's SHA-256), and removes it first, so a build that stopped
+  halfway is never taken. `bin/build-windows` without `--ffmpeg` takes
+  `dist/windows/ffmpeg` while that file matches the script, and says so;
+  otherwise it falls back to `gh`, as before.
+- **Checked on 2026-12-12**: in the image, `dotnet test windows/Tests` (355
+  passed), then `bin/build-ffmpeg-windows` (`ffmpeg.exe` 7.7 MB, `ffprobe.exe`
+  7.5 MB, importing only `KERNEL32`, `SHELL32`, `bcrypt` and `msvcrt`), then
+  `bin/build-windows` with its tests (the web suite's 1466 and the server's
+  3131 passed). ffmpeg came from `dist/windows/ffmpeg`, and the image has no
+  `gh`, so nothing was fetched from GitHub; npm's packages all resolve to
+  `registry.npmjs.org` and NuGet's to its default feed. The zip is 144.6 MB
+  (144,586,502 bytes), against 148.2 MB for `windows.yml`'s
+  `cratedig-windows` artifact of 2026-12-11 (GitHub's own compression of the
+  same folder); unpacked, 348 MB, as W4 measured.
+
+#### L2, as built
+
+- **`windows/Smoke/smoke.ps1`** holds every step `windows.yml`'s smoke job
+  had, and the job now runs it alone (`-Launch Process`). It runs on Windows
+  PowerShell 5.1, which is all a fresh Windows has, and on PowerShell 7. It
+  starts by refusing to run beside a cratedig or slskd already running (a
+  copy in the same session would take the launches), and whatever happens it
+  ends every process of its own copy, found by path and by WebView2's data
+  folder, and removes its task. `smoke.mjs` keeps its checks and modes.
+- **`-Launch Task`** starts the app through a scheduled task registered for
+  the user running the script, `-LogonType Interactive`, no time limit (the
+  task's own limit would end what it started), its action a small
+  `launch.ps1` in the test folder that sets the app's folders and ports and
+  writes the app's process id down. The second launch goes the same way, so
+  it lands in the same session as the first.
+- **Over SSH, `$env:USERDOMAIN` reads `WORKGROUP`**: a task registered for
+  `WORKGROUP\<user>` hung in `Register-ScheduledTask`. The user is taken from
+  `WindowsIdentity.GetCurrent()`, and the script refuses when that user is
+  not the one signed in to the desktop.
+- **`bin/try-windows`** sends each PowerShell script as base64, decoded and
+  run by the SSH session's own PowerShell: a second `powershell.exe
+  -EncodedCommand` under it wrote its host and progress lines as CLIXML.
+  Execution policy is bypassed for that process only. The zip is unpacked
+  with Windows' own `tar`.
+- **The firewall**: each run's server is a new program to Windows, which
+  asked on the desktop at every run and added two block rules for it as it
+  asked, left behind afterwards. `bin/try-windows` now adds a block rule for
+  the run's server before it starts (no prompt; the server is signed out and
+  needs no one to connect), and removes every inbound rule naming a program
+  in a test folder. The app then reads the firewall as blocked, which the
+  smoke run takes as read.
+- **What a run may leave is looked for by name and checked after each run**:
+  test folders `%TEMP%\cratedig-try-*`, tasks `cratedig smoke *`, processes
+  running from a test folder or keeping WebView2's data there, and firewall
+  rules naming a program in one. A run refuses to start while any is there;
+  `--clean` removes them; `--keep` leaves the test folder only.
+- **Node.js in the VM** is the owner's VM setup, installed from its
+  first-boot scripts with a pinned version and checksum (decided by the owner
+  on 2026-12-12, over carrying a portable Node in with each run or porting
+  `smoke.mjs` to PowerShell). The repo says only that the Windows machine
+  needs Node.js 22 or later.
+- **Checked on 2026-12-12** on the Windows 11 VM (25H2, build 26200,
+  WebView2 158): `CRATEDIG_WINDOWS_SSH=<host> bin/try-windows` with the
+  build from L1 passes every step, in about a minute and a half, and ends
+  with "nothing left on the machine: no test folder, task, process or
+  firewall rule". A run stopped halfway was cleaned up the same way. The
+  runner's side of `smoke.ps1` is checked by `windows.yml` on the pull
+  request.
+
+#### L3, as built
+
+- **`bin/build-rbx-analyze --run-on-ssh HOST`** (or `CRATEDIG_WINDOWS_SSH`)
+  checks a Windows helper's version line on the Windows machine: the `.exe`
+  copied into the SSH user's folder under a name of its own, run with
+  `--version`, removed whether it ran or not. With a build, `--prebuilt` and
+  `--verify`. Without a Windows machine the folder is refused, as before.
+- **`bin/build-windows --rbx DIR`** takes a folder laid out for
+  `x86_64-pc-windows-msvc` as it is (its target, files, checksum and pin
+  checked; its own notices and `SOURCE.txt`), in place of `--rbx-analyze`
+  with another target's notices.
+- **The smoke run measures a BPM** where the app carries the helper
+  (`smoke.mjs tempo`): the server's log names the helper's own version line,
+  and a click track at 128 BPM, written into the downloads folder and recorded
+  as a finished download in the server's `transfers.db` (with Node's
+  `node:sqlite`, as `bin/seed` writes records), is analysed through the page's
+  own login and reads 128. No Soulseek account is needed. EF Core keeps a
+  download's id as upper-case text, so the record's id is written so.
+- **The helper used for the check** is rbx-sdk's own build for the pinned
+  `v0.4.2`, from the `helper` workflow's run on rbx-sdk's release pull
+  request, whose tree is the tag's (artifact kept until 2027-03-04, risk 15).
+  Which Windows build a release carries is still open question 10.
+- **Checked on 2026-12-12**: the version line read in the VM over SSH
+  (`rbx-analyze 0.4.2 (rbx-sdk 0.4.2, upstream v1.11.0)`), the app built
+  with `--rbx`, and `bin/try-windows`: the server logged the helper at start,
+  the download's analysis is labelled `cratedig-v1+t1` and reads 128 BPM, and
+  every other step passed.
+
 ## Third-party pieces
 
 Checked on each registry page or repo on 2026-12-06. Newest stable versions;
@@ -729,6 +844,8 @@ pinned when added.
 | libopus | The Opus project's source release, pinned by SHA-256 as LAME is | Newest stable at W2 | BSD-3-Clause | Chromium's transcode is Opus in WebM. |
 | mingw-w64 | Ubuntu's `mingw-w64` package on the runner; Homebrew's `mingw-w64` on a Mac | The runner's | Its runtime parts linked into ffmpeg are under permissive licences (notice included) | The cross compiler for ffmpeg. |
 | Actions | `actions/checkout@v7`, `actions/setup-dotnet@v6`, `actions/setup-node@v7`, as `macos.yml` | | | Nothing new. |
+| The build image's base | `mcr.microsoft.com/dotnet/sdk:10.0-noble` (Microsoft's registry), as the server's `Dockerfile` | 10.0 (SDK 10.0.405 on 2026-12-12) | MIT (.NET); Ubuntu's packages under their own | The .NET SDK on the Linux build host (*The build host*). |
+| Node.js for the build image | Docker's official `node:22-bookworm-slim` (dep-vet: official image) | 22 (22.24.0 on 2026-12-12) | MIT | The web UI, with the Node.js `ci.yml` uses. |
 | Signing on Linux (only if a certificate is ever had) | Debian's and Ubuntu's `osslsigncode`, from `github.com/mtrojnar/osslsigncode` | 2.16 in Ubuntu and Debian testing (checked 2026-12-11) | GPL-3.0 (a build tool, not shipped) | Authenticode on the build host; see *Signing*. |
 
 Not taken:

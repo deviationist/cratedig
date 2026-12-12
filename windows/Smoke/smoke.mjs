@@ -9,13 +9,20 @@
 //   node smoke.mjs restart   kills the server, then waits for the app to start it again, in its job, and show the page
 //   node smoke.mjs running   waits for the server only (after the app is started again)
 //   node smoke.mjs quit      Quit through the debug bridge, then waits for the server's process to end
+//   node smoke.mjs tempo     for an app that carries the tempo helper: the server logged the helper's version line
+//                            (CRATEDIG_SMOKE_HELPER_VERSION, the app's rbx\VERSION) at start; then a click track at
+//                            128 BPM in the downloads folder (SLSKD_DOWNLOADS_DIR), recorded as a finished download in
+//                            the server's transfers database, is analysed through the page's own login, and its BPM
+//                            reads 128. Needs the window open, as after check
 //
 // The server's process id is kept in smoke-server.pid in the app's folder, for the next mode and the workflow.
 //
 // Reads CRATEDIG_SMOKE_HOME (the app's folder: desktop.json, debug-token), CRATEDIG_DEBUG_PORT and
-// CRATEDIG_DEVTOOLS_PORT. Needs Node 22 or later (fetch and WebSocket built in). Prints no secret.
+// CRATEDIG_DEVTOOLS_PORT. Needs Node 22 or later (fetch and WebSocket built in; node:sqlite from 22.13 for tempo).
+// Prints no secret.
 
-import { readFile, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const home = process.env.CRATEDIG_SMOKE_HOME;
@@ -23,8 +30,8 @@ const bridgePort = Number(process.env.CRATEDIG_DEBUG_PORT);
 const devToolsPort = Number(process.env.CRATEDIG_DEVTOOLS_PORT || bridgePort + 1);
 const mode = process.argv[2];
 
-if (!home || !bridgePort || !['check', 'restart', 'running', 'quit'].includes(mode)) {
-  console.error('usage: CRATEDIG_SMOKE_HOME=... CRATEDIG_DEBUG_PORT=... node smoke.mjs check|restart|running|quit');
+if (!home || !bridgePort || !['check', 'restart', 'running', 'quit', 'tempo'].includes(mode)) {
+  console.error('usage: CRATEDIG_SMOKE_HOME=... CRATEDIG_DEBUG_PORT=... node smoke.mjs check|restart|running|quit|tempo');
   process.exit(2);
 }
 
@@ -83,6 +90,81 @@ const assert = (condition, what) => {
 };
 
 const pidFile = join(home, 'smoke-server.pid');
+
+// the page, as WebView2 shows it: over its DevTools Protocol, on loopback. Gives a function that evaluates an
+// expression in the page (awaiting a promise) and returns its value, and one that closes the socket
+const openPage = async () => {
+  const ui = `http://127.0.0.1:${settings.port}/`;
+  const target = await until('the page in WebView2', 120, async () => {
+    const list = await (await fetch(`http://127.0.0.1:${devToolsPort}/json/list`)).json();
+    return list.find((t) => t.type === 'page' && t.url.startsWith(ui));
+  });
+
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    socket.onopen = resolve;
+    socket.onerror = () => reject(new Error('the DevTools socket did not open'));
+  });
+
+  let next = 0;
+  const waiting = new Map();
+  socket.onmessage = (event) => {
+    const message = JSON.parse(event.data);
+    waiting.get(message.id)?.(message);
+    waiting.delete(message.id);
+  };
+  const send = (method, params) =>
+    new Promise((resolve) => {
+      next += 1;
+      waiting.set(next, resolve);
+      socket.send(JSON.stringify({ id: next, method, params }));
+    });
+
+  const evaluate = async (expression) => {
+    const answer = await send('Runtime.evaluate', { awaitPromise: true, expression, returnByValue: true });
+    return answer.result?.result?.value;
+  };
+
+  return { close: () => socket.close(), evaluate, url: target.url };
+};
+
+// a click track as the server's tests write one (TempoToolTests.WriteClickTrack): 16-bit stereo WAV at 44.1 kHz, a
+// short low thump on every beat
+const clickTrack = (bpm, seconds) => {
+  const rate = 44100;
+  const total = seconds * rate;
+  const samples = new Float64Array(total);
+  const thump = Math.trunc(0.08 * rate);
+  for (let beat = 0; bpm > 0; beat++) {
+    const start = Math.round((beat * 60.0) / bpm * rate);
+    if (start >= total) break;
+    for (let i = 0; i < Math.min(thump, total - start); i++) {
+      const t = i / rate;
+      samples[start + i] += 0.9 * Math.exp(-t * 45.0) * Math.sin(2 * Math.PI * 60.0 * t);
+    }
+  }
+
+  const data = total * 2 * 2;
+  const wav = Buffer.alloc(44 + data);
+  wav.write('RIFF', 0, 'ascii');
+  wav.writeInt32LE(36 + data, 4);
+  wav.write('WAVEfmt ', 8, 'ascii');
+  wav.writeInt32LE(16, 16);
+  wav.writeInt16LE(1, 20);
+  wav.writeInt16LE(2, 22);
+  wav.writeInt32LE(rate, 24);
+  wav.writeInt32LE(rate * 4, 28);
+  wav.writeInt16LE(4, 32);
+  wav.writeInt16LE(16, 34);
+  wav.write('data', 36, 'ascii');
+  wav.writeInt32LE(data, 40);
+  samples.forEach((sample, i) => {
+    const value = Math.max(-32768, Math.min(32767, Math.trunc(sample * 32767)));
+    wav.writeInt16LE(value, 44 + i * 4);
+    wav.writeInt16LE(value, 44 + i * 4 + 2);
+  });
+  return wav;
+};
 
 // the server running, in the app's job; `other` is a process id it must no longer have
 const running = async (what, seconds, other) => {
@@ -143,37 +225,9 @@ if (mode === 'running') {
   assert((await bridge('POST', '/setup', 'show choose')).shown, 'the setup can be shown again');
   assert((await bridge('POST', '/setup', 'notnow')).shown === false, 'Not Now leaves the setup');
 
-  // the page, as WebView2 shows it: over its DevTools Protocol, on loopback
-  const ui = `http://127.0.0.1:${settings.port}/`;
-  const target = await until('the page in WebView2', 120, async () => {
-    const list = await (await fetch(`http://127.0.0.1:${devToolsPort}/json/list`)).json();
-    return list.find((t) => t.type === 'page' && t.url.startsWith(ui));
-  });
-
-  const socket = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    socket.onopen = resolve;
-    socket.onerror = () => reject(new Error('the DevTools socket did not open'));
-  });
-
-  let next = 0;
-  const waiting = new Map();
-  socket.onmessage = (event) => {
-    const message = JSON.parse(event.data);
-    waiting.get(message.id)?.(message);
-    waiting.delete(message.id);
-  };
-  const send = (method, params) =>
-    new Promise((resolve) => {
-      next += 1;
-      waiting.set(next, resolve);
-      socket.send(JSON.stringify({ id: next, method, params }));
-    });
-
+  const view = await openPage();
   const page = await until('the page logged in', 120, async () => {
-    const answer = await send('Runtime.evaluate', {
-      awaitPromise: true,
-      expression: `(async () => {
+    const value = await view.evaluate(`(async () => {
         const token = sessionStorage.getItem('slskd-token');
         const session = token
           ? (await fetch('/api/v0/session', { headers: { Authorization: 'Bearer ' + token } })).status
@@ -186,15 +240,12 @@ if (mode === 'running') {
           session,
           token: Boolean(token),
         };
-      })()`,
-      returnByValue: true,
-    });
-    const value = answer.result?.result?.value;
+      })()`);
     return value?.session === 200 && value.rendered ? value : null;
   });
-  socket.close();
+  view.close();
 
-  console.log(JSON.stringify({ ...page, url: target.url }, null, 2));
+  console.log(JSON.stringify({ ...page, url: view.url }, null, 2));
   assert(page.platform === 'windows', "window.cratedigShell.platform is 'windows'");
   assert(page.channel, 'the page has the WebView2 channel');
   assert(page.token, 'the login was in session storage before the page ran');
@@ -245,6 +296,62 @@ if (mode === 'running') {
   // nothing the setup or Settings drew threw: the app logs what it catches at the top
   const log = await readFile(join(home, 'logs', 'cratedig-shell.log'), 'utf8');
   assert(!log.includes('unhandled:'), "the app's log has no unhandled error");
+} else if (mode === 'tempo') {
+  const version = process.env.CRATEDIG_SMOKE_HELPER_VERSION?.trim();
+  const downloads = process.env.SLSKD_DOWNLOADS_DIR;
+  if (!version || !downloads) throw new Error('tempo needs CRATEDIG_SMOKE_HELPER_VERSION and SLSKD_DOWNLOADS_DIR');
+
+  await running('the server running', 60);
+
+  // the server's own log says which helper it found, at start: the line the helper itself gives
+  await until("the server's log names the tempo helper", 60, async () => {
+    const logs = (await readdir(join(home, 'logs'))).filter((name) => name.startsWith('slskd'));
+    for (const name of logs) {
+      const text = await readFile(join(home, 'logs', name), 'utf8');
+      if (text.split('\n').some((line) => line.includes('Tempo helper') && line.includes(version))) return true;
+    }
+    return false;
+  });
+
+  // a finished download, as far as the server knows: a file in the downloads folder and its record. Written while the
+  // server runs, as a download's record is; the server reads each one from the database when asked
+  const file = join(downloads, 'click-128.wav');
+  await writeFile(file, clickTrack(128, 30));
+  const { DatabaseSync } = await import('node:sqlite');
+  const database = new DatabaseSync(join(home, 'data', 'transfers.db'));
+  // EF Core's SQLite provider keeps a Guid as upper-case text, and looks it up so
+  const id = randomUUID().toUpperCase();
+  const now = new Date().toISOString().replace('T', ' ').replace('Z', '0000');
+  const size = (await readFile(file)).length;
+  database
+    .prepare(
+      `INSERT INTO Transfers (Id, Username, Direction, Filename, LocalFilename, Size, State, StateDescription,
+         RequestedAt, EnqueuedAt, StartedAt, EndedAt, BytesTransferred, AverageSpeed, Removed, Attempts)
+       VALUES (?, 'smoke', 'Download', ?, ?, ?, 48, 'Completed, Succeeded', ?, ?, ?, ?, ?, 0, 0, 1)`,
+    )
+    .run(id, 'smoke\\click-128.wav', file, size, now, now, now, now, size);
+  database.close();
+  console.log(`ok: a finished download of ${file} recorded as ${id}`);
+
+  // the analysis, asked for as the page asks: with the page's own login
+  const view = await openPage();
+  const analysis = await until('the download analysed', 180, async () => {
+    const answer = await view.evaluate(`(async () => {
+      const token = sessionStorage.getItem('slskd-token');
+      const response = await fetch('/api/v0/player/${id}/analysis', { headers: { Authorization: 'Bearer ' + token } });
+      return { status: response.status, body: await response.json() };
+    })()`);
+    if (answer?.status !== 200) throw new Error(`the analysis answered ${answer?.status}`);
+    if (['none', 'unavailable', 'off'].includes(answer.body.state)) throw new Error(`no analysis: ${JSON.stringify(answer.body)}`);
+    return answer.body.state === 'ready' ? answer.body : null;
+  });
+  view.close();
+
+  const provider = analysis.analysis?.provider;
+  const bpm = analysis.analysis?.tempo?.bpm;
+  console.log(JSON.stringify({ provider, tempo: analysis.analysis?.tempo && { bpm } }, null, 2));
+  assert(String(provider?.version ?? '').includes('+t'), `the analysis was made with the tempo helper (${provider?.version})`);
+  assert(typeof bpm === 'number' && bpm >= 127.95 && bpm <= 128.05, `the download's BPM reads 128 (${bpm})`);
 } else {
   const pid = Number(await readFile(pidFile, 'utf8'));
   const answer = await bridge('POST', '/quit');

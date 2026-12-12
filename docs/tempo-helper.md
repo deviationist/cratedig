@@ -23,9 +23,9 @@ image*).
 | The web player: the tempo line in the findings | Done (`src/web/src/lib/player/tempo.js`) |
 | The Downloads table: a BPM column, sortable, read from the stored analysis when the list is served (`AnalysisStore.TempoOf`; it never runs the helper) | Done |
 | The file's own BPM tag: read, and shown before the measured tempo; the measured BPM written into files with none, behind `write_bpm` (*The BPM tag*) | Done |
-| `bin/build-rbx-analyze`: `--print-tag`, `--print-repo`, `--prebuilt`, a build from source, `--verify`, `--target` | Done |
+| `bin/build-rbx-analyze`: `--print-tag`, `--print-repo`, `--prebuilt`, a build from source, `--verify`, `--target`, `--run-on-ssh` | Done |
 | The Mac app: bundled, signed, checked, handed to the server, About line with the source link | Done, releases included (from 0.1.0) |
-| The Windows app: laid out by `bin/build-windows --rbx-analyze`, handed to the server | Done, for builds of one's own |
+| The Windows app: laid out by `bin/build-windows --rbx-analyze`, or on a Linux build host by `bin/build-rbx-analyze --run-on-ssh` and `bin/build-windows --rbx`; handed to the server | Done, for builds of one's own |
 | The Docker image: built from source in the image's build for `linux/amd64` and `linux/arm64`, checked, set as the image's default | Done, for builds of one's own |
 | `THIRD-PARTY.txt` | Not yet |
 | The source archive and `--check-source` | Not built: the source is offered through rbx-sdk's public repository instead (*The source archive*) |
@@ -342,6 +342,7 @@ What a write changes for the rest of cratedig:
 | `[--source DIR] [--output OUT]` | Builds. With `--source` it uses that rbx-sdk checkout (CI: checked out by `actions/checkout`). Without it, it clones rbx-sdk at the tag from `RBX_SDK_URL` into `dist/.build/rbx-sdk/<tag>`, with the person's own access. Either way it refuses a checkout whose `HEAD` is not the tag's commit or whose `[workspace.package] version` is not the tag without the `v`. Then it installs the toolchain there with `rustup`, runs rbx-sdk's `scripts/build-helper.sh --target <target> --out <work>` (on macOS with `MACOSX_DEPLOYMENT_TARGET` set to the app's minimum, 13.0; for Windows with the C runtime linked statically), checks the `.sha256` with `shasum -a 256 -c` (or `sha256sum -c`), and checks that the version line names `rbx-sdk <tag without v>`. It writes `OUT/` and `OUT.source/` (below; not yet) and `OUT.built-by` (one SHA-256 of `rbx-sdk.env` and the script, concatenated). Default `OUT`: `dist/macos/rbx`, where `bin/publish-macos` keeps it. `RBX_SDK_URL` defaults to rbx-sdk's SSH address. |
 | `--verify OUT` | Checks a folder this script wrote: every file below present, the checksum matches, the architecture is `TARGET`'s, `VERSION` and the binary's own `--version` agree and name the pinned SDK version. With `--target`, also that `TARGET` is that one. |
 | `--target TRIPLE` | With any mode but `--print-tag`: `aarch64-apple-darwin` (the default), `x86_64-apple-darwin`, `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu` or `aarch64-unknown-linux-gnu`. The helper is run to check its version line, so a target is laid out only where its binary runs (*Targets*). |
+| `--run-on-ssh HOST` | For `x86_64-pc-windows-msvc` away from Windows: the version line is checked on a Windows machine reached over SSH (as `ssh` takes `HOST`, landing in PowerShell). The `.exe` is copied into that user's folder under a name of its own, run with `--version`, and removed whether it ran or not. `CRATEDIG_WINDOWS_SSH` does the same when the option is not given. Works with a build, `--prebuilt` and `--verify`. |
 | `--check-source ARCHIVE` (not yet) | Unpacks the source archive into a temporary folder and builds `rbx-analyze` from it offline (`cargo build --release --locked --offline`, with an empty temporary `CARGO_HOME`), then checks that this build's `--version` equals the shipped one. Proves the archive is complete. |
 
 Any failure prints one `build-rbx-analyze:` line and exits 1. The script never
@@ -501,6 +502,16 @@ version line, so the server needs nothing per target.
   does. `TempoTool` refuses a path that is not fully qualified, which on
   Windows means a drive letter or a UNC path. Measured on the test VM: the
   helper's version line and BPM in the analyses and the player.
+- **From a Linux build host** (or a Mac) the `.exe` is laid out by
+  `bin/build-rbx-analyze --target x86_64-pc-windows-msvc --prebuilt <file>
+  --output dist/windows/rbx`, with `--run-on-ssh HOST` or
+  `CRATEDIG_WINDOWS_SSH` naming a Windows machine to run its version line on;
+  the notices come from the rbx-sdk checkout at the tag, as for every target.
+  `bin/build-windows --rbx dist/windows/rbx` takes that folder as it is: its
+  target, its files and its checksum checked, its own notices and `SOURCE.txt`.
+  The smoke run (`windows/Smoke/smoke.ps1`) then checks, where the app carries
+  the helper, that the server logged its version line at start and that a
+  click track recorded as a finished download reads 128 BPM.
 
 ## CI
 

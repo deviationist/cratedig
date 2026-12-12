@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Runs a command in the Windows app's build environment (windows/Build/Dockerfile), on a Linux build host with Docker,
+# so the host needs no .NET SDK, Node.js or mingw-w64 of its own:
+#
+#   bin/container-windows bin/build-ffmpeg-windows
+#   bin/container-windows bin/build-windows --skip-tests
+#   bin/container-windows dotnet test windows/Tests
+#
+# The image is built first (Docker's cache makes that quick once done). The checkout is mounted at its own path, so git
+# and every path the scripts print are the same inside and out, and the command runs as the calling user, so what it
+# writes (dist/, src/web/node_modules, obj/ folders) stays theirs. NuGet's and npm's caches are kept between runs in
+# the volume cratedig-windows-build; remove it with `docker volume rm cratedig-windows-build`, and the image with
+# `docker image rm cratedig-windows-build`.
+#
+# The container has no gh and no SSH: fetching from GitHub, releasing and reaching a Windows machine stay on the host.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+image=cratedig-windows-build
+volume=cratedig-windows-build
+
+case "${1:-}" in
+  ''|-h|--help)
+    echo 'usage: bin/container-windows COMMAND [ARGS...]'
+    echo 'runs COMMAND in the Windows build environment (windows/Build/Dockerfile), in this checkout'
+    exit 0
+    ;;
+esac
+
+command -v docker > /dev/null || { echo "error: needs Docker"; exit 1; }
+
+docker build --quiet --tag "$image" "$root/windows/Build" > /dev/null
+
+tty=()
+if [ -t 0 ] && [ -t 1 ]; then
+  tty=(--interactive --tty)
+fi
+
+# a worktree's .git names the main checkout's folder: mount that too, at its own path
+mounts=(--volume "$root:$root")
+common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2> /dev/null || true)
+if [ -n "$common" ] && [[ "$common" != "$root"/* ]]; then
+  mounts+=(--volume "$common:$common")
+fi
+
+exec docker run --rm "${tty[@]}" \
+  --user "$(id -u):$(id -g)" \
+  "${mounts[@]}" \
+  --volume "$volume:/cache" \
+  --workdir "$root" \
+  "$image" "$@"
