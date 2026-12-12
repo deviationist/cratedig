@@ -22,28 +22,68 @@
   opacity: 0.8;
 }
 
-.send-files .send-file {
-  width: 40%;
+/* One block per file at every width: the name field first and across the
+   whole block, as it is what is edited; the original name and the buttons
+   under it. As a table's second column the field was squeezed to a few words
+   beside the file's current name, on a desktop as much as on a phone. */
+.send-files-heading {
+  margin-bottom: 0.4em;
+  font-weight: bold;
+}
+
+.send-files {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.send-file-item {
+  padding: 0.75em;
+  border: 1px solid rgba(127, 127, 127, 0.25);
+  border-radius: 0.28571429rem;
   word-break: break-word;
+}
+
+.send-file-item .ui.input > input {
+  min-width: 0;
 }
 
 .send-sent-before.ui.label {
   margin-left: 0.5em;
 }
 
-.send-name-field {
+.send-name-meta {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.4em;
   align-items: center;
+  margin-top: 0.5em;
 }
 
-.send-name-field .ui.input {
-  flex: 1;
+/* the original name takes what the buttons leave, and wraps under them only
+   when it has less than about twelve letters' room */
+.send-original {
+  flex: 1 1 12em;
   min-width: 0;
+  font-size: 0.85em;
+  opacity: 0.75;
 }
 
-.send-name-field .ui.button.send-suggest {
+.send-original-label {
+  font-weight: bold;
+}
+
+.send-name-actions {
+  display: flex;
   flex: none;
+  gap: 0.4em;
+  margin-left: auto;
+}
+
+.send-name-actions .ui.button {
   margin: 0;
   white-space: nowrap;
 }
@@ -57,6 +97,7 @@
    "From tags" beside the field read as a loose caption. Dark outlines it
    already. */
 :root:not(.dark) .send-dialog .ui.basic.button.send-suggest,
+:root:not(.dark) .send-dialog .ui.basic.button.send-revert,
 :root:not(.dark) .send-suggest-all .ui.basic.button {
   box-shadow: 0 0 0 1px rgba(34, 36, 38, 0.15) inset !important;
 }
@@ -117,18 +158,9 @@
   cursor: pointer;
 }
 
-/* On a phone two columns leave the name field a few letters wide: each file
-   stacks instead, its current name as a small line over a field at full
-   width with the suggest button under it. The sends after sending stack the
-   same way. */
+/* On a phone the sends after sending stack, each line of a send under the
+   one before. The files to send are blocks at every width (above). */
 @media only screen and (max-width: 767px), only screen and (max-height: 500px) and (orientation: landscape) {
-  .ui.table.send-files > thead {
-    display: none;
-  }
-
-  .ui.table.send-files > tbody,
-  .ui.table.send-files > tbody > tr,
-  .ui.table.send-files > tbody > tr > td,
   .ui.table.send-progress > tbody,
   .ui.table.send-progress > tbody > tr,
   .ui.table.send-progress > tbody > tr > td {
@@ -136,28 +168,9 @@
     width: 100%;
   }
 
-  .ui.table.send-files > tbody > tr > td.send-file {
-    padding-bottom: 0.25em;
-    font-size: 0.85em;
-    opacity: 0.8;
-  }
-
-  .ui.table.send-files > tbody > tr > td + td,
   .ui.table.send-progress > tbody > tr > td + td {
     border-top: none;
     padding-top: 0.25em;
-  }
-
-  .ui.table.send-files > tbody > tr > td.send-name {
-    padding-bottom: 0.75em;
-  }
-
-  .send-name-field {
-    flex-wrap: wrap;
-  }
-
-  .send-name-field .ui.input {
-    flex-basis: 100%;
   }
 
   .ui.table.send-progress > tbody > tr > td:not(:first-child) {

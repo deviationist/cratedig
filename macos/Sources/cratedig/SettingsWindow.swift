@@ -597,8 +597,12 @@ private struct GeneralSettings: View {
             // the filter search results open with: a starting value, which the page's filter box changes for the search
             // on screen, and its Save as default for this app's page
             Section("Search results") {
+                // a field's title in a grouped form is drawn as a label beside it, and the field itself has no
+                // outline: the prompt goes inside a bordered field instead, as greyed text that typing replaces
                 LabeledContent("Default search filter") {
-                    TextField("No filter, when left empty", text: $model.searchDefaultFilter)
+                    TextField("Default search filter", text: $model.searchDefaultFilter, prompt: Text("No filter, when left empty"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
                         .font(.body.monospaced())
                         .multilineTextAlignment(.leading)
                 }
@@ -675,7 +679,9 @@ private struct AccountSettings: View {
 
             Section("Your profile") {
                 LabeledContent("Description") {
-                    TextField("cratedig\u{2019}s own, when left empty", text: $model.profileDescription, axis: .vertical)
+                    TextField("Description", text: $model.profileDescription, prompt: Text("cratedig\u{2019}s own, when left empty"), axis: .vertical)
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
                         .lineLimit(3...6)
                         .multilineTextAlignment(.leading)
                 }
@@ -715,7 +721,9 @@ private struct AccountSettings: View {
                     }
                 }
                 HStack {
-                    TextField("Room name", text: $model.newRoom)
+                    TextField("Room name", text: $model.newRoom, prompt: Text("Room name"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
                         .onSubmit { model.addRoom() }
                     Button("Add") { model.addRoom() }
                         .disabled(model.newRoom.trimmingCharacters(in: .whitespaces).isEmpty)

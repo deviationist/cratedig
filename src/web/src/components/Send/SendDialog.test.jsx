@@ -521,6 +521,39 @@ describe('SendDialog', () => {
     ]);
   });
 
+  it('offers the way back to the original name once the name has changed', async () => {
+    expect.hasAssertions();
+
+    const revertButton = () =>
+      body().querySelector(
+        'button[aria-label="Revert to the original name of 01 Track.flac"]',
+      );
+
+    await mount();
+
+    // the file's own name: nothing to go back to
+    expect(revertButton()).toBeNull();
+    expect(body().querySelector('.send-original').textContent).toBe('');
+
+    await press(suggestButton('01 Track.flac'));
+
+    expect(nameField('01 Track.flac').value).toBe('Artist - Title (Dub Mix)');
+    expect(body().querySelector('.send-original').textContent).toBe(
+      'Original: 01 Track.flac',
+    );
+
+    await press(revertButton());
+
+    expect(nameField('01 Track.flac').value).toBe('01 Track');
+    expect(revertButton()).toBeNull();
+    // the tags' note went with the name it described
+    expect(body().querySelector('.send-name-hint')).toBeNull();
+
+    await type(nameField('01 Track.flac'), 'Typed');
+
+    expect(revertButton()).not.toBeNull();
+  });
+
   it('suggests names for every file at once, and a file with no usable tags keeps its name and says why', async () => {
     expect.hasAssertions();
 

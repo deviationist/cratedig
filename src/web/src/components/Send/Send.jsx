@@ -118,13 +118,15 @@ const FILE_NAME_INPUT = {
   spellCheck: false,
 };
 
-// one file's row in the list of names: its name now, the name it will have,
-// and its extension, which stays as it is. Where names are taken, a name can
-// be suggested from the file's tags, with the tags behind it said under it.
-// On a phone the row stacks: the file's name over its field at full width
+// one file in the list of names. Where names are taken the field comes first,
+// at full width: it is what is edited, and it starts as the file's own name.
+// Under it the way back -- the original name and Revert, once the name has
+// changed -- and the suggestion from the file's tags, with the tags behind it
+// said under that. The extension stays as it is
 const NameRow = ({
   file,
   onChange,
+  onRevert,
   onSuggest,
   sentBefore,
   showName,
@@ -134,63 +136,89 @@ const NameRow = ({
 }) => {
   const name = sendLibrary.fileNameOf(file);
   const extension = sendLibrary.extensionOf(name);
+  const changed = stem !== sendLibrary.stemOf(name);
   const problem = showName ? sendLibrary.nameProblem(stem) : null;
   const hint = sendLibrary.describeSuggestion(suggestion);
+  const sent = sentBefore && (
+    <Label
+      basic
+      className="send-sent-before"
+      color="green"
+      size="tiny"
+    >
+      sent before
+    </Label>
+  );
+
+  if (!showName) {
+    return (
+      <li className="send-file-item">
+        <span className="send-file">{name}</span>
+        {sent}
+      </li>
+    );
+  }
 
   return (
-    <Table.Row>
-      <Table.Cell className="send-file">
-        {name}
-        {sentBefore && (
-          <Label
-            basic
-            className="send-sent-before"
-            color="green"
-            size="tiny"
-          >
-            sent before
-          </Label>
-        )}
-      </Table.Cell>
-      {showName && (
-        <Table.Cell className="send-name">
-          <div className="send-name-field">
-            <Input
-              aria-label={`Name for ${name}`}
-              error={Boolean(problem)}
-              fluid
-              input={FILE_NAME_INPUT}
-              label={{ basic: true, content: extension }}
-              labelPosition="right"
-              onChange={(_, { value }) => onChange(value)}
-              size="small"
-              value={stem}
-            />
+    <li className="send-file-item">
+      <Input
+        aria-label={`Name for ${name}`}
+        error={Boolean(problem)}
+        fluid
+        input={FILE_NAME_INPUT}
+        label={{ basic: true, content: extension }}
+        labelPosition="right"
+        onChange={(_, { value }) => onChange(value)}
+        value={stem}
+      />
+      {problem && <div className="send-name-problem">{problem}</div>}
+      <div className="send-name-meta">
+        <span className="send-original">
+          {changed && (
+            <>
+              <span className="send-original-label">Original: </span>
+              {name}
+            </>
+          )}
+          {sent}
+        </span>
+        <span className="send-name-actions">
+          {changed && (
             <Button
-              aria-label={`Suggest from tags for ${name}`}
+              aria-label={`Revert to the original name of ${name}`}
               basic
-              className="send-suggest"
-              content="From tags"
-              disabled={suggesting}
-              icon="tag"
-              loading={suggesting}
-              onClick={onSuggest}
+              className="send-revert"
+              content="Revert"
+              icon="undo"
+              onClick={onRevert}
               size="small"
-              title="Suggest a name from the file's tags"
+              title={`Back to ${name}`}
               type="button"
             />
-          </div>
-          {problem && <div className="send-name-problem">{problem}</div>}
-          {hint && (
-            <div
-              className={`send-name-hint${suggestion.name ? '' : ' send-name-none'}`}
-            >
-              {hint}
-            </div>
           )}
-        </Table.Cell>
+          <Button
+            aria-label={`Suggest from tags for ${name}`}
+            basic
+            className="send-suggest"
+            content="From tags"
+            disabled={suggesting}
+            icon="tag"
+            loading={suggesting}
+            onClick={onSuggest}
+            size="small"
+            title="Suggest a name from the file's tags"
+            type="button"
+          />
+        </span>
+      </div>
+      {hint && (
+        <div
+          className={`send-name-hint${suggestion.name ? '' : ' send-name-none'}`}
+        >
+          {hint}
+        </div>
       )}
-    </Table.Row>
+    </li>
   );
 };
 
@@ -521,37 +549,37 @@ export const SendDialog = ({ files, onClose }) => {
             warning
           />
         )}
-        <Table
-          className="send-files"
-          compact
-          unstackable
-        >
-          <Table.Header>
-            <Table.Row>
-              <Table.HeaderCell>File</Table.HeaderCell>
-              {offers.names && (
-                <Table.HeaderCell>Name at the destination</Table.HeaderCell>
-              )}
-            </Table.Row>
-          </Table.Header>
-          <Table.Body>
-            {sendable.map((file) => (
-              <NameRow
-                file={file}
-                key={file.id}
-                onChange={(value) =>
-                  setStems((previous) => ({ ...previous, [file.id]: value }))
-                }
-                onSuggest={() => suggestFor([file.id])}
-                sentBefore={before.has(file.id)}
-                showName={offers.names}
-                stem={stems[file.id]}
-                suggesting={suggesting.includes(file.id)}
-                suggestion={suggestions[file.id]}
-              />
-            ))}
-          </Table.Body>
-        </Table>
+        <div className="send-files-heading">
+          {offers.names ? 'Name at the destination' : 'Files'}
+        </div>
+        <ul className="send-files">
+          {sendable.map((file) => (
+            <NameRow
+              file={file}
+              key={file.id}
+              onChange={(value) =>
+                setStems((previous) => ({ ...previous, [file.id]: value }))
+              }
+              onRevert={() => {
+                setStems((previous) => ({
+                  ...previous,
+                  [file.id]: sendLibrary.stemOf(sendLibrary.fileNameOf(file)),
+                }));
+                // the tags' note describes a name no longer in the field
+                setSuggestions((previous) => ({
+                  ...previous,
+                  [file.id]: undefined,
+                }));
+              }}
+              onSuggest={() => suggestFor([file.id])}
+              sentBefore={before.has(file.id)}
+              showName={offers.names}
+              stem={stems[file.id]}
+              suggesting={suggesting.includes(file.id)}
+              suggestion={suggestions[file.id]}
+            />
+          ))}
+        </ul>
         <div className="send-choices">
           {offers.modes.length > 1 && (
             <div className="send-mode">

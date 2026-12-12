@@ -7,8 +7,9 @@ import { MemoryRouter } from 'react-router-dom';
 // an editor no test here draws, shipped as modules Jest cannot load
 jest.mock('../Shared/CodeEditor', () => 'div');
 
-// a phone: the layout the media query in FlatTransferList asks about
-jest.mock('react-responsive', () => ({ useMediaQuery: () => true }));
+// a phone, or not: the layout the media query in FlatTransferList asks about
+let mockPhone = true;
+jest.mock('react-responsive', () => ({ useMediaQuery: () => mockPhone }));
 
 // every row drawn: see the same mock in Search/FlatFileList.test.jsx
 jest.mock('@tanstack/react-virtual', () => ({
@@ -27,8 +28,8 @@ jest.mock('@tanstack/react-virtual', () => ({
 }));
 
 /*
- * A selection's actions on a phone: one Actions button opening them one above
- * the other, since the joined group ran past the screen's edge.
+ * A selection's actions on a phone, and wherever the joined group would run
+ * past the window's edge: one Actions button opening them one above the other.
  */
 
 const transfer = (id) => ({
@@ -84,8 +85,29 @@ const click = async (element) => {
 
 const menu = () => document.querySelector('.flatlist-bulk-menu');
 
+const actionsButton = () =>
+  [...footer.querySelectorAll('button')].find(
+    (button) => button.textContent === 'Actions',
+  );
+
+// how wide the window is, and how wide the bar's contents would be
+const layout = ({ bar, window: width }) => {
+  Object.defineProperty(document.documentElement, 'clientWidth', {
+    configurable: true,
+    value: width,
+  });
+  Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
+    configurable: true,
+    get() {
+      return this.classList.contains('flatlist-bulk') ? bar : 0;
+    },
+  });
+};
+
 describe('a selection on a phone', () => {
   beforeEach(() => {
+    mockPhone = true;
+    layout({ bar: 0, window: 0 });
     window.localStorage.clear();
     container = document.createElement('div');
     footer = document.createElement('div');
@@ -131,5 +153,25 @@ describe('a selection on a phone', () => {
       expect.objectContaining({ id: '1' }),
     ]);
     expect(menu()).toBeNull();
+  });
+
+  it('gives way to the menu on a wider screen where the group does not fit, and comes back', async () => {
+    expect.hasAssertions();
+
+    mockPhone = false;
+    layout({ bar: 900, window: 880 });
+
+    await mount(jest.fn());
+    await click(container.querySelector('tbody .flatlist-selector input'));
+
+    expect(actionsButton()).toBeDefined();
+
+    layout({ bar: 900, window: 1_200 });
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'));
+    });
+
+    expect(actionsButton()).toBeUndefined();
+    expect(footer.textContent).toContain('Remove');
   });
 });
