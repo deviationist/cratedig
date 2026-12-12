@@ -493,8 +493,8 @@ an ARM PC.
 
 ## Working from a Linux build host
 
-Planned 2026-12-11. L1 to L5 done 2026-12-12, L6 without its trial on
-GitHub (*L1, as built* to *L6, as built*, under *Phases*). The Windows app is built, tested, packed and
+Planned 2026-12-11. L1 to L6 done 2026-12-12 (*L1, as built* to *L6, as
+built*, under *Phases*). The Windows app is built, tested, packed and
 released from a Linux build host (x64, Ubuntu or Debian), with a Windows 11
 x64 VM started on demand for whatever has to run on Windows. The owner's Mac
 is not needed, and GitHub's runners are not in the loop: GitHub hosts the
@@ -1030,9 +1030,24 @@ W9 follows as planned, on a friend's PC.
   step 7 says. On the VM, 0.1.4 installed and offered 0.1.5 from a feed
   whose 0.1.5 carried the same notes: "Show details" showed them under the
   installed version's line.
-- **Not checked yet**: `--publish` against a real draft (the trial tag, the
-  Mac's draft, both platforms' files on one draft, the draft deleted
-  afterwards), which waits for the owner.
+- **The trial on GitHub, 2026-12-12**, as the owner chose: the tag
+  `desktop-v0.1.4-test` on the branch's commit, and a stand-in for the Mac's
+  draft made with `gh` (notes only, no Mac files, no Mac needed). Then
+  `bin/release-windows 0.1.4 --publish --rbx dist/windows/rbx --notes FILE
+  --tag desktop-v0.1.4-test`: it warned that the draft had no `appcast.xml`,
+  found the helper's source public, built, and uploaded `Setup.exe`, the full
+  package and `releases.win.json` to the draft, which stayed a draft. Its
+  notes had the stand-in's part first and the Windows part after it between
+  the markers; taking that part out again (as a second run does) left the
+  stand-in's part as it was. The draft's `Setup.exe`, downloaded with `gh
+  release download` (*Releasing the Windows app*, step 5), had the SHA-256
+  the notes give. Nothing was public: the release's public address for
+  `releases.win.json` gave 404, and the latest release stayed 0.1.3. The
+  draft and the tag were deleted afterwards (`gh release delete
+  --cleanup-tag`, `git tag -d`).
+- **Not checked with the real Mac half**: both platforms' files on one draft
+  (`appcast.xml` beside the Windows files). Each half uploads under its own
+  names, so they do not touch; L7 is the first release with both.
 
 ## Third-party pieces
 
@@ -1589,8 +1604,8 @@ What the slice decided beyond the tables and the notes:
 ### W8: packaging, updates and releases
 
 Branch `feat/windows-release`. **M.** After W4; finished after W5 to W7.
-L4 and L5 done 2026-12-12 (the installer, updates); L6 built, its trial on
-GitHub to come; then L7. Done from the Linux
+L4 to L6 done 2026-12-12 (the installer, updates, the release script); L7
+to come. Done from the Linux
 build host, as phases L4 to L7 of *Working from a Linux build host*, after L1
 to L3.
 
