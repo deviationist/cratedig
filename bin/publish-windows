@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# Builds the Windows app (bin/build-windows) and packs it with Velopack's vpk into its installer and update packages,
+# under dist/windows/release:
+#
+#   cratedig-win-Setup.exe           the installer: per user, into %LOCALAPPDATA%\cratedig, no administrator rights, a
+#                                    Start menu shortcut, the app started afterwards; WebView2's runtime installed
+#                                    where it is missing
+#   cratedig-<version>-full.nupkg    the whole app, as an update downloads it
+#   cratedig-<version>-delta.nupkg   what changed since the version packed before it into the same folder, if one was
+#   releases.win.json, assets.win.json, RELEASES   the feed an installed app reads its updates from
+#
+# Runs where bin/build-windows does, the .NET SDK being all vpk needs: on a Linux build host, in the build image
+# (bin/container-windows bin/publish-windows ...). vpk is the repo's own tool (.config/dotnet-tools.json), at the
+# version of the app's Velopack package. Nothing is signed (docs/plans/windows-app.md, Signing), and nothing is uploaded:
+# bin/release-windows does that.
+#
+#   bin/publish-windows --app-version 0.2.0 [bin/build-windows's options]
+#
+# Packing a second version into the same folder makes the delta from the first, as an update would use it; a version
+# already in the folder is refused by vpk.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+app_version=""
+release=""
+build=true
+build_args=()
+
+while test $# -gt 0; do
+  case "$1" in
+    -h|--help)
+      echo 'options:'
+      echo '-h, --help          show help'
+      echo '--app-version       the version to pack, three numbers (required)'
+      echo '--release DIR       where the packages go. defaults to dist/windows/release'
+      echo '--no-build          pack dist/windows/cratedig as it is, without bin/build-windows'
+      echo 'any other option is passed to bin/build-windows (--rbx DIR, --ffmpeg DIR, --skip-tests, --version, ...)'
+      exit 0
+      ;;
+    --app-version)
+      app_version=${2:-}
+      shift 2
+      ;;
+    --release)
+      release=${2:-}
+      shift 2
+      ;;
+    --no-build)
+      build=false
+      shift
+      ;;
+    --output)
+      echo "error: bin/publish-windows packs dist/windows/cratedig; --output is not taken"
+      exit 1
+      ;;
+    --rbx|--rbx-analyze|--rbx-notices|--ffmpeg|--version)
+      build_args+=("$1" "${2:-}")
+      shift 2
+      ;;
+    *)
+      build_args+=("$1")
+      shift
+      ;;
+  esac
+done
+
+if ! echo "$app_version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+  echo "error: --app-version is three numbers, such as 1.2.0"
+  exit 1
+fi
+
+cd "$root"
+app=$root/dist/windows/cratedig
+release=${release:-$root/dist/windows/release}
+
+if [ "$build" == true ]; then
+  bin/build-windows --app-version "$app_version" ${build_args[@]+"${build_args[@]}"}
+elif [ ${#build_args[@]} -gt 0 ]; then
+  echo "error: --no-build takes no options for bin/build-windows: ${build_args[*]}"
+  exit 1
+fi
+test -s "$app/cratedig.exe" || { echo "error: no app in $app; run without --no-build"; exit 1; }
+
+printf '\n%s\n' "dotnet tool restore"
+dotnet tool restore
+
+# [win]: the directive that packs for Windows from another system. --framework webview2 installs WebView2's runtime
+# where it is missing (old Windows 10 only). --aumid: the app's identity, which the shell sets itself and toasts name
+# (AppIdentity.AppUserModelId). --shortcuts: the Start menu only (open question 12, decided 2026-12-12). No portable
+# zip: the app keeps its data in %APPDATA% whatever folder it runs from, so it would not be portable
+aumid=$(sed -nE 's/.*AppUserModelId = "([^"]+)".*/\1/p' windows/Core/Notifications.cs)
+test -n "$aumid" || { echo "error: AppIdentity.AppUserModelId not found in windows/Core/Notifications.cs"; exit 1; }
+mkdir -p "$release"
+printf '\n%s\n' "vpk pack $app_version into $release"
+dotnet vpk '[win]' pack \
+  --skip-updates \
+  --yes \
+  --packId cratedig \
+  --packVersion "$app_version" \
+  --packDir "$app" \
+  --packTitle cratedig \
+  --packAuthors cratedig \
+  --mainExe cratedig.exe \
+  --icon windows/App/cratedig.ico \
+  --framework webview2 \
+  --aumid "$aumid" \
+  --shortcuts StartMenuRoot \
+  --channel win \
+  --runtime win-x64 \
+  --noPortable \
+  --outputDir "$release"
+
+printf '\n%s\n' "$release"
+ls -l "$release"
+(cd "$release" && sha256sum cratedig-win-Setup.exe)
+
+printf '\n%s\n' "publish succeeded"

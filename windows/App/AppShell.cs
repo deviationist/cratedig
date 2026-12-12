@@ -61,6 +61,8 @@ internal sealed partial class AppShell
     private DesktopSettings settings = null!;
     private DebugBridge? bridge;
     private Connectivity? connectivity;
+    private Updater? updater;
+    private Action? afterQuit;
     private DispatcherTimer? watch;
     private IReadOnlyList<PageSection> sections = [];
     private bool quitting;
@@ -99,6 +101,7 @@ internal sealed partial class AppShell
 
         tray = new Tray(open: ShowMainWindow, quit: Quit, settings: () => ShowSettings(null));
         StartIntegration();
+        StartUpdates();
         instance.Listen(() => Dispatcher.InvokeAsync(ShowMainWindow));
 
         // for automated testing only: see DebugBridge
@@ -595,6 +598,33 @@ internal sealed partial class AppShell
         }
     }
 
+    // ---- updates ----
+
+    /// <summary>The updater, where this copy was installed by Setup.exe: Check for Updates… and the daily look.</summary>
+    private void StartUpdates()
+    {
+        updater = Updater.Create(Dispatcher, paths.SettingsFile, () => Owner, QuitThen, change =>
+        {
+            if (settings is not null)
+            {
+                change(settings);
+            }
+        });
+
+        if (updater is { } found)
+        {
+            tray.CheckForUpdatesClicked = () => _ = found.LookAsync(asked: true);
+            found.Start();
+        }
+    }
+
+    /// <summary>Quits as Quit does, and runs <paramref name="then"/> once the server has stopped: an update's install.</summary>
+    private void QuitThen(Action then)
+    {
+        afterQuit = then;
+        Quit();
+    }
+
     // ---- quitting ----
 
     /// <summary>Stops the server (its own Shut Down, ten seconds, then its job), then the app.</summary>
@@ -635,9 +665,24 @@ internal sealed partial class AppShell
         {
             server?.Dispose();
             connectivity?.Dispose();
+            updater?.Dispose();
             bridge?.Dispose();
             tray.Dispose();
             window.Close();
+
+            // an update: Velopack's Update.exe waits for this process to exit, then installs it and starts the app
+            if (afterQuit is { } then)
+            {
+                try
+                {
+                    then();
+                }
+                catch (Exception e)
+                {
+                    ShellLog.Write($"the update could not be started: {e}");
+                }
+            }
+
             ShellLog.Write("quit");
             app.Shutdown();
         }
@@ -659,6 +704,7 @@ internal sealed partial class AppShell
     ///         <item><c>POST /notify</c>, <c>downloads</c>, <c>message</c>, <c>signedout</c> or <c>running</c>: a notification of that kind sent as if it had happened, and what Windows says about the app's notifications.</item>
     ///         <item>Windows only: <c>GET /server</c>, the server's state, process and job; <c>GET /desktop</c>, the app's identity, notifications, keeping awake and unread count; <c>POST /quit</c>, Quit as the icon's menu does.</item>
     ///         <item>Windows only: <c>GET /connectivity</c>, the router port's status and Windows Firewall's state, as the menu and Settings say them.</item>
+    ///         <item>Windows only, an installed copy: <c>GET /update</c>, where updates come from and what was found; <c>POST /update</c>, <c>check</c> or <c>install</c> (Updater.cs).</item>
     ///     </list>
     /// </remarks>
     private async Task<DebugResponse> DebugRequestAsync(DebugRequest request)
@@ -707,6 +753,16 @@ internal sealed partial class AppShell
             case ("POST", "/quit"):
                 _ = Dispatcher.InvokeAsync(Quit, DispatcherPriority.Background);
                 return DebugResponse.Ok(new JsonObject { ["quitting"] = true, ["server"] = DescribeServer() });
+            case ("GET", "/update"):
+                return updater is null
+                    ? DebugResponse.Error(404, "no updater: this copy was not installed by Setup.exe")
+                    : DebugResponse.Ok(updater.Describe());
+            case ("POST", "/update"):
+                return updater is null
+                    ? DebugResponse.Error(404, "no updater: this copy was not installed by Setup.exe")
+                    : body is "check" or "install"
+                        ? DebugResponse.Ok(await updater.DebugAsync(body))
+                        : DebugResponse.Error(400, "check or install");
             case ("POST", "/notify"):
                 return DebugResponse.Ok(DebugNotify(body));
             case ("GET", "/desktop"):

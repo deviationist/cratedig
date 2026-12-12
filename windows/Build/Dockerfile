@@ -10,9 +10,10 @@ FROM node:22-bookworm-slim AS node
 FROM mcr.microsoft.com/dotnet/sdk:10.0-noble
 
 # ffmpeg's cross compiler and its build tools (windows.yml's list), a host C compiler for the tools ffmpeg's build runs
-# on the build machine itself (the runner has one already), and zip for bin/build-windows's zip
+# on the build machine itself (the runner has one already), zip for bin/build-windows's zip, and zstd, which vpk runs
+# on Linux to make the delta packages (bin/publish-windows)
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends mingw-w64 make pkg-config xz-utils curl gcc libc6-dev zip \
+  && apt-get install -y --no-install-recommends mingw-w64 make pkg-config xz-utils curl gcc libc6-dev zip zstd \
   && rm -rf /var/lib/apt/lists/*
 
 # Node.js and npm from the official image: one Node for the web UI, the version ci.yml uses

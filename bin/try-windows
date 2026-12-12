@@ -17,6 +17,29 @@
 #
 # The hands-on part (the firewall prompt, toasts, the notification area, drag and drop, sound) is still done over
 # remote desktop, on a copy left with --keep or started by hand.
+#
+# With --setup FILE, the installer (bin/publish-windows's cratedig-win-Setup.exe) in place of the zip. Installing is
+# not kept to a test folder: Velopack installs for the user, into %LOCALAPPDATA%\cratedig, with a Start menu shortcut
+# and an entry in Installed apps, and runs with the user's own folders. So first the user's own %APPDATA%\cratedig,
+# %LOCALAPPDATA%\cratedig and Downloads\cratedig, if any, are moved aside (into %TEMP%\cratedig-install-try), with
+# Velopack's logs (%LOCALAPPDATA%\velopack), and put back by --uninstall; a run refuses to start while cratedig is
+# installed, or running, or anything is aside.
+#
+#   --setup FILE            copies it into the user's Downloads, marked as downloaded from the internet (Zone.Identifier
+#                           ZoneId=3, as a browser writes), and leaves the double-click to a person, on the desktop:
+#                           SmartScreen, the install, the first start, the firewall's question. Then --uninstall
+#   --setup FILE --silent   installs it with Setup.exe --silent, checks what it installed (the files, the Start menu
+#                           shortcut with the app's icon and AppUserModelID, the Installed apps entry, Setup.exe's own
+#                           icon and version details), runs the smoke run on the installed app with folders of its own,
+#                           uninstalls it through the entry's own command, checks what is gone and what is kept
+#                           (%APPDATA%\cratedig), and puts back what was aside
+#   --uninstall             after --setup: uninstalls the same way, with the same checks, removes the installer's copy
+#                           and the firewall rules for the installed server, and puts back what was aside
+#   --setup FILE --silent --update DIR
+#                           as --silent, and before uninstalling, an update: DIR is a newer version's release folder
+#                           from bin/publish-windows (its releases.win.json, and the newest version's full and delta
+#                           packages are copied in); the smoke run starts the installed app with CRATEDIG_UPDATE_FEED
+#                           naming it, and checks that it updates and comes back as the newer version, with the delta
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -25,6 +48,10 @@ zip=$root/dist/windows/cratedig-win-x64.zip
 node=node
 keep=false
 clean=false
+setup=""
+silent=false
+uninstall=false
+update=""
 
 while test $# -gt 0; do
   case "$1" in
@@ -37,6 +64,10 @@ while test $# -gt 0; do
       echo '--node PATH      Node.js on the Windows machine, for smoke.mjs. default: node'
       echo '--keep           leave the test folder there afterwards (the app is still stopped), and say where'
       echo '--clean          only remove what earlier runs left there: test folders, tasks, processes'
+      echo '--setup FILE     the installer, cratedig-win-Setup.exe, in place of the zip: left in Downloads for a person'
+      echo '--silent         with --setup: install, check, smoke run, uninstall, all without a person'
+      echo '--uninstall      after --setup: uninstall, check, and put back what was moved aside'
+      echo '--update DIR     with --setup --silent: then update to the newer version packed in DIR, and check it'
       exit 0
       ;;
     --ssh)
@@ -58,6 +89,22 @@ while test $# -gt 0; do
     --clean)
       clean=true
       shift
+      ;;
+    --setup)
+      setup=${2:-}
+      shift 2
+      ;;
+    --silent)
+      silent=true
+      shift
+      ;;
+    --uninstall)
+      uninstall=true
+      shift
+      ;;
+    --update)
+      update=${2:-}
+      shift 2
       ;;
     *)
       echo "error: unknown option $1"
@@ -99,6 +146,9 @@ $processes = @(Get-CimInstance Win32_Process | Where-Object {
 $programs = @((New-Object -ComObject HNetCfg.FwPolicy2).Rules | Where-Object {
   $_.ApplicationName -and $_.ApplicationName.IndexOf("\cratedig-try-", [StringComparison]::OrdinalIgnoreCase) -ge 0 } |
   ForEach-Object { $_.ApplicationName } | Sort-Object -Unique)
+$identityKey = "HKCU:\Software\Classes\AppUserModelId\cratedig.desktop"
+$identity = @(Get-ItemProperty -LiteralPath $identityKey -ErrorAction SilentlyContinue | Where-Object {
+  $_.IconUri -and $_.IconUri.IndexOf("\cratedig-try-", [StringComparison]::OrdinalIgnoreCase) -ge 0 })
 '
 
 # with a run's name, only that run's; with a second argument, its folder is kept
@@ -111,11 +161,14 @@ if ($only) {
   $folders = @($folders | Where-Object { $_.Name -eq $only })
   $processes = @($processes | Where-Object { ($_.ExecutablePath + " " + $_.CommandLine).IndexOf("\" + $only + "\", [StringComparison]::OrdinalIgnoreCase) -ge 0 })
   $programs = @($programs | Where-Object { $_.IndexOf("\" + $only + "\", [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+  $identity = @($identity | Where-Object { $_.IconUri.IndexOf("\" + $only + "\", [StringComparison]::OrdinalIgnoreCase) -ge 0 })
 }
 foreach ($p in $processes) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
 # every inbound rule for the program, whatever made it: the run'"'"'s own, or Windows'"'"' when it asked
 foreach ($program in $programs) { netsh.exe advfirewall firewall delete rule name=all dir=in "program=$program" | Out-Null }
 foreach ($t in $tasks) { Unregister-ScheduledTask -TaskName $t.TaskName -Confirm:$false }
+# the app writes it at each start (Toasts.Register); a copy of the user'"'"'s own writes it again at its next
+if ($identity.Count) { Remove-Item -LiteralPath $identityKey -Recurse -Force }
 # WebView2 lets go of its files a moment after its processes end
 foreach ($f in $folders) {
   $deadline = (Get-Date).AddSeconds(30)
@@ -124,7 +177,7 @@ foreach ($f in $folders) {
     if (Test-Path -LiteralPath $f.FullName) { Start-Sleep -Seconds 1 }
   }
 }
-Write-Host ("removed: {0} test folders, {1} tasks, {2} processes, the firewall rules for {3} programs" -f $folders.Count, $tasks.Count, $processes.Count, $programs.Count)
+Write-Host ("removed: {0} test folders, {1} tasks, {2} processes, the firewall rules for {3} programs, {4} toast registrations" -f $folders.Count, $tasks.Count, $processes.Count, $programs.Count, $identity.Count)
 '
 }
 
@@ -139,8 +192,9 @@ if ($folders.Count) { $left += "test folders: " + (($folders | ForEach-Object { 
 if ($tasks.Count) { $left += "tasks: " + (($tasks | ForEach-Object { $_.TaskName }) -join ", ") }
 if ($processes.Count) { $left += "processes: " + (($processes | ForEach-Object { "$($_.Name) $($_.ProcessId)" }) -join ", ") }
 if ($programs.Count) { $left += "firewall rules for: " + ($programs -join ", ") }
+if ($identity.Count) { $left += "the toasts'"'"' registration of a test folder'"'"'s app: " + $identityKey }
 if ($left.Count) { Write-Host ("left on the machine: " + ($left -join "; ")); exit 1 }
-Write-Host "nothing left on the machine: no test folder, task, process or firewall rule"
+Write-Host "nothing left on the machine: no test folder, task, process, firewall rule or toast registration"
 '
 }
 
@@ -150,23 +204,233 @@ if [ "$clean" == true ]; then
   exit 0
 fi
 
+# the user signed in to the desktop is the one this SSH session runs as: the app starts in that desktop
+signed_in='
+$user = (Get-CimInstance Win32_ComputerSystem).UserName
+if (-not $user) { Write-Host "nobody is signed in to the desktop: sign in (remote desktop), then try again"; exit 1 }
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+if ($user -ne $me) { Write-Host "$user is signed in to the desktop, not ${me}: the app would have no desktop to start in"; exit 1 }
+Write-Host "signed in to the desktop: $user, as this SSH session"
+'
+nothing_earlier='
+if ($folders.Count -or $tasks.Count -or $processes.Count -or $programs.Count -or $identity.Count) {
+  Write-Host "an earlier run left things behind: bin/try-windows --clean removes them"; exit 1
+}
+'
+
+# what an install puts on the machine (Velopack, per user), and where the user's own cratedig is put aside meanwhile
+install_state='
+$uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\cratedig"
+$root = Join-Path ([Environment]::GetFolderPath("LocalApplicationData")) "cratedig"
+$roaming = Join-Path ([Environment]::GetFolderPath("ApplicationData")) "cratedig"
+$velopackLogs = Join-Path ([Environment]::GetFolderPath("LocalApplicationData")) "velopack"
+$aside = Join-Path $env:TEMP "cratedig-install-try"
+$shortcut = Join-Path ([Environment]::GetFolderPath("Programs")) "cratedig.lnk"
+$downloadsFolder = (New-Object -ComObject Shell.Application).NameSpace("shell:Downloads").Self.Path
+$downloaded = Join-Path $downloadsFolder "cratedig-win-Setup.exe"
+$finished = Join-Path $downloadsFolder "cratedig"
+$installed = Test-Path -LiteralPath $uninstallKey
+$running = @(Get-CimInstance Win32_Process | Where-Object {
+  $_.Name -in "cratedig.exe", "slskd.exe" -or
+  ($_.Name -eq "msedgewebview2.exe" -and $_.CommandLine -and $_.CommandLine.IndexOf("\cratedig\WebView2", [StringComparison]::OrdinalIgnoreCase) -ge 0) })
+$installRules = @((New-Object -ComObject HNetCfg.FwPolicy2).Rules | Where-Object {
+  $_.ApplicationName -and $_.ApplicationName.StartsWith($root + "\", [StringComparison]::OrdinalIgnoreCase) } |
+  ForEach-Object { $_.ApplicationName } | Sort-Object -Unique)
+'
+
+# before an install: nothing installed, running or aside, then the user's own folders moved aside
+move_aside='
+if ($installed) { Write-Host "cratedig is installed already: uninstall it (bin/try-windows --uninstall if --setup installed it)"; exit 1 }
+if ($running.Count) { Write-Host ("cratedig is running: " + (($running | ForEach-Object { "$($_.Name) $($_.ProcessId)" }) -join ", ")); exit 1 }
+if (Test-Path -LiteralPath $aside) { Write-Host "$aside is there: an earlier --setup was not ended (bin/try-windows --uninstall)"; exit 1 }
+New-Item -ItemType Directory -Path $aside | Out-Null
+Set-Content -LiteralPath (Join-Path $aside "README.txt") -Value "The user'"'"'s own cratedig folders, moved aside by cratedig'"'"'s bin/try-windows --setup; bin/try-windows --uninstall puts them back."
+foreach ($pair in @(@("roaming", $roaming), @("local", $root), @("velopack", $velopackLogs), @("downloads", $finished))) {
+  if (Test-Path -LiteralPath $pair[1]) {
+    Move-Item -LiteralPath $pair[1] -Destination (Join-Path $aside $pair[0])
+    Write-Host "moved aside: $($pair[1])"
+  }
+}
+'
+
+# uninstalls through the Installed apps entry'"'"'s own quiet command, as Windows would, and checks what is gone
+uninstall_checked='
+$failed = @()
+if ($installed) {
+  $command = (Get-ItemProperty -LiteralPath $uninstallKey).QuietUninstallString
+  Write-Host "uninstalling: $command"
+  if ($command -notmatch '"'"'^"([^"]+)"\s*(.*)$'"'"') { Write-Host "not a command: $command"; exit 1 }
+  $p = Start-Process -FilePath $Matches[1] -ArgumentList $Matches[2] -Wait -PassThru
+  if ($p.ExitCode) { $failed += "the uninstall exited with $($p.ExitCode)" }
+  # Update.exe empties the folder, then has it removed a few seconds after it exits
+  $deadline = (Get-Date).AddSeconds(30)
+  while ((Test-Path -LiteralPath $root) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
+  if (Test-Path -LiteralPath $root) { $failed += "$root is still there" }
+  if (Test-Path -LiteralPath $shortcut) { $failed += "the Start menu shortcut is still there" }
+  if (Test-Path -LiteralPath $uninstallKey) { $failed += "the Installed apps entry is still there" }
+  if (Test-Path -LiteralPath $identityKey) { $failed += "the toasts'"'"' registration is still there (the uninstall hook)" }
+  if (-not $failed.Count) { Write-Host "uninstalled: no install folder, Start menu shortcut, Installed apps entry or toast registration" }
+} else {
+  Write-Host "cratedig is not installed"
+}
+if (Test-Path -LiteralPath $roaming) { Write-Host "kept, as it should be: $roaming" }
+'
+
+# after an uninstall: the firewall rules Windows or a run added for the installed server, the installer'"'"'s copy in
+# Downloads, and what the try made in the user'"'"'s folders; then the user'"'"'s own put back
+put_back='
+foreach ($program in $installRules) { netsh.exe advfirewall firewall delete rule name=all dir=in "program=$program" | Out-Null; Write-Host "firewall rules removed for $program" }
+if (Test-Path -LiteralPath $downloaded) { Remove-Item -LiteralPath $downloaded -Force; Write-Host "removed: $downloaded" }
+foreach ($pair in @(@("roaming", $roaming), @("local", $root), @("velopack", $velopackLogs), @("downloads", $finished))) {
+  if (Test-Path -LiteralPath $pair[1]) { Remove-Item -LiteralPath $pair[1] -Recurse -Force }
+  $from = Join-Path $aside $pair[0]
+  if (Test-Path -LiteralPath $from) { Move-Item -LiteralPath $from -Destination $pair[1]; Write-Host "put back: $($pair[1])" }
+}
+Remove-Item -LiteralPath $aside -Recurse -Force
+'
+
+if [ "$uninstall" == true ]; then
+  [ -z "$setup" ] || { echo "error: --uninstall takes no --setup"; exit 1; }
+  printf '\n%s\n' "== uninstalling cratedig on $host, and putting back what --setup moved aside"
+  remote "$leftovers$install_state"'
+if (-not (Test-Path -LiteralPath $aside)) { Write-Host "nothing of --setup is here ($aside): not uninstalling a cratedig this script did not install"; exit 1 }
+'"$uninstall_checked$put_back"'
+if ($failed.Count) { Write-Host ("failed: " + ($failed -join "; ")); exit 1 }
+'
+  remove_leftovers ""
+  check_nothing_left ""
+  exit 0
+fi
+
+if [ -n "$setup" ]; then
+  [ -f "$setup" ] || { echo "error: no $setup; run bin/publish-windows first"; exit 1; }
+  [ "$keep" == false ] || { echo "error: --keep is for the zip; after --setup, --uninstall ends it"; exit 1; }
+  update_files=()
+  if [ -n "$update" ]; then
+    [ "$silent" == true ] || { echo "error: --update is for --setup --silent"; exit 1; }
+    [ -f "$update/releases.win.json" ] || { echo "error: no releases.win.json in $update; bin/publish-windows --release $update packs one"; exit 1; }
+    command -v jq > /dev/null || { echo "error: --update needs jq"; exit 1; }
+    newest=$(jq -r '[.Assets[] | select(.Type == "Full") | .Version] | sort_by(split(".") | map(tonumber)) | last' "$update/releases.win.json")
+    while IFS= read -r name; do
+      [ -f "$update/$name" ] || { echo "error: $update/releases.win.json names $name, which is not there"; exit 1; }
+      update_files+=("$update/$name")
+    done < <(jq -r --arg v "$newest" '.Assets[] | select(.Version == $v) | .FileName' "$update/releases.win.json")
+    echo "the update: $newest, from $update"
+  fi
+  run=cratedig-try-$(date +%Y%m%d-%H%M%S)
+
+  printf '\n%s\n' "== $host: who is signed in, nothing of an earlier run, and the user's own cratedig moved aside"
+  remote "$signed_in$leftovers$nothing_earlier$install_state$move_aside"
+
+  if [ "$silent" == false ]; then
+    printf '\n%s\n' "== the installer, into Downloads, marked as downloaded from the internet"
+    downloads=$(remote "$install_state"'Write-Output $downloaded' | tr -d '\r')
+    scp "${ssh_options[@]}" -q "$setup" "$host:/$(printf '%s' "$downloads" | tr '\\' '/')"
+    remote "$install_state"'
+Set-Content -LiteralPath $downloaded -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
+Write-Host ("$downloaded, " + (Get-Content -LiteralPath $downloaded -Stream Zone.Identifier | Select-Object -Last 1))
+'
+    printf '\n%s\n' "now on the desktop of $host: open Downloads, double-click cratedig-win-Setup.exe, and go through"
+    echo "SmartScreen, the install, the first start and the firewall's question. Then: bin/try-windows --uninstall"
+    exit 0
+  fi
+
+  status=0
+  printf '\n%s\n' "== the installer and windows/Smoke, into a test folder"
+  dir=$(remote 'Write-Output (Join-Path $env:TEMP '"$(quoted "$run")"')' | tr -d '\r')
+  remote 'New-Item -ItemType Directory -Force -Path '"$(quoted "$dir\\smoke")"' | Out-Null'
+  target=/$(printf '%s' "$dir" | tr '\\' '/')
+  scp "${ssh_options[@]}" -q "$setup" "$host:$target/cratedig-win-Setup.exe"
+  scp "${ssh_options[@]}" -q "$root/windows/Smoke/smoke.ps1" "$root/windows/Smoke/smoke.mjs" "$host:$target/smoke/"
+  update_argument=""
+  if [ -n "$update" ]; then
+    remote 'New-Item -ItemType Directory -Force -Path '"$(quoted "$dir\\feed")"' | Out-Null'
+    scp "${ssh_options[@]}" -q "$update/releases.win.json" "${update_files[@]}" "$host:$target/feed/"
+    update_argument=" -UpdateFeed $(quoted "$dir\\feed")"
+  fi
+
+  printf '\n%s\n' "== installing, silently, and what it installed"
+  remote "$install_state"'
+$setup = '"$(quoted "$dir\\cratedig-win-Setup.exe")"'
+$failed = @()
+$info = (Get-Item -LiteralPath $setup).VersionInfo
+Write-Host ("Setup.exe: {0} {1}, {2}, {3}" -f $info.ProductName, $info.ProductVersion, $info.FileDescription, $info.CompanyName)
+if ($info.ProductName -ne "cratedig") { $failed += "Setup.exe does not name cratedig as its product" }
+$p = Start-Process -FilePath $setup -ArgumentList "--silent" -Wait -PassThru
+if ($p.ExitCode) { Write-Host "Setup.exe --silent exited with $($p.ExitCode)"; exit 1 }
+foreach ($f in "Update.exe", "current\cratedig.exe", "current\server\slskd.exe", "current\ffmpeg\ffmpeg.exe") {
+  if (-not (Test-Path -LiteralPath (Join-Path $root $f))) { $failed += "not installed: $f" }
+}
+Write-Host "installed into $root"
+if (Test-Path -LiteralPath $uninstallKey) {
+  $entry = Get-ItemProperty -LiteralPath $uninstallKey
+  Write-Host ("Installed apps: {0} {1}, publisher {2}, icon {3}" -f $entry.DisplayName, $entry.DisplayVersion, $entry.Publisher, $entry.DisplayIcon)
+  if ($entry.DisplayName -ne "cratedig") { $failed += "the Installed apps entry is not named cratedig" }
+  if ($entry.DisplayVersion -ne $info.ProductVersion) { $failed += "the Installed apps entry is not Setup.exe'"'"'s version" }
+} else { $failed += "no Installed apps entry" }
+if (Test-Path -LiteralPath $shortcut) {
+  $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+  $aumid = (New-Object -ComObject Shell.Application).NameSpace((Split-Path $shortcut)).ParseName((Split-Path $shortcut -Leaf)).ExtendedProperty("System.AppUserModel.ID")
+  Write-Host "Start menu: $shortcut -> $($lnk.TargetPath), icon $($lnk.IconLocation), AppUserModelID $aumid"
+  if ($aumid -ne "cratedig.desktop") { $failed += "the shortcut does not carry the AppUserModelID cratedig.desktop" }
+} else { $failed += "no Start menu shortcut" }
+$desktopLnk = Join-Path ([Environment]::GetFolderPath("Desktop")) "cratedig.lnk"
+if (Test-Path -LiteralPath $desktopLnk) { $failed += "a desktop shortcut was made" }
+# the icon Explorer shows for Setup.exe, and for the shortcut'"'"'s program: the same picture
+Add-Type -AssemblyName System.Drawing
+function IconOf([string] $file) {
+  $stream = New-Object IO.MemoryStream
+  [System.Drawing.Icon]::ExtractAssociatedIcon($file).ToBitmap().Save($stream, [System.Drawing.Imaging.ImageFormat]::Png)
+  [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($stream.ToArray()))
+}
+if ((IconOf $setup) -eq (IconOf (Join-Path $root "current\cratedig.exe"))) { Write-Host "Setup.exe shows the app'"'"'s icon" } else { $failed += "Setup.exe does not show the app'"'"'s icon" }
+if ($failed.Count) { Write-Host ("failed: " + ($failed -join "; ")); exit 1 }
+' || status=$?
+
+  if [ "$status" == 0 ]; then
+    # as for the zip: a block rule for the installed server first, so Windows does not ask; removed with the install
+    printf '\n%s\n' "== the smoke run, on the installed app, with folders of its own"
+    remote "$install_state"'
+netsh.exe advfirewall firewall add rule "name=cratedig try-windows" dir=in action=block "program=$(Join-Path $root "current\server\slskd.exe")" enable=yes | Out-Null
+& '"$(quoted "$dir\\smoke\\smoke.ps1")"' -App (Join-Path $root "current") -Work '"$(quoted "$dir\\work")"' -Launch Task -Node '"$(quoted "$node")"''"$update_argument"'
+exit $LASTEXITCODE
+' || status=$?
+  fi
+
+  logs=$root/dist/windows/try/$run
+  printf '\n%s\n' "== the logs, into $logs"
+  mkdir -p "$logs"
+  scp "${ssh_options[@]}" -q -r "$host:$target/work/appdata/cratedig/logs" "$logs/" || { echo "no logs to bring back"; rmdir "$logs"; }
+
+  # the user's own %APPDATA%\cratedig is aside: what is there now is the try's, and uninstalling must keep it
+  printf '\n%s\n' "== uninstalling, and what is gone and what is kept"
+  remote "$leftovers$install_state"'
+New-Item -ItemType Directory -Force -Path $roaming | Out-Null
+Set-Content -LiteralPath (Join-Path $roaming "kept.txt") -Value "uninstalling keeps this"
+'"$uninstall_checked"'
+if (-not (Test-Path -LiteralPath (Join-Path $roaming "kept.txt"))) { $failed += "uninstalling removed $roaming" }
+'"$put_back"'
+if ($failed.Count) { Write-Host ("failed: " + ($failed -join "; ")); exit 1 }
+' || status=$?
+
+  printf '\n%s\n' "== removing what the run made on $host"
+  remove_leftovers "$run"
+  check_nothing_left ""
+  if [ "$status" != 0 ]; then
+    printf '\n%s\n' "install run failed on $host"
+    exit 1
+  fi
+  printf '\n%s\n' "install run passed on $host"
+  exit 0
+fi
+
 [ -f "$zip" ] || { echo "error: no $zip; run bin/build-windows first (bin/container-windows bin/build-windows on a Linux build host)"; exit 1; }
 
 run=cratedig-try-$(date +%Y%m%d-%H%M%S)
 logs=$root/dist/windows/try/$run
 
 printf '\n%s\n' "== $host: who is signed in, and nothing of an earlier run"
-remote '
-$user = (Get-CimInstance Win32_ComputerSystem).UserName
-if (-not $user) { Write-Host "nobody is signed in to the desktop: sign in (remote desktop), then try again"; exit 1 }
-$me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-if ($user -ne $me) { Write-Host "$user is signed in to the desktop, not ${me}: the app would have no desktop to start in"; exit 1 }
-Write-Host "signed in to the desktop: $user, as this SSH session"
-'"$leftovers"'
-if ($folders.Count -or $tasks.Count -or $processes.Count -or $programs.Count) {
-  Write-Host "an earlier run left things behind: bin/try-windows --clean removes them"; exit 1
-}
-'
+remote "$signed_in$leftovers$nothing_earlier"
 
 printf '\n%s\n' "== copying the app and windows/Smoke in"
 dir=$(remote 'Write-Output (Join-Path $env:TEMP '"$(quoted "$run")"')' | tr -d '\r')

@@ -42,25 +42,28 @@ The image and the volume that keeps NuGet's and npm's caches are both named
 `cratedig-windows-build`.
 
 `--rbx-analyze` adds the tempo helper, so downloads get their BPM: rbx-sdk's
-Windows build, its `.sha256` beside it (`docs/tempo-helper.md`). Away from
-Windows, lay it out first with its version line checked on a Windows machine
-over SSH, and pass the folder with `--rbx`, which brings its own notices:
+Windows build, its `.sha256` beside it (`docs/tempo-helper.md`). Its licence
+notices come from a folder `bin/build-rbx-analyze` wrote for another target of
+the same tag: `dist/macos/rbx/<target>` when there is one, or
+`--rbx-notices <folder>`. Without the helper the app works, with no BPM.
+
+Away from Windows, lay the helper out first with its version line checked on a
+Windows machine over SSH, and pass the folder with `--rbx`, which brings its
+own notices:
 
 ```sh
 CRATEDIG_WINDOWS_SSH=<host> bin/build-rbx-analyze --target x86_64-pc-windows-msvc \
   --prebuilt <rbx-analyze-<version>-x86_64-pc-windows-msvc.exe> --output dist/windows/rbx
 bin/container-windows bin/build-windows --rbx dist/windows/rbx
 ```
- Its licence
-notices come from a folder `bin/build-rbx-analyze` wrote for another target of
-the same tag: `dist/macos/rbx/<target>` when there is one, or
-`--rbx-notices <folder>`. Without the helper the app works, with no BPM.
 
 `--ffmpeg` takes a folder as `bin/build-ffmpeg-windows` makes it (on Linux),
 or the `ffmpeg-windows` artifact of `.github/workflows/ffmpeg-windows.yml`.
 Without it, the script takes `dist/windows/ffmpeg` when the current
 `bin/build-ffmpeg-windows` built it (`dist/windows/ffmpeg.built-by`), and
-otherwise downloads that artifact from the latest successful run with `gh`. The app lands in `dist/windows/cratedig/`, zipped beside it as
+otherwise downloads that artifact from the latest successful run with `gh`.
+
+The app lands in `dist/windows/cratedig/`, zipped beside it as
 `dist/windows/cratedig-win-x64.zip`:
 
 ```
@@ -69,9 +72,38 @@ cratedig/
   server/slskd.exe    the server, with the web UI
   ffmpeg/             ffmpeg.exe, ffprobe.exe and their licences
   rbx/                rbx-analyze.exe, the tempo helper, with its licences
-                      (only with --rbx-analyze)
+                      (only with --rbx-analyze or --rbx)
   LICENSE, NOTICE
 ```
+
+## The installer
+
+`bin/publish-windows` builds the app with `bin/build-windows` and packs it with
+Velopack's `vpk` (the repo's own tool, `.config/dotnet-tools.json`, at the
+version of the app's `Velopack` package) into `dist/windows/release/`:
+
+```sh
+bin/container-windows bin/publish-windows --app-version 0.2.0 --rbx dist/windows/rbx
+```
+
+```
+release/
+  cratedig-win-Setup.exe          the installer: per user, into
+                                  %LOCALAPPDATA%\cratedig, no administrator
+                                  rights, a Start menu shortcut, the app
+                                  started afterwards
+  cratedig-<version>-full.nupkg   the whole app, as an update downloads it
+  cratedig-<version>-delta.nupkg  the change from the version packed before it
+                                  into the same folder, if one was
+  releases.win.json, assets.win.json, RELEASES
+                                  the feed an installed app reads updates from
+```
+
+`--app-version` is the app's own version, three numbers, which Velopack
+compares; the server keeps upstream's version, as on the Mac. Every other
+option goes to `bin/build-windows`; `--no-build` packs `dist/windows/cratedig`
+as it is. Nothing is signed or uploaded: SmartScreen asks once, with *More
+info* and *Run anyway*.
 
 ## Try it on a Windows machine
 
@@ -93,6 +125,46 @@ left. `--keep` leaves the test folder; `--clean` removes what earlier runs
 left. The hands-on checks (the firewall prompt, toasts, the notification area,
 drag and drop, sound) stay with a person over remote desktop.
 
+The installer is tried the same way, with `--setup`:
+
+```sh
+CRATEDIG_WINDOWS_SSH=<host> bin/try-windows --setup dist/windows/release/cratedig-win-Setup.exe --silent
+CRATEDIG_WINDOWS_SSH=<host> bin/try-windows --setup dist/windows/release/cratedig-win-Setup.exe
+CRATEDIG_WINDOWS_SSH=<host> bin/try-windows --uninstall
+```
+
+An install is the user's, not a test folder's, so the user's own
+`%APPDATA%\cratedig`, `%LOCALAPPDATA%\cratedig`, `Downloads\cratedig` and
+Velopack's logs are moved aside first and put back at the end. `--silent`
+installs, checks what was installed (the files, the Start menu shortcut with
+the app's icon and AppUserModelID, the Installed apps entry, `Setup.exe`'s own
+icon and version details), runs the smoke run on the installed app, uninstalls
+through the Installed apps entry's own command, and checks what went and what
+stayed (`%APPDATA%\cratedig`). Without it, `Setup.exe` is left in Downloads,
+marked as downloaded from the internet, for a person to double-click:
+SmartScreen, the install, the first start, the firewall's question. Then
+`--uninstall` removes it all the same way.
+
+An update is tried from two versions packed on the build host, the newer one
+into a copy of the older one's folder, so that it gets its delta package:
+
+```sh
+bin/container-windows bin/publish-windows --app-version 0.2.0 --release dist/windows/release-a --rbx dist/windows/rbx
+cp -r dist/windows/release-a dist/windows/release-b
+bin/container-windows bin/publish-windows --app-version 0.2.1 --release dist/windows/release-b --rbx dist/windows/rbx
+CRATEDIG_WINDOWS_SSH=<host> bin/try-windows --setup dist/windows/release-a/cratedig-win-Setup.exe --silent --update dist/windows/release-b
+```
+
+With `--update`, the silent run copies the newer version's packages in, and
+before uninstalling, the smoke run starts the installed app with
+`CRATEDIG_UPDATE_FEED` naming them. The app finds the newer version,
+downloads it and installs it as Install and Restart does (through the debug
+bridge, without the dialogs), and Velopack starts it again. Then the newer
+version runs, the settings, the server's database and the firewall's rules
+are kept, and Velopack's log names the delta package. The dialogs are tried
+by hand: start the installed app with `CRATEDIG_UPDATE_FEED` set, and Check
+for Updates… in the icon's menu offers the newer version.
+
 ## Run
 
 Unzip it anywhere on a Windows PC and run `cratedig.exe`. Nothing else is
@@ -102,6 +174,13 @@ installed; WebView2's runtime comes with Windows 10 and 11. The app keeps:
   logs (`logs\`, with the app's own `cratedig-shell.log`), partial downloads.
 - `%LOCALAPPDATA%\cratedig\WebView2\`: the window's browser data.
 - `Downloads\cratedig\`: finished downloads.
+
+Or install it with `cratedig-win-Setup.exe` (*The installer*): the app goes
+into `%LOCALAPPDATA%\cratedig\current\`, with a Start menu shortcut, and
+starts. Uninstalling it from Settings, Apps, Installed apps removes the app,
+its shortcut and its name for notifications, and keeps `%APPDATA%\cratedig\`
+and the downloads. Windows Firewall's rule for the server stays too: removing
+it needs an administrator, and it names a program that is no longer there.
 
 The window is logged in to the server by the app, and stays so: when the
 server stops accepting the window's login (it lasts seven days, and a clock
@@ -134,9 +213,20 @@ prompt, lists it).
 
 The icon's menu also says whether other people can connect: a line for the
 router port (cratedig asks the router to open Soulseek's port with UPnP or
-NAT-PMP, and closes it on Quit) and one for Windows Firewall. *Network…*
+NAT-PMP, and closes it on Quit) and and Windows Firewall. *Network…*
 shows both in full, with a button that allows the server through the
 firewall after one administrator prompt.
+
+An installed copy updates itself from the repo's GitHub releases, as the
+Mac's does with Sparkle. Once a day it looks for a new version, and asks:
+Install and Restart, Later, or Skip This Version (a skipped version is not
+offered again; a newer one is). Install and Restart downloads the update
+(only what changed, where the release has a delta package for the version
+installed), stops the server, and Velopack replaces the app and starts it
+again. *Check for Updates…* in the icon's menu looks at once, and Settings'
+General has "Check for updates automatically" (`checkForUpdates` in
+`desktop.json`, beside `skippedVersion` and `lastUpdateCheck`). A copy run
+from the zip has none of this.
 
 ### For testing
 
@@ -146,6 +236,7 @@ firewall after one administrator prompt.
 | `APPDATA`, `LOCALAPPDATA` | Folders of a test's own, in place of the user's. |
 | `CRATEDIG_HOME` | The app's folder, in place of `%APPDATA%\cratedig`. |
 | `SLSKD_DOWNLOADS_DIR` | Where downloads go, in place of `Downloads\cratedig`. |
+| `CRATEDIG_UPDATE_FEED` | An installed copy's updates from a folder (a full path with its drive) or an `http(s)` address holding a `releases.win.json` and its packages, in place of GitHub's releases. Anything else, such as `none` (as the smoke run sets it), means no updates, never the real feed. With the debug bridge: `GET /update` (where updates come from, the version installed, what was found) and `POST /update` with `check`, or `install` (as Install and Restart, without the dialogs). |
 
 The app must run in the signed-in desktop session: one started from an SSH
 session has no desktop to draw on.

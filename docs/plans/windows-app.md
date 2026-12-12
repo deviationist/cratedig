@@ -377,7 +377,9 @@ whose profile is Private):**
 - The prompt names the server program, `cratedig\server\slskd.exe`, as
   "cratedig server", and shows **Publisher: JP Dillingham**: the server
   assembly's Company field, inherited from upstream. A cratedig build should
-  name cratedig there (to decide with W8's packaging).
+  name cratedig there (to decide with W8's packaging). Done since:
+  `bin/build-windows` sets the Company to cratedig, and the installed app's
+  prompt shows **Publisher: cratedig** (*L4, as built*).
 - The dialog asks to "allow public and private networks", yet whichever
   button is pressed, Windows creates **two inbound rules** for the program
   (TCP and UDP), named "cratedig server", **for the current profile only**
@@ -451,9 +453,9 @@ for W5 to W7*.
   so a friend installs nothing else. Installing a shared .NET runtime would
   need administrator rights.
 - **Updates:** Velopack's `UpdateManager` with its GitHub source (the repo's
-  releases), checked daily and from "Check for Updates…". The shell asks with
-  its own dialog: Install and Restart, Later, Skip This Version (kept in
-  `desktop.json`). Installing stops the server first (Quit's path), then
+  releases), checked daily and from "Check for Updates…" in the notification
+  area's menu (*L5, as built*). The shell asks with its own dialog: Install
+  and Restart, Later, Skip This Version (kept in `desktop.json`). Installing stops the server first (Quit's path), then
   `ApplyUpdatesAndRestart`. Velopack replaces `current\`, so nothing may be
   running from it: the job object sees to the server and ffmpeg.
 - **Releases:** one tag, one GitHub Release for both platforms (open question
@@ -491,7 +493,8 @@ an ARM PC.
 
 ## Working from a Linux build host
 
-Planned 2026-12-11. L1 to L3 done 2026-12-12 (*L1, as built* to *L3, as built*, under *Phases*). The Windows app is built, tested, packed and
+Planned 2026-12-11. L1 to L5 done 2026-12-12 (*L1, as built* to *L5, as
+built*, under *Phases*). The Windows app is built, tested, packed and
 released from a Linux build host (x64, Ubuntu or Debian), with a Windows 11
 x64 VM started on demand for whatever has to run on Windows. The owner's Mac
 is not needed, and GitHub's runners are not in the loop: GitHub hosts the
@@ -535,7 +538,9 @@ the .NET 10 SDK image the server's `Dockerfile` builds with
 Node.js 22 copied from the official `node:22-bookworm-slim` image, and from
 Ubuntu's archive what `windows.yml` installs for ffmpeg (`mingw-w64`, `make`,
 `pkg-config`, `xz-utils`, `curl`), `gcc` (ffmpeg builds a few tools for the
-machine it builds on; the runner has it already) and `zip`. The checkout is
+machine it builds on; the runner has it already), `zip`, and `zstd`, which
+`vpk` runs on Linux to make delta packages (added in L5, approved by the
+owner on 2026-12-12). The checkout is
 mounted at its own path and the command runs as the calling user; NuGet's
 and npm's caches stay in a volume between runs. The image has no `gh` and no
 SSH: fetching from GitHub, releasing and reaching the VM stay on the host.
@@ -647,12 +652,12 @@ Mac's pattern (`docs/build.md`, *Releasing the Mac app*). Its steps:
 5. **The previous release's full package**, for the delta: `vpk download
    github --repoUrl <repo> --channel win` (a public repo needs no token).
    None before the first Windows release.
-6. **Packing**: `vpk [win] pack --packId cratedig --packVersion <version>
-   --packDir dist/windows/cratedig --mainExe cratedig.exe --icon
-   windows/App/cratedig.ico --framework webview2 --aumid cratedig.desktop
-   --channel win --shortcuts StartMenuRoot --outputDir
-   dist/windows/release` (the AppUserModelID is `AppIdentity.AppUserModelId`;
-   a desktop shortcut too is open question 12). No signing.
+6. **Packing**: `bin/publish-windows --app-version <version> --no-build`,
+   whose `vpk [win] pack` names the id `cratedig`, the version, the folder,
+   `cratedig.exe`, the icon, `--framework webview2`, `--aumid` (the
+   AppUserModelID, `AppIdentity.AppUserModelId`), `--runtime win-x64`,
+   `--channel win`, `--shortcuts StartMenuRoot` (open question 12) and no
+   portable zip, into `dist/windows/release` (*L4, as built*). No signing.
 7. **The notes**: the Windows part is added to the release's notes beside the
    Mac's (`gh release view --json body`, then `gh release edit
    --notes-file`): installing, SmartScreen's *More info* and *Run anyway*,
@@ -829,6 +834,157 @@ W9 follows as planned, on a friend's PC.
   the download's analysis is labelled `cratedig-v1+t1` and reads 128 BPM, and
   every other step passed.
 
+#### L4, as built
+
+- **Velopack 1.2.161**, the library in `windows/App` and `vpk` in the tool
+  manifest (`.config/dotnet-tools.json`, `rollForward` off), approved by the
+  owner on 2026-12-12. `Velopack` carries nuget.org's verified reserved
+  prefix; `vpk` has none, but comes from the same owner, was built from the
+  same commit (`92d6a1c`, the `1.2.161` tag, both packages' repository
+  metadata) and published in the same minute as the GitHub release, by its
+  CI. Newest stable; 1.3 was a pre-release.
+- **`VelopackApp.Build().Run()` in `Main`**, with `SetAppUserModelId` (the
+  same id `vpk --aumid` writes on the shortcut) and an uninstall hook that
+  removes the toasts' registration
+  (`HKCU\Software\Classes\AppUserModelId\cratedig.desktop`). Two departures from "first in `Main`": the firewall's
+  fix comes before it, so the elevated copy never applies a downloaded
+  update; and it runs only where Velopack installed the app (`Update.exe`
+  beside the app's folder, as Velopack's own locator looks). Velopack's
+  locator otherwise opens a log in the user's own `%LOCALAPPDATA%\velopack`
+  for any copy, even one run from a zip or a test folder, whatever
+  `LOCALAPPDATA` says (it reads the known folder).
+- **`bin/publish-windows --app-version X.Y.Z`** runs `bin/build-windows`
+  (every other option passed on) and packs `dist/windows/cratedig` into
+  `dist/windows/release`: `cratedig-win-Setup.exe`, the full package
+  (`cratedig-<version>-full.nupkg`; a delta too when a version was packed
+  there before), `releases.win.json`, `assets.win.json` and `RELEASES`. No
+  portable zip: the app keeps its data in `%APPDATA%` from any folder, so it
+  would not be portable. `--packTitle` and `--packAuthors` are both
+  `cratedig`, which Installed apps and `Setup.exe`'s details show as the
+  publisher. Runs in the build image like the rest; `vpk` checks nuget.org
+  for a newer `vpk` unless told not to (`--skip-updates`).
+- **`--runtime win-x64` is needed**: without it `vpk` warned that it took
+  x86 and wrote that architecture into the package.
+- **`bin/build-windows --app-version`** gives the app its own version, three
+  numbers, as the Mac's `--app-version`; the server keeps upstream's tag and
+  commit.
+- **What Velopack's `Setup.exe` does with a folder already there** (read in
+  its source at the tag, `src/bins/src/commands/install.rs`): a non-empty
+  `%LOCALAPPDATA%\cratedig`, such as WebView2's data from a zip run, gets a
+  dialog offering to overwrite or repair, then the whole folder is replaced,
+  WebView2's data with it. Uninstalling empties the folder too. Only the
+  window's browser data is there; the app's own is in `%APPDATA%`.
+- **`bin/try-windows --setup FILE [--silent]` and `--uninstall`** (*The VM
+  loop*). An install is the user's, so the user's own `%APPDATA%\cratedig`,
+  `%LOCALAPPDATA%\cratedig`, `Downloads\cratedig` and Velopack's logs are
+  moved aside into `%TEMP%\cratedig-install-try` first and put back at the
+  end; a run refuses while cratedig is installed or running, or anything is
+  aside. `--silent` installs with `Setup.exe --silent` (which starts nothing),
+  checks the install, runs the smoke run on the installed copy, uninstalls
+  through the Installed apps entry's `QuietUninstallString` and checks what
+  went and what stayed (a file put in `%APPDATA%\cratedig` beforehand).
+- **A leftover of L2's runs**: every start of the app writes the toasts'
+  registration, so each zip run left one pointing into its deleted test
+  folder. `bin/try-windows` now removes it with the rest, and checks for it.
+- **Checked on 2026-12-12** on the Windows 11 VM, with version 0.1.4 packed
+  on Linux (`Setup.exe` 160.8 MB, the full package 153.3 MB):
+  - `--silent`: installed without a window; `Setup.exe` names cratedig
+    0.1.4, publisher cratedig, and shows the app's icon (compared as Explorer
+    draws both); Installed apps lists cratedig 0.1.4; the Start menu shortcut
+    points at `current\cratedig.exe` with its icon and the AppUserModelID
+    `cratedig.desktop`; no desktop shortcut. The smoke run passed on the
+    installed copy, BPM included. Uninstalling removed the folder, the
+    shortcut, the entry and the toasts' registration (the hook), kept
+    `%APPDATA%\cratedig`, and nothing of the run was left.
+  - By hand, through the VM's screen: `Setup.exe` in Downloads, marked as
+    downloaded (`ZoneId=3`), double-clicked in Explorer, showed SmartScreen's
+    "Windows protected your PC"; *More info* named the file and "Unknown
+    publisher", *Run anyway* went on. No UAC prompt. Velopack's window
+    "Installing cratedig" showed its progress, then the app opened at its
+    Welcome screen. Windows asked about **"cratedig server", Publisher
+    cratedig**. Cancel made two block rules for the installed server, TCP and
+    UDP, Private profile, **named `slskd.exe`** where W6 measured "cratedig
+    server" (the app finds the rules by the program's path, so nothing
+    depends on the name). Start menu search showed cratedig with its icon.
+    Velopack's log showed the install hook and the AppUserModelID set.
+    `--uninstall` with the app still running stopped it, removed it as
+    above, and put the user's folders back.
+  - The zip run (`bin/try-windows`) still passes, and leaves no Velopack
+    log: the app run from a folder leaves Velopack out.
+- **Not checked yet**: a toast seen from the installed app (the smoke run
+  checks the identity; none was sent by hand), and SmartScreen on a file
+  really downloaded by a browser rather than marked by hand: L7 downloads the
+  public `Setup.exe` in the VM's browser.
+
+#### L5, as built
+
+- **`windows/App/Updater.cs`**, only in a copy Velopack installed (as
+  `VelopackApp` in `Main`), as the Mac's `Updater.swift` with Sparkle:
+  - **When:** a minute after the start, then each hour, it looks if a day has
+    passed since the last look (`lastUpdateCheck` in `desktop.json`, so a
+    day is counted across restarts; a last look in the future, a clock set
+    back, counts as due). Only a look that answered is kept, so an offline
+    start looks again an hour later. Settings' General has "Check for updates
+    automatically" (`checkForUpdates`, on), shown only where there is an
+    updater. *Check for Updates…* in the notification area's menu looks at
+    once whatever the settings say, offers a skipped version too, and says
+    "You have the newest version" or why the look failed.
+  - **The dialog** is Windows' own task dialog: "cratedig X is available",
+    the version installed, and Install and Restart, Later, Skip This Version
+    (`skippedVersion`; a newer version is offered as usual). The release's
+    notes, where the package has them (`vpk pack --releaseNotes`, which L6
+    passes), are under "Show details". Later waits for the next day's look.
+  - **Install and Restart** downloads with a progress dialog and Cancel
+    (Velopack's `DownloadUpdatesAsync`: the delta package where the feed has
+    one, which it applies to the full package Setup.exe left in `packages\`),
+    then quits as Quit does, the server stopped, and calls
+    `WaitExitThenApplyUpdates` last: Velopack's `Update.exe` waits for the app
+    to exit, shows its own "Installing Update" window, replaces `current\`
+    and starts the app again. `Update.exe` is started by the app, so the
+    app comes back with its environment.
+  - **Where from:** GitHub's releases (`GithubSource`, no token, no
+    pre-releases), or `CRATEDIG_UPDATE_FEED` for tests: a full path with its
+    drive (`SimpleFileSource`) or an `http(s)` address (`SimpleWebSource`).
+    Anything else, `none` included, means no updater rather than the real
+    feed (`UpdateFeed` in `windows/Core/Updates.cs`, with its tests).
+  - **The debug bridge:** `GET /update`, and `POST /update` with `check` or
+    `install` (Install and Restart without the dialogs).
+- **The smoke run never reaches GitHub**: an installed copy would look at
+  the real releases a minute after its start, so `smoke.ps1` starts the app
+  with `CRATEDIG_UPDATE_FEED=none`, except in its update step.
+- **`smoke.ps1 -UpdateFeed DIR`** and **`bin/try-windows --setup FILE
+  --silent --update DIR`** (*The VM loop*): after the smoke run on the
+  installed copy, the app is started with the feed, installs its newer
+  version through the bridge, and is checked to come back as it, with the
+  settings (port, login, the signing key), the server's databases and the
+  firewall's rules for the app kept, and the delta package named in
+  Velopack's log. Two versions are packed for it into two folders, the newer
+  into a copy of the older's, so `vpk` makes the delta (README, *Try it on a
+  Windows machine*).
+- **`vpk` needs `zstd` on Linux** for delta packages: without it, packing
+  the second version stopped with "Could not find 'zstd' binary". Ubuntu's
+  `zstd` (1.5.5) is in the build image now.
+- **Checked on 2026-12-12** on the Windows 11 VM, with 0.1.4 and 0.1.5
+  packed on the build host (the full packages 153.3 MB, the delta 120 kB):
+  - `--setup --silent --update`: the smoke run passed on the installed
+    0.1.4. Then it found 0.1.5 in the feed and installed it: the delta was
+    downloaded and applied to the base package (15 s, most of it putting
+    the full package back together), the app quit, and 0.1.5 answered 14 s
+    later. `cratedig.exe` says 0.1.5. The settings, the 5 databases and the
+    firewall rule for the app were kept. Uninstalling left nothing of the run.
+  - By hand, through the VM's screen, 0.1.4 installed with the feed set:
+    the dialog came by itself a minute after the start. Skip This Version was
+    kept (`skippedVersion` 0.1.5). *Check for Updates…* offered it again. On
+    Install and Restart, "Downloading cratedig 0.1.5…" showed its progress,
+    then Velopack's "Installing Update", and the app came back 12 s after
+    quitting, still blocked by the firewall rule made at install time
+    (Cancel). Installed apps showed 0.1.5. *Check for Updates…* then said
+    "You have the newest version". Settings' General showed *Updates*, and
+    turning it off was saved at once (`checkForUpdates` false).
+- **Not checked yet**: an update from GitHub itself, which needs two public
+  releases with Windows packages (L7 and the release after it), and the
+  release notes under "Show details" (L6 packs them).
+
 ## Third-party pieces
 
 Checked on each registry page or repo on 2026-12-06. Newest stable versions;
@@ -838,7 +994,8 @@ pinned when added.
 |---|---|---|---|---|
 | WebView2 SDK | NuGet `Microsoft.Web.WebView2` (Microsoft, reserved ID prefix) | 1.0.4370.26 | Microsoft's BSD-style licence (the package's `LICENSE.txt`); its `WebView2Loader.dll` is redistributed, so its notice goes with the app | The web view. The runtime itself is Windows'. |
 | Port mapping | None: Windows' own UPnP service (`HNetCfg.NATUPnP`) and NAT-PMP in the app's own code | | | Mono.Nat 3.0.4 (MIT) was planned and dropped in W6: its discovery listens on UDP, so Windows asked a second firewall question, about the app itself (measured on the test VM). |
-| Installer and updates | NuGet `Velopack` (library, reserved ID prefix) and the .NET tool `vpk`, both from `github.com/velopack/velopack` | 1.2.161 | MIT | Installer, updates from GitHub Releases, delta packages. |
+| Installer and updates | NuGet `Velopack` (library, reserved ID prefix) and the .NET tool `vpk`, both from `github.com/velopack/velopack` | 1.2.161 (pinned 2026-12-12, *L4, as built*) | MIT | Installer, updates from GitHub Releases, delta packages. |
+| Delta packages on Linux | Ubuntu's `zstd`, in the build image | 1.5.5 (Ubuntu 24.04's, 2026-12-12) | BSD-3-Clause or GPL-2.0 (a build tool, not shipped) | `vpk` runs it to make delta packages (*L5, as built*). |
 | ffmpeg | ffmpeg's own source release, the version `bin/build-ffmpeg-macos` pins (9.1) | As the Mac's | LGPL-2.1-or-later (no `--enable-gpl`) | Built by a new `bin/build-ffmpeg-windows`, see W2. |
 | LAME | LAME's source, as the Mac's (4.0) | As the Mac's | LGPL | MP3 for conversion. |
 | libopus | The Opus project's source release, pinned by SHA-256 as LAME is | Newest stable at W2 | BSD-3-Clause | Chromium's transcode is Opus in WebM. |
@@ -1383,8 +1540,9 @@ What the slice decided beyond the tables and the notes:
 ### W8: packaging, updates and releases
 
 Branch `feat/windows-release`. **M.** After W4; finished after W5 to W7.
-Not started. Done from the Linux build host, as phases L4 to L7 of *Working
-from a Linux build host*, after L1 to L3.
+L4 and L5 done 2026-12-12 (the installer, updates); L6 and L7 to come. Done from the Linux
+build host, as phases L4 to L7 of *Working from a Linux build host*, after L1
+to L3.
 
 **Files.** `bin/publish-windows`, `bin/release-windows` (Velopack's `vpk
 pack`, the notices, `THIRD-PARTY.txt`), `bin/try-windows`, `windows/App` (the
@@ -2213,7 +2371,10 @@ notes above, in place of "to measure".
     Windows: `Setup.exe`'s icon and version details, the check that the app
     calls `VelopackApp` (`--skipVeloAppCheck` exists) on a single-file app.
     L4 checks these first. Fallback: `vpk` in the VM (a .NET SDK there), or
-    the pack alone on a Windows runner.
+    the pack alone on a Windows runner. *Checked in L4: none differs.*
+    `Setup.exe` packed on Linux carries the app's icon and its version
+    details, and `vpk` found `VelopackApp.Run()` in the single-file app's
+    `Main` (*L4, as built*).
 12. **The update feed reads the newest 10 releases only.** Ten releases in a
     row without Windows files, or ten pre-releases, would hide every Windows
     update. Kept away by releasing both platforms each time and keeping
@@ -2287,6 +2448,7 @@ Ranked by how much they change the plan; each with a recommendation.
     every release carries both platforms, rebuilt from the same tag, even when
     one has not changed; Sparkle and Velopack both offer it as an update, so
     the notes say which platform it is for.
-12. **Shortcuts.** Velopack puts a shortcut on the desktop and in the Start
-    menu unless told otherwise. *Recommendation:* the Start menu only, as the
-    Mac app adds nothing to the Dock by itself.
+12. **Shortcuts.** *Decided by the owner on 2026-12-12: the Start menu
+    only.* Velopack puts a shortcut on the desktop and in the Start menu
+    unless told otherwise; `bin/publish-windows` passes `--shortcuts
+    StartMenuRoot`, as the Mac app adds nothing to the Dock by itself.

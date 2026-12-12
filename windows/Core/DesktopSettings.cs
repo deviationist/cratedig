@@ -167,6 +167,18 @@ public sealed class DesktopSettings
     /// </summary>
     public bool TrayNoticeShown { get; set; }
 
+    /// <summary>
+    ///     Windows only: whether the installed app looks for a new version once a day on its own (Settings' General
+    ///     tab). Check for Updates… looks when asked either way. On the Mac, Sparkle keeps this choice itself.
+    /// </summary>
+    public bool CheckForUpdates { get; set; } = true;
+
+    /// <summary>Windows only: the version Skip This Version was chosen for. A newer one is offered as usual.</summary>
+    public string? SkippedVersion { get; set; }
+
+    /// <summary>Windows only: when the app last looked for a new version, so that a day is counted across restarts.</summary>
+    public DateTimeOffset? LastUpdateCheck { get; set; }
+
     /// <summary>Everything in the file this version does not read itself, written back as it was.</summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Other { get; set; }

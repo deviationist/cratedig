@@ -31,7 +31,11 @@
 // </copyright>
 
 using System;
+using System.IO;
 using System.Windows;
+using Cratedig.Desktop;
+using Microsoft.Win32;
+using Velopack;
 
 namespace Cratedig.Shell;
 
@@ -41,10 +45,22 @@ internal static class Program
     private static int Main(string[] args)
     {
         // the firewall's fix: this app started as an administrator, to add the server's rule and nothing else
-        // (Firewall.cs). First, before the single instance and any window; no other argument is taken with it
-        if (args.Length == 1 && args[0] == Cratedig.Desktop.FirewallFix.Argument)
+        // (Firewall.cs). First, before Velopack, so that the elevated copy never applies an update; no other argument
+        // is taken with it
+        if (args.Length == 1 && args[0] == FirewallFix.Argument)
         {
             return Firewall.AllowServer();
+        }
+
+        // installed by Velopack's Setup.exe: its hooks (an install, an update, an uninstall) run this with an argument
+        // and end here, and an update downloaded before is applied. Before the single instance and any window, as
+        // Velopack asks
+        if (Installed())
+        {
+            VelopackApp.Build()
+                .SetAppUserModelId(AppIdentity.AppUserModelId)
+                .OnBeforeUninstallFastCallback(_ => Forget())
+                .Run();
         }
 
         using var instance = SingleInstance.Claim();
@@ -77,5 +93,32 @@ internal static class Program
         app.Startup += (_, _) => shell.Start(instance);
         app.SessionEnding += (_, _) => shell.Quit();
         return app.Run();
+    }
+
+    /// <summary>
+    ///     Whether this copy was installed by Velopack: its <c>Update.exe</c> beside the app's folder, as Velopack
+    ///     itself finds it. A copy run from a folder (a zip, the smoke run) leaves Velopack out, which would otherwise
+    ///     keep a log in the user's own <c>%LOCALAPPDATA%\velopack</c> folder for a copy it does not manage.
+    /// </summary>
+    internal static bool Installed()
+        => File.Exists(Path.Combine(AppContext.BaseDirectory, "..", "Update.exe"));
+
+    /// <summary>
+    ///     Before Velopack removes the app: the name and icon written for its toasts (<see cref="Toasts.Register"/>).
+    ///     Nothing in <c>%APPDATA%\cratedig</c>, which is the user's and stays, and not the firewall's rules, which
+    ///     need an administrator (docs/plans/windows-app.md, Firewall). No window: Velopack ends a hook after 30 s.
+    /// </summary>
+    private static void Forget()
+    {
+        try
+        {
+            var key = $@"Software\Classes\AppUserModelId\{AppIdentity.AppUserModelId}";
+            Registry.CurrentUser.DeleteSubKeyTree(key, throwOnMissingSubKey: false);
+        }
+        catch (Exception e)
+            when (e is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            // nothing to tell anyone: the uninstall goes on without it
+        }
     }
 }

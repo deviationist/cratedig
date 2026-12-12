@@ -31,9 +31,10 @@
 #
 # Or with --rbx DIR: the helper as bin/build-rbx-analyze laid it out for x86_64-pc-windows-msvc, its version line
 # checked on Windows (in Git Bash, or from Linux or a Mac on a Windows machine over SSH, --run-on-ssh), with its own
-# notices and SOURCE.txt, taken as they are. Windows builds
-# publish nothing yet, so none carries the helper to anyone else. No installer: that is a later slice
-# (docs/plans/windows-app.md, W8).
+# notices and SOURCE.txt, taken as they are. Windows builds are published by no release yet, so none carries the
+# helper to anyone else.
+#
+# The installer and the update packages are made from this folder by bin/publish-windows.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -45,6 +46,7 @@ rbx=""
 rbx_dir=""
 rbx_notices=""
 version=""
+app_version=""
 
 while test $# -gt 0; do
   case "$1" in
@@ -60,7 +62,9 @@ while test $# -gt 0; do
       echo '--rbx-notices DIR   rbx-sdk'"'"'s licence notices: a folder bin/build-rbx-analyze wrote. by default dist/macos/rbx/<target>'
       echo '--rbx DIR           the tempo helper as bin/build-rbx-analyze laid it out for x86_64-pc-windows-msvc, in place'
       echo '                    of --rbx-analyze: its notices and SOURCE.txt are its own'
-      echo '--version           version for the app and the server. defaults to current git tag+SHA'
+      echo '--version           version for the server, and the app without --app-version. defaults to current git tag+SHA'
+      echo '--app-version       the app'"'"'s own version, three numbers, as its installer and updates carry it'
+      echo '                    (bin/publish-windows)'
       echo '--output            defaults to dist/windows'
       exit 0
       ;;
@@ -92,6 +96,10 @@ while test $# -gt 0; do
       version=${2:-}
       shift 2
       ;;
+    --app-version)
+      app_version=${2:-}
+      shift 2
+      ;;
     --output)
       out=${2:-}
       shift 2
@@ -106,6 +114,11 @@ done
 if [ -z "$version" ]; then
   # upstream's release it is built on: its tags are numbers, the desktop app's own are desktop-v...
   version=$(git -C "$root" describe --tags --abbrev=0 --match '[0-9]*')+$(git -C "$root" rev-parse --short HEAD)
+fi
+
+if [ -n "$app_version" ] && ! echo "$app_version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+  echo "error: --app-version is three numbers, such as 1.2.0"
+  exit 1
 fi
 
 mkdir -p "$out"
@@ -217,7 +230,7 @@ dotnet publish windows/App/cratedig.csproj \
   -p:IncludeNativeLibrariesForSelfExtract=false \
   -p:DebugType=embedded \
   -p:EnableWindowsTargeting=true \
-  -p:Version="$version" \
+  -p:Version="${app_version:-$version}" \
   --self-contained \
   --runtime win-x64 \
   --output "$app"
