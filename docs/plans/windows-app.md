@@ -687,7 +687,9 @@ Mac's pattern (`docs/build.md`, *Releasing the Mac app*). Its steps:
    `releases/download/desktop-v<version>/releases.win.json` naming the
    version, `Setup.exe`'s SHA-256 against the notes.
 
-A release that carries only one platform is open question 11.
+Every release carries both platforms (open question 11, decided
+2026-12-12): `bin/release-windows --publish` refuses a draft without the
+Mac's `appcast.xml`, except for a trial.
 
 ### Phases
 
@@ -834,7 +836,8 @@ W9 follows as planned, on a friend's PC.
 - **The helper used for the check** is rbx-sdk's own build for the pinned
   `v0.4.2`, from the `helper` workflow's run on rbx-sdk's release pull
   request, whose tree is the tag's (artifact kept until 2027-03-04, risk 15).
-  Which Windows build a release carries is still open question 10.
+  Releases carry rbx-sdk's own build (open question 10, decided
+  2026-12-12).
 - **Checked on 2026-12-12**: the version line read in the VM over SSH
   (`rbx-analyze 0.4.2 (rbx-sdk 0.4.2, upstream v1.11.0)`), the app built
   with `--rbx`, and `bin/try-windows`: the server logged the helper at start,
@@ -1000,7 +1003,7 @@ W9 follows as planned, on a friend's PC.
   helper: `--rbx DIR` (laid out by `bin/build-rbx-analyze`, *L3, as built*),
   `--rbx-analyze FILE` (laid out first, its version line run on the Windows
   machine) or `--no-tempo`; which build a release carries is still open
-  question 10. Its steps are those of *Releasing*: ffmpeg kept while its
+  question 10 (decided since: rbx-sdk's own build). Its steps are those of *Releasing*: ffmpeg kept while its
   script is unchanged, the previous release's full package (`vpk download
   github`, which finds none and goes on while no release has Windows
   packages), `windows/Tests`, `bin/publish-windows` (with `bin/build`'s
@@ -1014,7 +1017,8 @@ W9 follows as planned, on a friend's PC.
   credentials (a trial tag goes ahead with a note). Where the draft has no
   `appcast.xml` it warns that publishing it so would leave the Mac app without
   updates; whether a release may carry one platform only is still open
-  question 11, so it warns and does not refuse. The repository comes from
+  question 11, so it warned and did not refuse. Decided since (every release
+  carries both): it refuses, except for a trial. The repository comes from
   `UpdateFeed.Repository`, so `gh` is given `-R` and never picks another
   remote (in a clone with upstream's remote, `gh` alone picked upstream's).
 - **`bin/publish-windows --notes FILE`**: what changed, packed with
@@ -2471,7 +2475,18 @@ Ranked by how much they change the plan; each with a recommendation.
    together as a draft and published when both are in (*Releasing*).
    Separate releases would let a Windows release become the *latest* and
    break the Mac's update feed.
-3. **Signing.** Unsigned with "Run anyway", or apply to the SignPath
+3. **Signing.** *Decided by the owner on 2026-12-12: apply to the SignPath
+   Foundation now*; releases stay unsigned (SmartScreen's "Run anyway")
+   until the project is accepted, and the Windows release build then moves
+   to a workflow on GitHub-hosted runners. What the Foundation asks of a
+   project, read on its terms page that day: an OSI licence for every
+   component, no proprietary part, a verifiable automated build, manual
+   approval of each signing, metadata (product name and version) set in each
+   binary, a published *Code signing policy* (the attribution line, the
+   team's roles, a privacy statement), multi-factor sign-in for the team,
+   and a verifiable reputation for executables. The certificate names
+   SignPath Foundation as the publisher, not cratedig. The question was:
+   Unsigned with "Run anyway", or apply to the SignPath
    Foundation? *Recommendation:* unsigned for the first friends; apply
    before handing the app to anyone who is not a friend (the Foundation signs
    only builds with no closed components, which the tempo helper no longer
@@ -2502,12 +2517,19 @@ Ranked by how much they change the plan; each with a recommendation.
 9. **The tempo helper on Windows.** *Recommendation:* the same rule as the
    Mac: in releases while its source is offered at the pinned tag (decided
    item 5).
-10. **Which Windows build of the helper.** rbx-sdk's own build of the tag,
+10. **Which Windows build of the helper.** *Decided by the owner on
+    2026-12-12: rbx-sdk's own build of the pinned tag*, checked against its
+    `.sha256` and its version line run on Windows (`bin/build-rbx-analyze
+    --prebuilt`). Its CI artifact for a tag expires after 90 days, so a
+    later release may need it built again there. The question was: rbx-sdk's own build of the tag,
     run in the VM to check it; a build in the VM; or a cross build on Linux
     with cargo-xwin. *Recommendation:* rbx-sdk's own, as the Mac's release
     may take it, so the file shipped is the one rbx-sdk built and checked; a
     build in the VM when it is missing (*The tempo helper from Linux*).
-11. **A release for one platform only.** A fix only Windows needs still has
+11. **A release for one platform only.** *Decided by the owner on
+    2026-12-12: every release carries both platforms*, as recommended;
+    `bin/release-windows` refuses a draft without the Mac's half. The
+    question was: A fix only Windows needs still has
     to keep the Mac's feed: the new release must carry an `appcast.xml`, the
     previous one again, or it becomes the latest with none. *Recommendation:*
     every release carries both platforms, rebuilt from the same tag, even when
