@@ -365,7 +365,7 @@ internal sealed partial class AppShell
                 sections = given.Items;
                 break;
             case PageRequest.ShowInFolder show:
-                if (FolderTarget.For(show.Path, path => File.Exists(path) || Directory.Exists(path), Directory.Exists) is { } target)
+                if (FolderTarget.For(show.Path, server?.Downloads, path => File.Exists(path) || Directory.Exists(path), Directory.Exists) is { } target)
                 {
                     Explorer.Show(target, server?.Downloads);
                 }

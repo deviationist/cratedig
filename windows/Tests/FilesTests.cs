@@ -53,29 +53,57 @@ public sealed class FilesTests
 
     private static bool Exists(string path) => Files.Contains(path) || Folders.Contains(path);
 
+    private const string Downloads = @"D:\Downloads\cratedig";
+
     private static bool IsFolder(string path) => Folders.Contains(path);
 
     [Fact]
     public void A_download_that_is_there_is_shown_selected()
         => Assert.Equal(
             new FolderTarget.Select(@"D:\Downloads\cratedig\Artist\track.flac"),
-            FolderTarget.For(@"D:\Downloads\cratedig\Artist\track.flac", Exists, IsFolder));
+            FolderTarget.For(@"D:\Downloads\cratedig\Artist\track.flac", Downloads, Exists, IsFolder));
 
     [Fact]
     public void A_download_that_has_gone_shows_the_folder_it_was_in()
         => Assert.Equal(
             new FolderTarget.Open(@"D:\Downloads\cratedig\Artist"),
-            FolderTarget.For(@"D:\Downloads\cratedig\Artist\gone.flac", Exists, IsFolder));
+            FolderTarget.For(@"D:\Downloads\cratedig\Artist\gone.flac", Downloads, Exists, IsFolder));
+
+    [Fact]
+    public void A_file_on_a_drive_outside_the_downloads_is_still_shown()
+        => Assert.Equal(
+            new FolderTarget.Open(@"C:\"),
+            FolderTarget.For(@"C:\gone.flac", Downloads, Exists, IsFolder));
 
     [Fact]
     public void Forward_slashes_and_a_share_read_as_windows_paths()
     {
         Assert.Equal(
             new FolderTarget.Select(@"D:\Downloads\cratedig\Artist\track.flac"),
-            FolderTarget.For("D:/Downloads/cratedig/Artist/track.flac", Exists, IsFolder));
+            FolderTarget.For("D:/Downloads/cratedig/Artist/track.flac", Downloads, Exists, IsFolder));
+
+        // a share, where the downloads folder the user chose is on it
         Assert.Equal(
             new FolderTarget.Open(@"\\nas\music\Album"),
-            FolderTarget.For(@"\\nas\music\Album\gone.mp3", Exists, IsFolder));
+            FolderTarget.For(@"\\nas\music\Album\gone.mp3", @"\\nas\music", Exists, IsFolder));
+    }
+
+    [Theory]
+    [InlineData(@"\\nas\music\Album\a.mp3", Downloads)]
+    [InlineData(@"\\nas\music\Album\a.mp3", null)]
+    [InlineData(@"\\nas\music\Album\a.mp3", @"\\nas\musicals")]
+    [InlineData(@"//other-pc/share/x.flac", Downloads)]
+    [InlineData(@"\\other-pc\share\x.flac", @"\\nas\music")]
+    [InlineData(@"\\?\UNC\nas\music\Album\a.mp3", @"\\nas\music")]
+    [InlineData(@"\\.\pipe\x", @"\\nas\music")]
+    public void A_share_outside_the_downloads_or_a_device_path_is_refused_before_anything_on_disk_is_asked(string path, string? downloads)
+    {
+        // a share is signed in to with the user's account as soon as it is looked at: not even a look
+        var asked = new List<string>();
+        var target = FolderTarget.For(path, downloads, p => { asked.Add(p); return Exists(p); }, p => { asked.Add(p); return IsFolder(p); });
+
+        Assert.Null(target);
+        Assert.Empty(asked);
     }
 
     [Theory]
@@ -90,7 +118,7 @@ public sealed class FilesTests
     [InlineData("")]
     [InlineData(null)]
     public void Nothing_is_shown_for_a_path_that_is_not_whole_reads_otherwise_or_whose_folder_has_gone(string? path)
-        => Assert.Null(FolderTarget.For(path, Exists, IsFolder));
+        => Assert.Null(FolderTarget.For(path, Downloads, Exists, IsFolder));
 
     [Fact]
     public void Dropped_files_are_those_that_are_there_each_once()
