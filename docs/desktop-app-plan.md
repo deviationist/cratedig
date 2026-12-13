@@ -760,7 +760,13 @@ install.
 - **`Info.plist`:** the feed is the latest release's `appcast.xml`
   (`releases/latest/download/appcast.xml`, which GitHub points at the newest
   release); checked daily; never installed without asking
-  (`SUAutomaticallyUpdate` and `SUAllowsAutomaticUpdates` off).
+  (`SUAutomaticallyUpdate` and `SUAllowsAutomaticUpdates` off). The feed itself
+  must be signed with the update key (`SURequireSignedFeed`, Sparkle 2.9), and an
+  update's signature is checked before it is unpacked
+  (`SUVerifyUpdateBeforeExtraction`, 2.7.3, which the first needs). Sparkle keeps
+  its default for a feed that fails the check: updates are held back for 20 days
+  (`SUSignedFeedFailureExpirationInterval`), then offered again, still only with a
+  `.dmg` signed by the update key; that is its way out should the key be lost.
   - **When it checks:** at launch whenever a day has passed since the last
     check (the first launch included, as there is no last check), then every
     day while the app runs. `SUEnableAutomaticChecks` is set, so Sparkle never
@@ -777,9 +783,9 @@ install.
   - **Installing by itself** would be one key: with `SUAllowsAutomaticUpdates`
     on, Sparkle's update window gets its own "Automatically download and install
     updates in the future" box, the user's choice. Off, by the decision above.
-- **`bin/sign-macos`** signs, at the end of `bin/build-macos`, with
-  `CRATEDIG_SIGN_IDENTITY`, from the login keychain or `CRATEDIG_SIGN_KEYCHAIN`,
-  ad hoc otherwise. Every binary has the
+- **`bin/sign-macos`** signs, at the end of `bin/build-macos` (or later, after
+  `bin/build-macos --no-sign`), with `CRATEDIG_SIGN_IDENTITY`, from the login
+  keychain or `CRATEDIG_SIGN_KEYCHAIN`, ad hoc otherwise. Every binary has the
   hardened runtime (`--options runtime`), so macOS ignores `DYLD_INSERT_LIBRARIES`
   and the like for them. Entitlements, in `macos/Entitlements` (each file says
   why): the server `allow-jit` and `disable-library-validation`, the app
@@ -882,30 +888,38 @@ install.
     from it never asks for Open Anyway. That step is seen only with a download,
     from the first GitHub Release.
 
-- **`bin/release-macos <version>`** (three numbers, the app's own version):
-  - checks the keys first: a trusted identity for `macos/signing-certificate.pem`,
-    and an update key whose public half is `macos/sparkle-public-key.txt`
-    (worked out from `SPARKLE_PRIVATE_KEY` with CryptoKit,
-    `macos/Tools/SparklePublicKey.swift`, or read from the login keychain);
-  - builds with `bin/build-macos --app-version <version>` (the full build, tests
-    included), signed by the certificate's fingerprint, and refuses an app whose
-    designated requirement does not name that certificate, whose version is not
-    the release's, or that has no updater;
-  - packs the `.dmg`, then mounts it and checks the app in it strictly, as a
-    friend's Mac will;
-  - signs the `.dmg` for Sparkle (`sign_update`, the key on standard input in CI)
-    and writes `appcast.xml`: one item, the version, the minimum macOS, and the
-    download link on the release `desktop-v<version>`;
-  - with `--publish` (`--draft`), makes the GitHub Release with `gh`, with short
-    install notes for a friend; only from a clean checkout whose tag is on the
-    commit built. The notes (`dist/macos/release/notes.md`, written on every
-    run) also give the `.dmg`'s SHA-256 with the `shasum -a 256` line to check
-    it, and, with the tempo helper, that the app includes rbx-analyze
-    (GPL-3.0-or-later) with a link to its source at the pinned tag;
+- **`bin/release-macos <version>`** (three numbers, the app's own version), in
+  four steps, each needing only its own key, so that the workflow can run them
+  apart (`--step build|sign|feed|publish`; all of them by default):
+  - checks the keys the steps to run need first: a trusted identity for
+    `macos/signing-certificate.pem`, and an update key whose public half is
+    `macos/sparkle-public-key.txt` (worked out from `SPARKLE_PRIVATE_KEY` with
+    CryptoKit, `macos/Tools/SparklePublicKey.swift`, or read from the login
+    keychain);
   - with the helper, a published release first checks, without credentials and
     with a time limit, that rbx-sdk's source archive at the pinned tag can be
     downloaded from GitHub, and refuses otherwise; a `--draft` goes ahead with
-    a note.
+    a note;
+  - **build:** `bin/build-macos --app-version <version> --no-sign` (the full
+    build, tests included), and refuses an app whose version is not the
+    release's, that has no updater, or that does not require a signed feed. No
+    key;
+  - **sign:** `bin/sign-macos` with the certificate's fingerprint, refuses an app
+    whose designated requirement does not name that certificate, packs the
+    `.dmg`, then mounts it and checks the app in it strictly, as a friend's Mac
+    will. The certificate only;
+  - **feed:** signs the `.dmg` for Sparkle (`sign_update`, the key on standard
+    input in CI), writes `appcast.xml` (one item, the version, the minimum macOS,
+    and the download link on the release `desktop-v<version>`), then signs the
+    feed itself (`sign_update` puts the signature in a comment at its end) and
+    checks it with `sign_update --verify`. It also writes the release notes
+    (`dist/macos/release/notes.md`): short install notes for a friend, the
+    `.dmg`'s SHA-256 with the `shasum -a 256` line to check it, and, with the
+    tempo helper, that the app includes rbx-analyze (GPL-3.0-or-later) with a
+    link to its source at the pinned tag. The update key only;
+  - **publish:** with `--publish` (`--draft`), makes the GitHub Release with
+    `gh`, with those notes; only from a clean checkout whose tag is on the
+    commit built, and never with a feed that is not signed.
   Tried locally as 0.1.0, without publishing: the keys checked, all tests, the
   certificate's requirement, the strict check in the `.dmg`, and Sparkle's own
   `sign_update --verify` of the signature in the feed.
@@ -919,17 +933,30 @@ install.
   must stay the repo's only full releases.
 - **`.github/workflows/macos.yml`:** started by hand on a `desktop-v*` tag
   (decided 2026-12-11: the 0.1.0 run waited for a runner, and releases are
-  made on the owner's Mac instead), on `macos-15`: the
-  certificate into a keychain of its own (on the search list, trusted for code
-  signing as root, with the `authorizationdb` fallback), then
-  `bin/release-macos --publish`. A tag with anything after the version
-  (`desktop-v1.2.0-test`) makes a draft release: the pipeline tried without
-  publishing. Actions: `checkout@v7`, `setup-dotnet@v6`, `setup-node@v7` (Node
-  22, as the Docker image), `setup-python@v7` (3.13, for dmgbuild). Before the
-  keychain, the same job builds the tempo helper for both kinds of Mac from
-  rbx-sdk at the pinned tag (the deploy key in the checkout step only; the
-  Intel one checked under Rosetta 2), and the release takes both:
-  [tempo-helper.md](tempo-helper.md#ci).
+  made on the owner's Mac instead), on `macos-15`, two jobs, so that no key is
+  ever in reach of a third-party package (npm's install scripts, NuGet's build
+  targets, the tests):
+  - **build** (read-only, no secret): the tempo helper for both kinds of Mac
+    from rbx-sdk at the pinned tag (the Intel one checked under Rosetta 2;
+    [tempo-helper.md](tempo-helper.md#ci)), then `bin/release-macos --step
+    build --publish` with both helpers (which also checks the tag, the clean
+    checkout and the helper's public source), then the unsigned app as an
+    artifact, in a tar so the framework's links survive;
+  - **release** (`contents: write`; runs only the repo's own scripts, Sparkle's
+    tools and dmgbuild, both pinned by hash; in the GitHub environment
+    `release`, which waits for the owner's approval and takes only `desktop-v*`
+    tags): the certificate into a keychain of
+    its own (on the search list, trusted for code signing as root, with the
+    `authorizationdb` fallback), `--step sign` with no other secret, the keychain
+    deleted, `--step feed` with `SPARKLE_PRIVATE_KEY` alone, `--step publish`
+    with the job's token alone.
+  Both check out without keeping the token (`persist-credentials: false`). A tag
+  with anything after the version (`desktop-v1.2.0-test`) makes a draft release:
+  the pipeline tried without publishing. Actions: `checkout@v7`,
+  `setup-dotnet@v6`, `setup-node@v7` (Node 22, as the Docker image),
+  `setup-python@v7` (3.13, for dmgbuild), `upload-artifact@v7` and
+  `download-artifact@v8`, all GitHub's own. Still to try: a trial tag through
+  the two jobs.
 - **Found in the first release:** dmgbuild's `hide_extensions` hides ".app" by
   writing Finder information onto the bundle itself. That is outside the
   signature, so the app in the `.dmg` failed a strict check ("Finder

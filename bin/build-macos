@@ -16,7 +16,7 @@
 # Signed at the end by bin/sign-macos, with the hardened runtime: ad hoc unless CRATEDIG_SIGN_IDENTITY names a
 # code-signing identity (bin/make-release-keys-macos makes one), in the login keychain or in CRATEDIG_SIGN_KEYCHAIN. A
 # stable identity is what lets macOS see an update as the same app. Either way it is not notarized, so the first launch
-# needs Open Anyway.
+# needs Open Anyway. --no-sign leaves the signing to a later bin/sign-macos (bin/release-macos does that).
 #
 # The updater is built in only when macos/sparkle-public-key.txt holds the public half of the update signing key; a
 # build without it has no updater.
@@ -27,6 +27,7 @@ out=$root/dist/macos
 publish=true
 publish_args=()
 tempo=true
+sign=true
 archs=(arm64 x86_64)
 
 while test $# -gt 0; do
@@ -42,7 +43,12 @@ while test $# -gt 0; do
       echo '--no-tempo          an app without the tempo helper'
       echo '--version           version for the app and the server. defaults to current git tag+SHA'
       echo '--app-version       the app'"'"'s own version, three numbers, which Sparkle compares (bin/release-macos)'
+      echo '--no-sign           leave the app unsigned, for bin/sign-macos to sign later'
       exit 0
+      ;;
+    --no-sign)
+      sign=false
+      shift
       ;;
     --no-publish)
       publish=false
@@ -224,8 +230,12 @@ swift macos/Tools/AppIcon.swift src/web/public/pwa/icon-512.png "$work/AppIcon.i
 iconutil -c icns -o "$app/Contents/Resources/AppIcon.icns" "$work/AppIcon.iconset"
 
 # innermost first, with the hardened runtime; the helper's version is checked there too, once it is signed
-printf '\n%s\n' "sign"
-bin/sign-macos --app "$app"
+if [ "$sign" == true ]; then
+  printf '\n%s\n' "sign"
+  bin/sign-macos --app "$app"
+else
+  echo "not signed (--no-sign): bin/sign-macos signs it"
+fi
 
 if [ "$tempo" != true ]; then
   echo "tempo helper: none (--no-tempo)"

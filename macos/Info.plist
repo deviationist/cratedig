@@ -49,6 +49,13 @@
     <false/>
     <key>SUAllowsAutomaticUpdates</key>
     <false/>
+    <!-- the feed itself must be signed with the same key (bin/release-macos signs it), so that whoever can change the
+         release's files cannot offer an older build or other notes; and an update's signature is checked before it
+         is unpacked. Both since Sparkle 2.9 and 2.7.3; Sparkle needs the second for the first -->
+    <key>SURequireSignedFeed</key>
+    <true/>
+    <key>SUVerifyUpdateBeforeExtraction</key>
+    <true/>
     <!-- what macOS shows when it asks for folder access on the app's behalf -->
     <key>NSDownloadsFolderUsageDescription</key>
     <string>cratedig saves your finished downloads in a cratedig folder in Downloads.</string>

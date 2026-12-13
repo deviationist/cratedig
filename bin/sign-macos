@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Signs the Mac app that bin/build-macos put together, innermost first: each binary inside it, then the app around
 # them, every one with the hardened runtime (so macOS refuses DYLD_INSERT_LIBRARIES and other code injected into them).
-# bin/build-macos runs it at its end.
+# bin/build-macos runs it at its end; bin/release-macos runs it on an app built without signing (--no-sign), so that
+# the release workflow signs in a job that runs no third-party build.
 #
 #   bin/sign-macos [--app <cratedig.app>]     default dist/macos/cratedig.app
 #
