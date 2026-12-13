@@ -753,7 +753,7 @@ install.
 
 - **Sparkle 2.10.1** (MIT) in the app, through SwiftPM (it builds with the
   Command Line Tools), embedded in `Contents/Frameworks` and signed piece by
-  piece by `bin/build-macos`. `Updater.swift` starts it only when the build
+  piece by `bin/sign-macos`. `Updater.swift` starts it only when the build
   carries the public update key (`macos/sparkle-public-key.txt`, filled into
   `SUPublicEDKey`); a build without it has no updater rather than a failing one.
   "Check for Updates…" in the app menu and the menu bar menu.
@@ -777,8 +777,23 @@ install.
   - **Installing by itself** would be one key: with `SUAllowsAutomaticUpdates`
     on, Sparkle's update window gets its own "Automatically download and install
     updates in the future" box, the user's choice. Off, by the decision above.
-- **`bin/build-macos`** signs with `CRATEDIG_SIGN_IDENTITY`, from the login
-  keychain or `CRATEDIG_SIGN_KEYCHAIN`, ad hoc otherwise.
+- **`bin/sign-macos`** signs, at the end of `bin/build-macos`, with
+  `CRATEDIG_SIGN_IDENTITY`, from the login keychain or `CRATEDIG_SIGN_KEYCHAIN`,
+  ad hoc otherwise. Every binary has the
+  hardened runtime (`--options runtime`), so macOS ignores `DYLD_INSERT_LIBRARIES`
+  and the like for them. Entitlements, in `macos/Entitlements` (each file says
+  why): the server `allow-jit` and `disable-library-validation`, the app
+  `disable-library-validation`, nothing else for the rest; Sparkle's helpers as
+  Sparkle's documentation signs them. Measured (2026-12-10):
+  - a single-file .NET 10 program under the hardened runtime does not start
+    without `allow-jit` ("Failed to create CoreCLR") and runs with it, arm64 and
+    x64 (under Rosetta 2); `allow-unsigned-executable-memory` is not needed;
+  - with a self-signed certificate (or ad hoc) there is no Team ID, and the
+    hardened runtime then refuses every library that is not Apple's, even one
+    signed with the same certificate ("different Team IDs"): hence
+    `disable-library-validation` for the two that load one (the server its
+    `libe_sqlite3.dylib`, the app Sparkle.framework);
+  - with `disable-library-validation`, `DYLD_INSERT_LIBRARIES` is still ignored.
 - Sparkle's tools (`generate_keys`, `sign_update`, `generate_appcast`) come from
   its release tarball, pinned in `bin/sparkle-tools-macos` (version and SHA-256,
   checked against the version `macos/Package.resolved` pins for the app), which

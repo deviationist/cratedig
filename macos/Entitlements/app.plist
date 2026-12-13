@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The app's own entitlements (Contents/MacOS/cratedig), signed with the hardened runtime by bin/sign-macos.
+
+  disable-library-validation: the app links Sparkle.framework, from Contents/Frameworks. The hardened runtime loads a
+  library only when it is Apple's or signed by the same Team ID, and the release certificate is self-signed, with no
+  Team ID (nor has an ad hoc signature one): without this the app would not start. This does not let
+  DYLD_INSERT_LIBRARIES back in (measured, 2026-12-10).
+
+  No allow-jit: the window's web pages run in WebKit's own processes, not in the app's.
+-->
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+</dict>
+</plist>
