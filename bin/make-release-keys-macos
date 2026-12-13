@@ -13,7 +13,7 @@
 # The update key is also kept in this Mac's login keychain (account "cratedig"), where Sparkle's tools find it.
 #
 # At the end it asks two things:
-#   - store the private halves as GitHub secrets (gh), for the release workflow;
+#   - store the private halves as GitHub secrets (gh) of the environment release, for the release workflow;
 #   - trust the certificate on this Mac, for signed builds here (a password dialog). Releases are signed by GitHub
 #     Actions, so this is only needed to test signed builds, such as an update from one to the next.
 set -euo pipefail
@@ -130,9 +130,9 @@ echo "public key $sparkle_public"
 repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner 2> /dev/null || echo "")
 secrets_command() {
   local target=${repo:-<owner>/<repo>}
-  echo "  base64 -i \"$out/signing.p12\" | gh secret set MACOS_SIGNING_P12 --repo $target"
-  echo "  gh secret set MACOS_SIGNING_P12_PASSWORD --repo $target < \"$out/signing-p12-password.txt\""
-  echo "  gh secret set SPARKLE_PRIVATE_KEY --repo $target < \"$out/sparkle-private-key.txt\""
+  echo "  base64 -i \"$out/signing.p12\" | gh secret set MACOS_SIGNING_P12 --repo $target --env release"
+  echo "  gh secret set MACOS_SIGNING_P12_PASSWORD --repo $target --env release < \"$out/signing-p12-password.txt\""
+  echo "  gh secret set SPARKLE_PRIVATE_KEY --repo $target --env release < \"$out/sparkle-private-key.txt\""
 }
 
 cat > "$out/README.txt" <<EOF
@@ -150,7 +150,7 @@ designated requirement is:
 Its public half is macos/signing-certificate.pem in the repo; the update key's is macos/sparkle-public-key.txt
 ($sparkle_public).
 
-GitHub secrets for the release workflow:
+GitHub secrets for the release workflow, in the environment release (it must exist first):
 $(secrets_command)
 
 To restore on another Mac:
@@ -166,10 +166,10 @@ printf '%s\n' "$sparkle_public" > "$public_key"
 chmod 644 "$certificate" "$public_key"
 
 printf '\n%s\n' "GitHub secrets"
-if [ -n "$repo" ] && ask "Store the private halves as secrets of $repo now?"; then
-  if base64 -i "$out/signing.p12" | gh secret set MACOS_SIGNING_P12 --repo "$repo" &&
-    gh secret set MACOS_SIGNING_P12_PASSWORD --repo "$repo" < "$out/signing-p12-password.txt" &&
-    gh secret set SPARKLE_PRIVATE_KEY --repo "$repo" < "$out/sparkle-private-key.txt"; then
+if [ -n "$repo" ] && ask "Store the private halves as secrets of $repo's environment release now?"; then
+  if base64 -i "$out/signing.p12" | gh secret set MACOS_SIGNING_P12 --repo "$repo" --env release &&
+    gh secret set MACOS_SIGNING_P12_PASSWORD --repo "$repo" --env release < "$out/signing-p12-password.txt" &&
+    gh secret set SPARKLE_PRIVATE_KEY --repo "$repo" --env release < "$out/sparkle-private-key.txt"; then
     echo "stored: MACOS_SIGNING_P12, MACOS_SIGNING_P12_PASSWORD, SPARKLE_PRIVATE_KEY"
   else
     echo "storing them failed. To try again:"

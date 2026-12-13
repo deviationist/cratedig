@@ -17,8 +17,9 @@ name: Mac app
 #            sign, feed, publish). It runs nothing of the build's, and each secret is given only to the step that uses it.
 #            It runs in the environment release, which waits for the owner's approval and takes only desktop-v* tags
 #
-# The keys are the repo's secrets, which bin/make-release-keys-macos made: MACOS_SIGNING_P12 (base64) and
-# MACOS_SIGNING_P12_PASSWORD, the certificate; SPARKLE_PRIVATE_KEY, the update key.
+# The keys are secrets of the environment release, not of the repo, so only the release job can read them; made by
+# bin/make-release-keys-macos: MACOS_SIGNING_P12 (base64) and MACOS_SIGNING_P12_PASSWORD, the certificate;
+# SPARKLE_PRIVATE_KEY, the update key.
 #
 # The app carries the tempo helper, rbx-analyze (docs/tempo-helper.md), built in the build job from rbx-sdk at the tag
 # rbx-sdk.env pins, for Apple Silicon and Intel Macs. rbx-sdk is public, so its checkout needs no credential. A
