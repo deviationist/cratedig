@@ -44,14 +44,6 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        // the firewall's fix: this app started as an administrator, to add the server's rule and nothing else
-        // (Firewall.cs). First, before Velopack, so that the elevated copy never applies an update; no other argument
-        // is taken with it
-        if (args.Length == 1 && args[0] == FirewallFix.Argument)
-        {
-            return Firewall.AllowServer();
-        }
-
         // installed by Velopack's Setup.exe: its hooks (an install, an update, an uninstall) run this with an argument
         // and end here, and an update downloaded before is applied. Before the single instance and any window, as
         // Velopack asks

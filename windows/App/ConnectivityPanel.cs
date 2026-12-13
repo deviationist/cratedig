@@ -178,12 +178,13 @@ internal sealed class Connectivity : IDisposable
     }
 
     /// <summary>
-    ///     The fix: one UAC prompt, then the rules read again. What to tell the user, or null when others can now
-    ///     connect.
+    ///     The fix: a UAC prompt for each of netsh's commands (one where there are no rules for the server yet, two
+    ///     where old ones are removed first), then the rules read again. What to tell the user, or null when others
+    ///     can now connect.
     /// </summary>
     public async Task<string?> AllowAsync()
     {
-        var answer = await Shell.Firewall.AllowAsync();
+        var answer = await Shell.Firewall.AllowAsync(paths.Server, listenPort);
         await ReadFirewallAsync();
         return FirewallFix.Outcome(answer, Firewall?.State ?? FirewallState.Unknown);
     }

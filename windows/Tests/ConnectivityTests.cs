@@ -780,48 +780,90 @@ public sealed class ConnectivityTests
         Assert.Equal("Windows Firewall: could not be read", FirewallCheck.Describe(FirewallState.Unknown, false).Brief);
     }
 
+    private static readonly string[] Delete = ["advfirewall", "firewall", "delete", "rule", "name=all", "dir=in", $"program={Server}"];
+
+    private static readonly string[] Add =
+    [
+        "advfirewall", "firewall", "add", "rule", "name=cratedig server", "dir=in", "action=allow",
+        $"program={Server}", "protocol=TCP", "localport=50342", "profile=private,public", "enable=yes",
+    ];
+
+    private static IReadOnlyList<IReadOnlyList<string>> Steps(params FirewallRule[] rules)
+        => FirewallFix.Steps(new FirewallReading(FirewallCheck.Private, FirewallCheck.Private, 0, rules), Server, Port, Expand);
+
+    private static void StepsAre(IReadOnlyList<IReadOnlyList<string>> steps, params string[][] expected)
+        => Assert.Equal(expected.Select(step => string.Join('|', step)), steps.Select(step => string.Join('|', step)));
+
     [Fact]
-    public void The_fix_removes_every_inbound_rule_for_the_server_then_adds_one_that_allows_it()
+    public void The_fix_adds_one_rule_for_the_server_on_the_soulseek_port_over_tcp_only()
     {
-        Assert.Equal(
-            ["advfirewall", "firewall", "delete", "rule", "name=all", "dir=in", $"program={Server}"],
-            FirewallFix.Delete(Server));
-
-        // as Windows' own Allow: one rule for TCP and one for UDP; for private and public networks both
-        Assert.Equal(["TCP", "UDP"], FirewallFix.Protocols);
+        // not the whole program on every port and protocol: only what Soulseek listens on
+        Assert.Equal(Add, FirewallFix.Add(Server, Port));
         Assert.Equal("private,public", FirewallFix.Profiles);
-        foreach (var protocol in FirewallFix.Protocols)
-        {
-            Assert.Equal(
-                [
-                    "advfirewall", "firewall", "add", "rule", "name=cratedig server", "dir=in", "action=allow",
-                    $"program={Server}", $"protocol={protocol}", "profile=private,public", "enable=yes",
-                ],
-                FirewallFix.Add(Server, protocol));
-        }
+        Assert.DoesNotContain(FirewallFix.Add(Server, Port), argument => argument == "name=all" || argument.Contains("UDP", StringComparison.OrdinalIgnoreCase));
 
-        // never a rule named "all", and no port: the listening port can change
-        Assert.DoesNotContain(FirewallFix.Add(Server, "TCP"), argument => argument == "name=all" || argument.StartsWith("localport", StringComparison.Ordinal));
-        Assert.Throws<ArgumentException>(() => FirewallFix.Add(Server, "any"));
-        Assert.Equal("--allow-server", FirewallFix.Argument);
+        Assert.Throws<ArgumentException>(() => FirewallFix.Add(Server, 0));
+        Assert.Throws<ArgumentException>(() => FirewallFix.Add(Server, 65536));
     }
 
     [Fact]
-    public void The_fix_takes_only_a_full_Windows_path()
+    public void Where_there_are_no_rules_for_the_server_the_fix_only_adds_its_own_one_prompt()
     {
-        Assert.Throws<ArgumentException>(() => FirewallFix.Add(@"server\slskd.exe", "TCP"));
-        Assert.Throws<ArgumentException>(() => FirewallFix.Add("C:\\a\" dir=out \"\\slskd.exe", "TCP"));
+        StepsAre(Steps(), Add);
+
+        // another program's rules are not looked at
+        StepsAre(Steps(Rule(allow: false, FirewallCheck.Private, program: @"C:\Program Files\slskd\slskd.exe")), Add);
+
+        // nor the server's outgoing ones
+        StepsAre(Steps(Rule(allow: false, FirewallCheck.Private, inbound: false)), Add);
+    }
+
+    [Fact]
+    public void Old_rules_for_the_server_are_removed_before_the_rule_is_added()
+    {
+        // Windows' block rules after Cancel, which win over any allow rule
+        StepsAre(Steps(Rule(allow: false, FirewallCheck.Private | FirewallCheck.Public), Rule(allow: false, FirewallCheck.Private | FirewallCheck.Public, protocol: 17)), Delete, Add);
+
+        // an earlier version's fix (TCP and UDP, every port), or Windows' own Allow: replaced by the one rule
+        StepsAre(Steps(Rule(allow: true, FirewallCheck.Private | FirewallCheck.Public), Rule(allow: true, FirewallCheck.Private | FirewallCheck.Public, protocol: 17)), Delete, Add);
+
+        // a rule for a port no longer listened on
+        StepsAre(Steps(Rule(allow: true, FirewallCheck.Private | FirewallCheck.Public, ports: "50300")), Delete, Add);
+
+        // the path as Windows may keep it
+        StepsAre(Steps(Rule(allow: false, FirewallCheck.Private, program: @"%LOCALAPPDATA%\cratedig\current\server\slskd.exe")), Delete, Add);
+
+        // and where the rules could not be read
+        StepsAre(FirewallFix.Steps(null, Server, Port, Expand), Delete, Add);
+    }
+
+    [Fact]
+    public void The_fixs_own_rule_is_left_in_place_and_added_again_only()
+    {
+        var own = Rule(allow: true, FirewallCheck.Private | FirewallCheck.Public, ports: "50342");
+        StepsAre(Steps(own), Add);
+
+        // but not when it is switched off
+        StepsAre(Steps(own with { Enabled = false }), Delete, Add);
+    }
+
+    [Fact]
+    public void The_fixs_rule_opens_the_port_it_was_made_for_and_no_other()
+    {
+        var own = Rule(allow: true, FirewallCheck.Private | FirewallCheck.Public, ports: "50342");
+
+        Assert.Equal(FirewallState.Open, State(FirewallCheck.Private, own));
+        Assert.Equal(FirewallState.NotAsked, FirewallCheck.State(new FirewallReading(FirewallCheck.Private, FirewallCheck.Private, 0, [own]), Server, 50343, Expand));
+    }
+
+    [Fact]
+    public void The_fix_takes_only_a_full_Windows_path_on_a_drive()
+    {
+        Assert.Throws<ArgumentException>(() => FirewallFix.Add(@"server\slskd.exe", Port));
+        Assert.Throws<ArgumentException>(() => FirewallFix.Add("C:\\a\" dir=out \"\\slskd.exe", Port));
+        Assert.Throws<ArgumentException>(() => FirewallFix.Add(@"\\other-pc\share\slskd.exe", Port));
         Assert.Throws<ArgumentException>(() => FirewallFix.Delete(@"C:\app\..\Windows\slskd.exe"));
         Assert.Throws<ArgumentException>(() => FirewallFix.Delete(string.Empty));
-    }
-
-    [Fact]
-    public void The_fix_also_removes_the_apps_own_rules_and_adds_none_for_it()
-    {
-        const string app = @"C:\Users\someone\AppData\Local\cratedig\current\cratedig.exe";
-
-        // the app listens for nothing; block rules an earlier question left for it are removed, with netsh's delete
-        Assert.Equal(["advfirewall", "firewall", "delete", "rule", "name=all", "dir=in", $"program={app}"], FirewallFix.Delete(app));
     }
 
     [Fact]
@@ -902,8 +944,8 @@ public sealed class ConnectivityTests
         Assert.Null(FirewallFix.Outcome(FirewallFix.Allowed, FirewallState.Open));
         Assert.Null(FirewallFix.Outcome(FirewallFix.RuleRefused, FirewallState.Open));
 
-        Assert.Equal("Nothing was changed: the change needs an administrator’s yes.", FirewallFix.Outcome(FirewallFix.UacRefused, FirewallState.Blocked));
-        Assert.StartsWith("Nothing was changed", FirewallFix.Outcome(null, FirewallState.Blocked));
+        Assert.Equal("The rule was not added: the change needs an administrator’s yes.", FirewallFix.Outcome(FirewallFix.UacRefused, FirewallState.Blocked));
+        Assert.StartsWith("The rule was not added", FirewallFix.Outcome(null, FirewallState.Blocked));
         Assert.StartsWith("Nothing was changed", FirewallFix.Outcome(FirewallFix.NoServer, FirewallState.NotAsked));
         Assert.Equal("Windows Firewall did not take the rule.", FirewallFix.Outcome(FirewallFix.RuleRefused, FirewallState.Blocked));
         Assert.StartsWith("The rule is in place, but", FirewallFix.Outcome(FirewallFix.Allowed, FirewallState.BlocksEverything));
