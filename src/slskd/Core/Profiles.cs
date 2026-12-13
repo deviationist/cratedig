@@ -103,9 +103,6 @@ public static class Profiles
     /// </remarks>
     private static readonly IReadOnlyDictionary<string, string> DesktopPreset = new Dictionary<string, string>
     {
-        // the app is the only client, on the same machine; nothing else on the network should reach the UI
-        ["web:ipaddress"] = "127.0.0.1",
-
         // a window is the whole screen's worth of the app, not a page in a browser beside others; and the app logs its
         // window in itself, so logging out would only lead to a login page with credentials nobody knows
         ["web:alwayswide"] = "true",
@@ -125,10 +122,9 @@ public static class Profiles
         // than a second row beside it each time
         ["searches:searchagain"] = "rerun",
 
-        // HTTPS has a listener and an address of its own, and without one it listens on every interface: off, since
-        // the app talks to the server over loopback, and on loopback only should anyone turn it back on
+        // HTTPS has a listener of its own: off, since the app talks to the server over loopback. Anyone may turn it back
+        // on, on loopback only (the locks hold its address)
         ["web:https:disabled"] = "true",
-        ["web:https:ipaddress"] = "127.0.0.1",
 
         // relaying other users' searches costs wakeups and traffic on a laptop; the user's own files are still
         // searched by others, since that comes from the parent, not from children
@@ -188,6 +184,12 @@ public static class Profiles
     /// </summary>
     private static readonly IReadOnlyDictionary<string, string> DesktopLocks = new Dictionary<string, string>
     {
+        // the app is the only client, on the same machine, and it logs the UI in itself: nothing else on the network
+        // reaches the UI, whatever a configuration file or an inherited SLSKD_ variable says. HTTPS has an address of
+        // its own, and without one listens on every interface
+        ["web:ipaddress"] = "127.0.0.1",
+        ["web:https:ipaddress"] = "127.0.0.1",
+
         // a link is opened by someone else, at a time of their choosing; a closed laptop serves nothing
         ["transfers:sharelinks:enabled"] = "false",
 

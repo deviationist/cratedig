@@ -3,8 +3,17 @@ name: ffmpeg for Windows
 # Builds the ffmpeg and ffprobe the Windows app ships (bin/build-ffmpeg-windows, cross-compiled with mingw-w64 on
 # Ubuntu), then runs them on Windows: the licence they report, the formats the server reads and writes, Opus in WebM,
 # and a path over 260 characters.
+#
+# bin/build-windows takes its ffmpeg from this workflow's artifact only from a run on main (a push there, or started by
+# hand on main), and only where it matches the SHA-256 pinned in windows/ffmpeg-windows.sha256. A pull request's run
+# checks the change; its artifact is never shipped.
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - bin/build-ffmpeg-windows
+      - .github/workflows/ffmpeg-windows.yml
   pull_request:
     paths:
       - bin/build-ffmpeg-windows
@@ -25,6 +34,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Install the compiler and build tools
         run: |
