@@ -9,5 +9,6 @@
 #   4. In that folder: shasum -a 256 ffmpeg.exe ffprobe.exe (or sha256sum), and put its two lines below, in place of
 #      the old ones, in a commit of their own.
 #
-# No build is pinned yet: until one is, bin/build-windows needs --ffmpeg DIR, or dist/windows/ffmpeg built by the
-# current bin/build-ffmpeg-windows.
+# Pinned: run 49056648521, a push to main at ab78b2ce (ffmpeg 9.1, LAME 4.0, Opus 1.6.1, zlib 1.4).
+672db5996fdb8fb1ad5bd7c61f00ed19da1f61f58a778882656bb3b88a74e7fd  ffmpeg.exe
+d710c0fc79661d1067c8511f404d9c188372cb7721d4a40dab9a8ca6f7dc8c9d  ffprobe.exe
