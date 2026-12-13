@@ -207,9 +207,7 @@ public class ProfilesTests
             .AddDefaultValues(typeof(slskd.Options))
             .AddProfilePreset(Profiles.Desktop, Section));
 
-        Assert.Equal("127.0.0.1", options.Web.IpAddress);
         Assert.True(options.Web.Https.Disabled);
-        Assert.Equal("127.0.0.1", options.Web.Https.IpAddress);
         Assert.True(options.Soulseek.DistributedNetwork.DisableChildren);
         Assert.Equal(2, options.Shares.Cache.Workers);
         Assert.Equal("number", options.Transfers.Download.Destination.Exists);
@@ -357,26 +355,61 @@ public class ProfilesTests
             .AddInMemoryCollection(new Dictionary<string, string>
             {
                 ["slskd:soulseek:distributednetwork:disablechildren"] = "false",
-                ["slskd:web:ipaddress"] = "0.0.0.0",
+                ["slskd:shares:cache:workers"] = "4",
             }));
 
         Assert.False(options.Soulseek.DistributedNetwork.DisableChildren);
-        Assert.Equal("0.0.0.0", options.Web.IpAddress);
+        Assert.Equal(4, options.Shares.Cache.Workers);
     }
 
     [Fact]
-    public void Nothing_the_desktop_preset_leaves_listening_on_the_network_but_soulseek()
+    public void Nothing_the_desktop_leaves_listening_on_the_network_but_soulseek()
     {
         // every address the web UI can be reached at is loopback, HTTPS included, which has an address of its own and
-        // listens everywhere without one
+        // listens everywhere without one; turning HTTPS back on keeps it there
         var options = Bind(new ConfigurationBuilder()
             .AddDefaultValues(typeof(slskd.Options))
             .AddProfilePreset(Profiles.Desktop, Section)
-            .AddInMemoryCollection(new Dictionary<string, string> { ["slskd:web:https:disabled"] = "false" }));
+            .AddInMemoryCollection(new Dictionary<string, string> { ["slskd:web:https:disabled"] = "false" })
+            .AddProfileLocks(Profiles.Desktop, Section));
 
         Assert.Equal("127.0.0.1", options.Web.IpAddress);
         Assert.False(options.Web.Https.Disabled);
         Assert.Equal("127.0.0.1", options.Web.Https.IpAddress);
+    }
+
+    [Theory]
+    [InlineData("0.0.0.0")]
+    [InlineData("::")]
+    [InlineData("192.168.1.20")]
+    public void No_configuration_widens_where_the_desktops_ui_listens(string address)
+    {
+        // a slskd.yml, an SLSKD_HTTP_IP_ADDRESS the app inherited, or the overlay: all lie beneath the locks
+        var options = Bind(new ConfigurationBuilder()
+            .AddDefaultValues(typeof(slskd.Options))
+            .AddProfilePreset(Profiles.Desktop, Section)
+            .AddInMemoryCollection(new Dictionary<string, string>
+            {
+                ["slskd:web:ipaddress"] = address,
+                ["slskd:web:https:ipaddress"] = address,
+                ["slskd:web:https:disabled"] = "false",
+            })
+            .AddProfileLocks(Profiles.Desktop, Section));
+
+        Assert.Equal("127.0.0.1", options.Web.IpAddress);
+        Assert.Equal("127.0.0.1", options.Web.Https.IpAddress);
+    }
+
+    [Fact]
+    public void A_server_still_listens_where_it_is_told()
+    {
+        var options = Bind(new ConfigurationBuilder()
+            .AddDefaultValues(typeof(slskd.Options))
+            .AddProfilePreset(Profiles.Server, Section)
+            .AddInMemoryCollection(new Dictionary<string, string> { ["slskd:web:ipaddress"] = "192.168.1.20" })
+            .AddProfileLocks(Profiles.Server, Section));
+
+        Assert.Equal("192.168.1.20", options.Web.IpAddress);
     }
 
     [Fact]
