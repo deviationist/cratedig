@@ -134,11 +134,12 @@ public class RecurrenceTests
         return times;
     }
 
-    // a rule that spins never returns, so the test says so rather than hanging the run
+    // a rule that spins never returns, so the test says so rather than hanging the run. the limit is far above what an
+    // evaluation takes (milliseconds), as a busy Windows runner has taken over 5 seconds to finish one
     private static T Within<T>(Func<T> evaluate)
     {
         var task = System.Threading.Tasks.Task.Run(evaluate);
-        Assert.True(task.Wait(TimeSpan.FromSeconds(5)), "the rule was still being evaluated after 5 seconds");
+        Assert.True(task.Wait(TimeSpan.FromSeconds(30)), "the rule was still being evaluated after 30 seconds");
         return task.Result;
     }
 
