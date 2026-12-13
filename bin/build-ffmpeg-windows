@@ -26,7 +26,8 @@ LAME_SHA256=3df5124d5ad3a98312ffd7ba6a9b36230e4f8a3e66d3ce0f425e336c32d216eb
 OPUS_VERSION=1.6.1
 OPUS_SHA256=6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
 
-# from zlib.net, which lists this checksum for the tar.gz
+# zlib.net lists this checksum for the tar.gz; it is taken from zlib's own release on GitHub (madler/zlib, which
+# zlib.net links to), the same file, as zlib.net sometimes answered GitHub's runners with something else
 ZLIB_VERSION=1.4
 ZLIB_SHA256=02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584
 
@@ -83,7 +84,7 @@ fetch() { # name, url, sha256, file
 FFMPEG_URL=https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz
 LAME_URL=https://downloads.sourceforge.net/project/lame/lame/$LAME_VERSION/lame-$LAME_VERSION.tar.gz
 OPUS_URL=https://downloads.xiph.org/releases/opus/opus-$OPUS_VERSION.tar.gz
-ZLIB_URL=https://zlib.net/zlib-$ZLIB_VERSION.tar.gz
+ZLIB_URL=https://github.com/madler/zlib/releases/download/v$ZLIB_VERSION/zlib-$ZLIB_VERSION.tar.gz
 
 tarball=$work/download/ffmpeg-$FFMPEG_VERSION.tar.xz
 lame_tarball=$work/download/lame-$LAME_VERSION.tar.gz
