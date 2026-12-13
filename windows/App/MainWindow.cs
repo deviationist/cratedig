@@ -523,16 +523,22 @@ internal sealed class MainWindow : Window
         }
     }
 
-    /// <summary>A frame inside the page: the UI's own or an empty one; never another site, nor in the browser.</summary>
+    /// <summary>
+    ///     A frame inside the page: the UI's own (the API's files included, as the archive download's hidden frame) or an
+    ///     empty one; never another site, nor in the browser.
+    /// </summary>
     private void OnFrameNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {
-        if (server is null || Navigation.Decide(e.Uri, server) != NavigationVerdict.Allow)
+        if (server is null || Navigation.Decide(e.Uri, server, frame: true) != NavigationVerdict.Allow)
         {
             e.Cancel = true;
         }
     }
 
-    /// <summary>A link that asks for a new window: one of the UI's pages opens here, another site in the browser.</summary>
+    /// <summary>
+    ///     A link that asks for a new window: one of the UI's pages opens here, another site in the browser, the API's
+    ///     files (an image's Open in new window) nowhere.
+    /// </summary>
     private void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
     {
         e.Handled = true;

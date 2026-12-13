@@ -153,6 +153,29 @@ public sealed class PageTests
     public void Only_the_ui_opens_in_the_window(string address, NavigationVerdict verdict)
         => Assert.Equal(verdict, Navigation.Decide(address, Server));
 
+    [Theory]
+    [InlineData("http://127.0.0.1:5030/api/v0/player/1/art?ticket=t")]
+    [InlineData("http://127.0.0.1:5030/api")]
+    [InlineData("http://127.0.0.1:5030/API/v0/player/1/art")]
+    [InlineData("http://127.0.0.1:5030/Api/v0/transfers/downloads/u/1/file")]
+    [InlineData("http://127.0.0.1:5030/%61pi/v0/player/1/art")]
+    [InlineData("http://127.0.0.1:5030//api/v0/player/1/art")]
+    [InlineData("http://127.0.0.1:5030/x/../api/v0/player/1/art")]
+    public void The_apis_files_are_never_the_windows_page_but_a_frame_may_load_them(string address)
+    {
+        // a cover from another user's file opened in a window of its own would run on the UI's origin; the archive
+        // download is a hidden frame, and stays one
+        Assert.Equal(NavigationVerdict.Refuse, Navigation.Decide(address, Server));
+        Assert.Equal(NavigationVerdict.Allow, Navigation.Decide(address, Server, frame: true));
+    }
+
+    [Theory]
+    [InlineData("http://127.0.0.1:5030/apidocs")]
+    [InlineData("http://127.0.0.1:5030/searches/api")]
+    [InlineData("http://127.0.0.1:5030/static/js/main.js")]
+    public void A_page_of_the_ui_that_only_looks_like_the_api_still_opens(string address)
+        => Assert.Equal(NavigationVerdict.Allow, Navigation.Decide(address, Server));
+
     [Fact]
     public void The_injected_script_logs_in_and_declares_the_shell_on_the_servers_page_only()
     {
