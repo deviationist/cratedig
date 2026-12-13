@@ -21,7 +21,8 @@
 # --publish only ever adds to a draft: a published release is what installed apps read, so it is published by hand
 # once both halves are on it and checked. Each platform reads its feed from GitHub's latest release (the Mac's
 # appcast.xml, Windows' releases.win.json), so a release published with one platform's files only would leave the other
-# platform's apps without updates; it warns where the Mac's half is missing.
+# platform's apps without updates. So every release carries both (decided 2026-12-12): it refuses a draft without the
+# Mac's half (appcast.xml), except for a trial, where it warns.
 #
 # The update packages: the previous release's full package is downloaded first (vpk download github, no token, public
 # releases only), so vpk makes a delta from it. Uploaded with gh, under the owner's own sign-in: Setup.exe and the
@@ -166,8 +167,13 @@ if [ "$publish" == true ]; then
     exit 1
   fi
   if ! echo "$state" | jq -e '.assets | map(.name) | index("appcast.xml")' > /dev/null; then
-    echo "warning: the draft $tag has no appcast.xml, the Mac's update feed: published like this, it would become the"
-    echo "latest release and the Mac app would find no updates. Add the Mac's half before publishing it"
+    if [ "$trial" == true ]; then
+      echo "warning: the draft $tag has no appcast.xml, the Mac's update feed: a trial goes ahead"
+    else
+      echo "error: the draft $tag has no appcast.xml, the Mac's update feed: every release carries both apps, so the"
+      echo "Mac's half comes first (bin/release-macos $version --publish --draft)"
+      exit 1
+    fi
   fi
   if [ "$tempo" == true ]; then
     # as a friend would reach it: no credentials (-q: no .curlrc; no .netrc either) and a time limit

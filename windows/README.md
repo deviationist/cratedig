@@ -61,7 +61,11 @@ bin/container-windows bin/build-windows --rbx dist/windows/rbx
 or the `ffmpeg-windows` artifact of `.github/workflows/ffmpeg-windows.yml`.
 Without it, the script takes `dist/windows/ffmpeg` when the current
 `bin/build-ffmpeg-windows` built it (`dist/windows/ffmpeg.built-by`), and
-otherwise downloads that artifact from the latest successful run with `gh`.
+otherwise downloads that artifact with `gh` from the newest successful run on
+`main` (a push there, or the workflow started by hand on `main`; never a pull
+request's run), and takes it only if `ffmpeg.exe` and `ffprobe.exe` match the
+SHA-256 pinned in `windows/ffmpeg-windows.sha256`, which says how to pin a
+build.
 
 The app lands in `dist/windows/cratedig/`, zipped beside it as
 `dist/windows/cratedig-win-x64.zip`:
