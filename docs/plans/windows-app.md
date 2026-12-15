@@ -2,8 +2,9 @@
 
 Status: started 2026-12-06 (open question 1 settled, then overtaken by choice). Done:
 W0 (measured, below) and W1 to W7, all in `main` (W5 to W7 merged together
-with W4 in pull request 286; each slice's *as built* below). Not started: W8
-(packaging, updates and releases) and W9 (daily use). From 2026-12-11 the
+with W4 in pull request 286; each slice's *as built* below), and W8
+(packaging, updates and releases), done 2026-12-13 as phases L4 to L7. Not
+started: W9 (daily use). From 2026-12-11 the
 work goes on from a Linux build host and a Windows VM, without the owner's
 Mac or GitHub's runners in the loop: *Working from a Linux build host*, whose
 phases L1 to L7 take in W8. Slug `windows-app`. Base branch: `main`.
@@ -494,8 +495,8 @@ an ARM PC.
 
 ## Working from a Linux build host
 
-Planned 2026-12-11. L1 to L6 done 2026-12-12 (*L1, as built* to *L6, as
-built*, under *Phases*). The Windows app is built, tested, packed and
+Planned 2026-12-11. L1 to L6 done 2026-12-12, L7 on 2026-12-13 (*L1, as
+built* to *L7, as built*, under *Phases*). The Windows app is built, tested, packed and
 released from a Linux build host (x64, Ubuntu or Debian), with a Windows 11
 x64 VM started on demand for whatever has to run on Windows. The owner's Mac
 is not needed, and GitHub's runners are not in the loop: GitHub hosts the
@@ -1052,7 +1053,25 @@ W9 follows as planned, on a friend's PC.
   --cleanup-tag`, `git tag -d`).
 - **Not checked with the real Mac half**: both platforms' files on one draft
   (`appcast.xml` beside the Windows files). Each half uploads under its own
-  names, so they do not touch; L7 is the first release with both.
+  names, so they do not touch; L7 is the first release with both. It was:
+  see *L7, as built*.
+
+#### L7, as built
+
+- **Released** 2026-12-13, 15:15 UTC: `desktop-v0.1.4`, the first release
+  with both apps on one GitHub Release. The Mac's half (`cratedig-0.1.4.dmg`,
+  `appcast.xml`) and the Windows half (`cratedig-win-Setup.exe`, the full
+  package `cratedig-0.1.4-full.nupkg`, `releases.win.json`) stand side by
+  side, each with its part of the notes and its SHA-256. No delta package:
+  there was no earlier Windows release to make one from.
+- **Checked from the public addresses** on 2026-12-15, without credentials:
+  the latest release's `releases.win.json` names 0.1.4 (its full package
+  only), its `appcast.xml` names 0.1.4, and the public `Setup.exe` has the
+  SHA-256 the notes give.
+- **Still to see**: the first update from GitHub itself, from 0.1.4 to the
+  next release, with its delta package; and, if the releasing session did
+  not, the public `Setup.exe` downloaded by a browser on Windows (SmartScreen
+  once, then the install).
 
 ## Third-party pieces
 
@@ -1626,8 +1645,8 @@ What the slice decided beyond the tables and the notes:
 ### W8: packaging, updates and releases
 
 Branch `feat/windows-release`. **M.** After W4; finished after W5 to W7.
-L4 to L6 done 2026-12-12 (the installer, updates, the release script); L7
-to come. Done from the Linux
+L4 to L6 done 2026-12-12 (the installer, updates, the release script); L7,
+the first release with Windows (0.1.4), on 2026-12-13. Done from the Linux
 build host, as phases L4 to L7 of *Working from a Linux build host*, after L1
 to L3.
 
