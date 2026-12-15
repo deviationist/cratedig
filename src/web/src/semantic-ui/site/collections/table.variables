@@ -8,6 +8,10 @@
 
 @headerBackground: var(--smui-table-header-background,@offWhite);
 @headerColor: var(--smui-table-header-color,@textColor);
+/* The line under the header, which Semantic draws in @internalBorderColor: near-black at a tenth, which vanishes on the
+   dark theme. Without it the header and a hovered row, both a shade above the body, met with nothing between them. The
+   table's own border colour, so the line matches the frame around it in either theme. */
+@headerBorder: 1px solid @borderColor;
 
 @footerBackground: var(--smui-table-footer-background,@offWhite);
 @footerColor: var(--smui-table-footer-color,@textColor);
