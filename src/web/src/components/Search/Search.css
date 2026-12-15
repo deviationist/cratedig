@@ -173,6 +173,24 @@
   width: 5px !important;
 }
 
+/* A line between the searches, so a count on the far right of a wide screen
+   can be followed back to its phrase on the left. Semantic draws one already,
+   but in rgba(34, 36, 38, 0.1): near-black at a tenth, which vanishes on the
+   dark theme and is faint on the light one. Mid-grey at a fifth shows on
+   both. The first row keeps Semantic's none: the header already ends there. */
+.search-list-wrapper .ui.table > tbody > tr:not(:first-child) > td {
+  border-top: 1px solid rgba(127, 127, 127, 0.2);
+}
+
+/* And the row under the pointer shaded, for the same reason. Only where there
+   is a pointer to hover with: on a touch screen a tap leaves :hover stuck on
+   the row until the next tap somewhere else. */
+@media (hover: hover) {
+  .search-list-wrapper .ui.table > tbody > tr:hover {
+    background: rgba(127, 127, 127, 0.1);
+  }
+}
+
 .search-detail-header-segment {
   margin-top: 15px !important;
   /* a minimum rather than a fixed height: the header holds the search phrase,
