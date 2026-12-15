@@ -119,6 +119,15 @@
   border-top: 1px solid rgba(127, 127, 127, 0.2);
 }
 
+/* And the row under the pointer shaded, for the same reason. Only where there
+   is a pointer to hover with: on a touch screen a tap leaves :hover stuck on
+   the row until the next tap somewhere else. */
+@media (hover: hover) {
+  .search-list-wrapper .ui.table > tbody > tr:hover {
+    background: rgba(127, 127, 127, 0.1);
+  }
+}
+
 .search-detail-header-segment {
   margin-top: 15px !important;
   height: 78px !important;
