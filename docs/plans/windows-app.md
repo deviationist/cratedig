@@ -424,7 +424,8 @@ for W5 to W7*.
   GitHub-hosted runners ([SignPath's GitHub
   connector](https://docs.signpath.io/trusted-build-systems/github),
   `require_github_hosted`), so a signed release cannot be built on the Linux
-  build host. Open question 3.
+  build host. A project applies at <https://signpath.org/apply>. Open
+  question 3.
 - **Signing from Linux is possible** if a certificate is ever had:
   [osslsigncode](https://github.com/mtrojnar/osslsigncode) (GPL-3.0; Debian
   and Ubuntu package it, 2.16) signs and timestamps PE files and MSI, with the
@@ -2505,7 +2506,8 @@ Ranked by how much they change the plan; each with a recommendation.
    binary, a published *Code signing policy* (the attribution line, the
    team's roles, a privacy statement), multi-factor sign-in for the team,
    and a verifiable reputation for executables. The certificate names
-   SignPath Foundation as the publisher, not cratedig. The question was:
+   SignPath Foundation as the publisher, not cratedig. The application form
+   is at <https://signpath.org/apply>. The question was:
    Unsigned with "Run anyway", or apply to the SignPath
    Foundation? *Recommendation:* unsigned for the first friends; apply
    before handing the app to anyone who is not a friend (the Foundation signs
