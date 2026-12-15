@@ -438,6 +438,7 @@ internal sealed partial class SettingsWindow : Window
 
             // the filter search results open with: a starting value, which the page's filter box changes for the
             // search on screen, and its Save as default for this app's page
+            SearchBoxSection(),
             SearchFilterSection(),
 
             // whether they show, and how, is Windows' to say: its own page, a click away
@@ -452,6 +453,20 @@ internal sealed partial class SettingsWindow : Window
                 "Advanced",
                 Ui.Row("The server’s own settings, its files, events and logs.", Ui.Button("Open Advanced…", host.OpenAdvanced))));
     }
+
+    // the box a search is typed in: emptied by each search, and whether it offers the last phrase back
+    private FrameworkElement SearchBoxSection()
+        => Ui.Section(
+            "Search box",
+            Ui.Check("Offer the last search back, with Tab", draft.RecallLastPhrase, on =>
+            {
+                draft.RecallLastPhrase = on;
+                Rebuild();
+            }),
+            Overridden("recallLastPhrase"),
+            Ui.Explanation(draft.RecallLastPhrase
+                ? "A search empties the box. The emptied box shows the last search in grey, and Tab puts it back, to search again with a word changed."
+                : "A search empties the box, and nothing is offered back."));
 
     private FrameworkElement SearchFilterSection()
     {

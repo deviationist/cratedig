@@ -204,7 +204,9 @@ choose what to share. Settings (Ctrl+comma, the page's menu, or the
 notification area icon's menu) changes any of it later, and the rest: where
 downloads go, conversion, speed, appearance, and the filter search results
 open with (General, *Default search filter*: images hidden, as the desktop
-preset has it, until changed; left empty, results open unfiltered).
+preset has it, until changed; left empty, results open unfiltered), and
+whether the search box, emptied by a search, offers the last one back on Tab
+(General, *Search box*; on unless turned off).
 
 Closing the window leaves cratedig running in the notification area, so
 downloads, uploads and watched searches carry on. Quit from the icon's menu

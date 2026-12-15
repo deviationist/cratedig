@@ -76,6 +76,7 @@ final class SettingsModel: ObservableObject {
     @Published var rooms: [String]
     @Published var newRoom = ""
     @Published var searchDefaultFilter: String
+    @Published var recallLastPhrase: Bool
     @Published var keepDownloadsDays: Int?
     @Published var keepUploadsDays: Int?
     @Published var keepSearchesDays: Int?
@@ -163,6 +164,7 @@ final class SettingsModel: ObservableObject {
         profilePicture = settings.profilePicture
         rooms = settings.rooms
         searchDefaultFilter = settings.searchDefaultFilter ?? DesktopSettings.presetSearchFilter
+        recallLastPhrase = settings.recallLastPhrase
         keepDownloadsDays = settings.keepDownloadsDays
         keepUploadsDays = settings.keepUploadsDays
         keepSearchesDays = settings.keepSearchesDays
@@ -237,6 +239,7 @@ final class SettingsModel: ObservableObject {
         settings.profilePicture = profilePicture
         settings.rooms = rooms
         settings.searchDefaultFilter = DesktopSettings.searchFilterChoice(searchDefaultFilter)
+        settings.recallLastPhrase = recallLastPhrase
         settings.keepDownloadsDays = keepDownloadsDays
         settings.keepUploadsDays = keepUploadsDays
         settings.keepSearchesDays = keepSearchesDays
@@ -407,6 +410,7 @@ final class SettingsModel: ObservableObject {
         rooms = saved.rooms
         newRoom = ""
         searchDefaultFilter = saved.searchDefaultFilter ?? DesktopSettings.presetSearchFilter
+        recallLastPhrase = saved.recallLastPhrase
         keepDownloadsDays = saved.keepDownloadsDays
         keepUploadsDays = saved.keepUploadsDays
         keepSearchesDays = saved.keepSearchesDays
@@ -592,6 +596,15 @@ private struct GeneralSettings: View {
                 KeepPicker(title: "Keep searches", days: $model.keepSearchesDays)
                 OverrideNote(model: model, setting: "keepSearchesDays")
                 Explanation("How long each stays in its list before it is taken off. Only the list: a downloaded file stays where it is.")
+            }
+
+            // the box a search is typed in: emptied by each search, and whether it offers the last phrase back
+            Section("Search box") {
+                Toggle("Offer the last search back, with Tab", isOn: $model.recallLastPhrase)
+                OverrideNote(model: model, setting: "recallLastPhrase")
+                Explanation(model.recallLastPhrase
+                    ? "A search empties the box. The emptied box shows the last search in grey, and Tab puts it back, to search again with a word changed."
+                    : "A search empties the box, and nothing is offered back.")
             }
 
             // the filter search results open with: a starting value, which the page's filter box changes for the search

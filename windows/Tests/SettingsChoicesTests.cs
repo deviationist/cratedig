@@ -152,6 +152,29 @@ public sealed class SettingsChoicesTests
     // ---- the file ----
 
     [Fact]
+    public void Offering_the_last_phrase_back_is_on_and_only_off_is_said()
+    {
+        var settings = Settings();
+        Assert.True(settings.RecallLastPhrase);
+        Assert.False(settings.Environment(null, _ => true).ContainsKey("SLSKD_SEARCH_RECALL_LAST_PHRASE"));
+
+        settings.RecallLastPhrase = false;
+        Assert.Equal("false", settings.Environment(null, _ => true)["SLSKD_SEARCH_RECALL_LAST_PHRASE"]);
+        Assert.False(DesktopSettings.Parse(settings.ToJson()).RecallLastPhrase);
+    }
+
+    [Fact]
+    public void Settings_saved_before_the_recall_switch_existed_read_it_as_on()
+    {
+        using var saved = JsonDocument.Parse(Settings().ToJson());
+        var without = saved.RootElement.EnumerateObject()
+            .Where(property => property.Name != "recallLastPhrase")
+            .ToDictionary(property => property.Name, property => property.Value);
+
+        Assert.True(DesktopSettings.Parse(JsonSerializer.Serialize(without)).RecallLastPhrase);
+    }
+
+    [Fact]
     public void Every_choice_is_kept_in_the_file_under_the_macs_names_and_read_back()
     {
         var settings = Settings();
@@ -160,6 +183,7 @@ public sealed class SettingsChoicesTests
         settings.DeleteFileOnRemoval = true;
         settings.DownloadRetries = 5;
         settings.WriteBpm = false;
+        settings.RecallLastPhrase = false;
         settings.ProfileDescription = "Hello";
         settings.ProfilePicture = @"C:\p.png";
         settings.Rooms = ["house"];
@@ -175,7 +199,7 @@ public sealed class SettingsChoicesTests
         var root = saved.RootElement;
         foreach (var name in new[]
         {
-            "helpOthersSearch", "downloadSlots", "deleteFileOnRemoval", "downloadRetries", "writeBpm", "profileDescription",
+            "helpOthersSearch", "downloadSlots", "deleteFileOnRemoval", "downloadRetries", "writeBpm", "recallLastPhrase", "profileDescription",
             "profilePicture", "rooms", "keepDownloadsDays", "keepUploadsDays", "keepSearchesDays", "appearance", "conversion",
         })
         {
@@ -418,6 +442,9 @@ public sealed class SettingsChoicesTests
 
         var bpmOff = AsSent.Replace("\"rooms\": []", "\"rooms\": [], \"player\": {\"analysis\": {\"builtin\": {\"writeBpm\": false}}}");
         Assert.Equal(new Dictionary<string, string> { ["writeBpm"] = "off" }, Overridden(Settings(), bpmOff));
+
+        var recallOff = AsSent.Replace("\"rooms\": []", "\"rooms\": [], \"searches\": {\"recallLastPhrase\": false}");
+        Assert.Equal(new Dictionary<string, string> { ["recallLastPhrase"] = "off" }, Overridden(Settings(), recallOff));
     }
 
     [Fact]

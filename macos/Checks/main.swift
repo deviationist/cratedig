@@ -651,6 +651,21 @@ var bpmOptions = asSent
 bpmOptions["player"] = ["analysis": ["builtin": ["writeBpm": false]]]
 check(shown.overridden(by: bpmOptions) == ["writeBpm": "off"], "slskd.yml turning it off is flagged")
 
+// MARK: - The search box offering the last phrase back
+
+var recall = DesktopSettings(port: 5030, webUsername: "u", webPassword: "p", jwtKey: "k")
+check(recall.recallLastPhrase && recall.environment(timeZone: "")["SLSKD_SEARCH_RECALL_LAST_PHRASE"] == nil,
+      "offering the last phrase back is on, as the server has it, and on sends nothing")
+recall.recallLastPhrase = false
+check(recall.environment(timeZone: "")["SLSKD_SEARCH_RECALL_LAST_PHRASE"] == "false", "switched off, the server is told")
+var recallSavedBefore = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(recall)) as! [String: Any]
+recallSavedBefore.removeValue(forKey: "recallLastPhrase")
+let recallReadBack = try! JSONDecoder().decode(DesktopSettings.self, from: JSONSerialization.data(withJSONObject: recallSavedBefore))
+check(recallReadBack.recallLastPhrase, "settings saved before the switch existed read as on")
+var recallOptions = asSent
+recallOptions["searches"] = ["recallLastPhrase": false]
+check(shown.overridden(by: recallOptions) == ["recallLastPhrase": "off"], "slskd.yml turning it off is flagged")
+
 // MARK: - The filter search results open with
 
 var searchFilter = DesktopSettings(port: 5030, webUsername: "u", webPassword: "p", jwtKey: "k")
