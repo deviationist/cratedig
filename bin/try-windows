@@ -134,6 +134,21 @@ quoted() {
   printf "'%s'" "${1//\'/\'\'}"
 }
 
+# removes a folder and everything in it, and says whether it is gone: cmd's rd with the \\?\ prefix, because
+# PowerShell 5.1's Remove-Item cannot reach a path longer than 260 characters, and downloads keep the folder names
+# they had at the source (a test download reached 296 characters). WebView2 lets go of its files a moment after its
+# processes end, so it tries again for up to 30 s
+remove_tree='
+function Remove-Tree([string] $path) {
+  $deadline = (Get-Date).AddSeconds(30)
+  while ((Test-Path -LiteralPath $path) -and (Get-Date) -lt $deadline) {
+    cmd.exe /d /c "rd /s /q `"\\?\$path`"" 2>$null | Out-Null
+    if (Test-Path -LiteralPath $path) { Start-Sleep -Seconds 1 }
+  }
+  -not (Test-Path -LiteralPath $path)
+}
+'
+
 # what any run may have left, and whether it is there: the folders by their name, the tasks by theirs, the processes by
 # where they run from or, for WebView2, the folder they keep their data in, and the firewall rules by the program they
 # name (by its path, as Windows Firewall keeps it)
@@ -154,7 +169,7 @@ $identity = @(Get-ItemProperty -LiteralPath $identityKey -ErrorAction SilentlyCo
 # with a run's name, only that run's; with a second argument, its folder is kept
 remove_leftovers() {
   local only=$1 keep_folder=${2:-}
-  remote "$leftovers"'
+  remote "$remove_tree$leftovers"'
 $only = '"$(quoted "$only")"'
 if ('"$(quoted "$keep_folder")"') { $folders = @() }
 if ($only) {
@@ -169,14 +184,7 @@ foreach ($program in $programs) { netsh.exe advfirewall firewall delete rule nam
 foreach ($t in $tasks) { Unregister-ScheduledTask -TaskName $t.TaskName -Confirm:$false }
 # the app writes it at each start (Toasts.Register); a copy of the user'"'"'s own writes it again at its next
 if ($identity.Count) { Remove-Item -LiteralPath $identityKey -Recurse -Force }
-# WebView2 lets go of its files a moment after its processes end
-foreach ($f in $folders) {
-  $deadline = (Get-Date).AddSeconds(30)
-  while ((Test-Path -LiteralPath $f.FullName) -and (Get-Date) -lt $deadline) {
-    Remove-Item -LiteralPath $f.FullName -Recurse -Force -ErrorAction SilentlyContinue
-    if (Test-Path -LiteralPath $f.FullName) { Start-Sleep -Seconds 1 }
-  }
-}
+foreach ($f in $folders) { [void](Remove-Tree $f.FullName) }
 Write-Host ("removed: {0} test folders, {1} tasks, {2} processes, the firewall rules for {3} programs, {4} toast registrations" -f $folders.Count, $tasks.Count, $processes.Count, $programs.Count, $identity.Count)
 '
 }
@@ -277,15 +285,21 @@ if (Test-Path -LiteralPath $roaming) { Write-Host "kept, as it should be: $roami
 '
 
 # after an uninstall: the firewall rules Windows or a run added for the installed server, the installer'"'"'s copy in
-# Downloads, and what the try made in the user'"'"'s folders; then the user'"'"'s own put back
-put_back='
+# Downloads, and what the try made in the user'"'"'s folders; then the user'"'"'s own put back. All of the try'"'"'s
+# go first: a folder of the user'"'"'s comes back only into an empty place, and the aside folder is removed only once
+# everything in it is back. Otherwise it stops, and the user'"'"'s own stay aside, where --uninstall finds them again
+put_back=$remove_tree'
 foreach ($program in $installRules) { netsh.exe advfirewall firewall delete rule name=all dir=in "program=$program" | Out-Null; Write-Host "firewall rules removed for $program" }
 if (Test-Path -LiteralPath $downloaded) { Remove-Item -LiteralPath $downloaded -Force; Write-Host "removed: $downloaded" }
-foreach ($pair in @(@("roaming", $roaming), @("local", $root), @("velopack", $velopackLogs), @("downloads", $finished))) {
-  if (Test-Path -LiteralPath $pair[1]) { Remove-Item -LiteralPath $pair[1] -Recurse -Force }
+$places = @(@("roaming", $roaming), @("local", $root), @("velopack", $velopackLogs), @("downloads", $finished))
+$notRemoved = @($places | Where-Object { -not (Remove-Tree $_[1]) } | ForEach-Object { $_[1] })
+if ($notRemoved.Count) { Write-Host ("not removed, so nothing put back (the user'"'"'s own stay in " + $aside + "): " + ($notRemoved -join ", ")); exit 1 }
+foreach ($pair in $places) {
   $from = Join-Path $aside $pair[0]
   if (Test-Path -LiteralPath $from) { Move-Item -LiteralPath $from -Destination $pair[1]; Write-Host "put back: $($pair[1])" }
 }
+$stillAside = @(Get-ChildItem -LiteralPath $aside -Force | Where-Object { $_.Name -ne "README.txt" } | ForEach-Object { $_.Name })
+if ($stillAside.Count) { Write-Host ("not put back, still in " + $aside + ": " + ($stillAside -join ", ")); exit 1 }
 Remove-Item -LiteralPath $aside -Recurse -Force
 '
 
