@@ -2,6 +2,13 @@ import './Search.css';
 import { errorMessage } from '../../lib/errors';
 import { createSearchHubConnection } from '../../lib/hubFactory';
 import { superviseHub } from '../../lib/hubSupervisor';
+import {
+  deviceHasTab,
+  lastPhrase,
+  phraseForKey,
+  placeholderFor,
+  rememberPhrase,
+} from '../../lib/lastPhrase';
 import { usePullRefresh } from '../../lib/pullToRefresh';
 import { createEnterToSearch } from '../../lib/searchEnter';
 import * as library from '../../lib/searches';
@@ -40,6 +47,14 @@ const Searches = ({ server } = {}) => {
   const [reconnects, setReconnects] = useState(0);
 
   const inputRef = useRef();
+  // the last phrase searched for from the box, offered back once it empties
+  // (lib/lastPhrase)
+  const [recalled, setRecalled] = useState(() => lastPhrase());
+
+  const remember = (phrase) => {
+    rememberPhrase(phrase);
+    setRecalled(lastPhrase() || phrase);
+  };
 
   const { id: searchId } = useParams();
   const history = useHistory();
@@ -172,6 +187,8 @@ const Searches = ({ server } = {}) => {
       // emptied only when the text came from it: a search repeated from a row
       // or a search's page leaves whatever is being typed there alone
       if (!search) {
+        remember(searchText);
+
         try {
           ref.value = '';
           ref.focus();
@@ -203,7 +220,10 @@ const Searches = ({ server } = {}) => {
   const onEnter = useMemo(
     () =>
       createEnterToSearch({
-        create: (search) => latestRef.current.create({ search }),
+        // the text is the box's, so create reads it from there: handed over as
+        // `search` it would count as a search repeated from a row, and the box
+        // would keep it
+        create: () => latestRef.current.create(),
         open: (id) => latestRef.current.openSearch(id),
       }),
     [],
@@ -224,6 +244,7 @@ const Searches = ({ server } = {}) => {
 
       setWatches((old) => ({ ...old, [id]: saved }));
       setWatchDraft(undefined);
+      remember(searchText);
 
       try {
         ref.value = '';
@@ -344,6 +365,8 @@ const Searches = ({ server } = {}) => {
   // stays on screen
   const { options } = useContext(AppContext) ?? {};
   const searchAgainInPlace = options?.searches?.searchAgain === 'rerun';
+  // on unless turned off; on, too, before the options have arrived
+  const recallLastPhrase = options?.searches?.recallLastPhrase !== false;
 
   const searchAgain = (search) =>
     searchAgainInPlace ? rerun(search) : create({ search: search.searchText });
@@ -471,13 +494,35 @@ const Searches = ({ server } = {}) => {
               data-lpignore="true"
               placeholder={
                 server?.isConnected
-                  ? 'Search phrase'
+                  ? placeholderFor({
+                      enabled: recallLastPhrase,
+                      fallback: 'Search phrase',
+                      hasTab: deviceHasTab(),
+                      phrase: recalled,
+                    })
                   : 'Connect to server to perform a search'
               }
               type="search"
             />
           }
           loading={creating}
+          onKeyDown={(keyDownEvent) => {
+            const phrase = phraseForKey({
+              altKey: keyDownEvent.altKey,
+              ctrlKey: keyDownEvent.ctrlKey,
+              enabled: recallLastPhrase,
+              key: keyDownEvent.key,
+              metaKey: keyDownEvent.metaKey,
+              phrase: recalled,
+              shiftKey: keyDownEvent.shiftKey,
+              value: keyDownEvent.target.value,
+            });
+
+            if (phrase) {
+              keyDownEvent.preventDefault();
+              keyDownEvent.target.value = phrase;
+            }
+          }}
           onKeyUp={(keyUpEvent) => {
             if (keyUpEvent.key === 'Enter') onEnter(keyUpEvent.target.value);
           }}

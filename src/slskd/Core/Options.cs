@@ -2597,6 +2597,19 @@ namespace slskd
             public string SearchAgain { get; init; } = "new";
 
             /// <summary>
+            ///     Gets a value indicating whether the web UI's search box offers the last phrase back.
+            /// </summary>
+            /// <remarks>
+            ///     A search empties the box. With this on, the emptied box shows the last phrase searched for as its
+            ///     placeholder, and Tab puts it back, for a search that is a variation of the last. Off, the box just
+            ///     empties. Only where the device has a pointer that hovers, taken to mean a keyboard with a Tab key.
+            /// </remarks>
+            [Argument(default, "search-recall-last-phrase")]
+            [EnvironmentVariable("SEARCH_RECALL_LAST_PHRASE")]
+            [Description("offer the last search phrase back in the emptied search box, put back with Tab")]
+            public bool RecallLastPhrase { get; init; } = true;
+
+            /// <summary>
             ///     Gets the most users whose answers one search keeps, or none.
             /// </summary>
             /// <remarks>
