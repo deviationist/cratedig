@@ -2507,7 +2507,8 @@ Ranked by how much they change the plan; each with a recommendation.
    team's roles, a privacy statement), multi-factor sign-in for the team,
    and a verifiable reputation for executables. The certificate names
    SignPath Foundation as the publisher, not cratedig. The application form
-   is at <https://signpath.org/apply>. The question was:
+   is at <https://signpath.org/apply>; applied on 2026-12-15, awaiting their
+   answer. The question was:
    Unsigned with "Run anyway", or apply to the SignPath
    Foundation? *Recommendation:* unsigned for the first friends; apply
    before handing the app to anyone who is not a friend (the Foundation signs
