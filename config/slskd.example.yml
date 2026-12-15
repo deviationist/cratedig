@@ -204,6 +204,7 @@
 #   default_sort: size:desc # column:direction keys for the results table; blank keeps the peers' order
 #   default_filter: islossless # the filter box's starting contents
 #   search_again: new # new: Search Again starts a new search; rerun: runs this one again in place, replacing its results
+#   recall_last_phrase: true # the emptied search box shows the last phrase, and Tab puts it back
 #   response_limit: 1000 # the most users whose answers one search keeps; none when not set: it runs until answers stop
 #   file_limit: 25000 # the most files one search keeps, against a very broad search filling the memory
 #   watches:

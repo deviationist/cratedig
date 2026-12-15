@@ -1,12 +1,20 @@
 import '../Search/Search.css';
 import { urlBase } from '../../config';
 import { errorMessage } from '../../lib/errors';
+import {
+  deviceHasTab,
+  lastPhrase,
+  phraseForKey,
+  placeholderFor,
+  rememberPhrase,
+} from '../../lib/lastPhrase';
 import { createEnterToSearch } from '../../lib/searchEnter';
 import * as library from '../../lib/searches';
 import { toast } from '../../lib/toast';
 import * as watchLibrary from '../../lib/watches';
+import AppContext from '../AppContext';
 import WatchModal from '../Search/WatchModal';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useHistory } from 'react-router-dom';
 import { Button, Icon, Input, Popup, Segment } from 'semantic-ui-react';
 import { v4 as uuidv4 } from 'uuid';
@@ -16,6 +24,18 @@ const SearchBar = ({ server } = {}) => {
   const [watchDraft, setWatchDraft] = useState(undefined);
 
   const inputRef = useRef();
+  // the last phrase searched for, offered back once the box empties; shared
+  // with the Searches page's box (lib/lastPhrase)
+  const [recalled, setRecalled] = useState(() => lastPhrase());
+  const { options } = useContext(AppContext) ?? {};
+  // on unless turned off; on, too, before the options have arrived
+  const recallLastPhrase = options?.searches?.recallLastPhrase !== false;
+
+  const remember = (phrase) => {
+    rememberPhrase(phrase);
+    setRecalled(lastPhrase() || phrase);
+  };
+
   // the "started" toast of the last search, taken down if a second Enter opens it
   const toastRef = useRef();
   const history = useHistory();
@@ -34,6 +54,7 @@ const SearchBar = ({ server } = {}) => {
     try {
       setCreating(true);
       await library.create({ id, searchText });
+      remember(searchText);
 
       ref.value = '';
       ref.focus();
@@ -87,6 +108,7 @@ const SearchBar = ({ server } = {}) => {
       });
 
       setWatchDraft(undefined);
+      remember(searchText);
 
       try {
         ref.value = '';
@@ -167,13 +189,35 @@ const SearchBar = ({ server } = {}) => {
             data-lpignore="true"
             placeholder={
               server?.isConnected
-                ? 'Search phrase'
+                ? placeholderFor({
+                    enabled: recallLastPhrase,
+                    fallback: 'Search phrase',
+                    hasTab: deviceHasTab(),
+                    phrase: recalled,
+                  })
                 : 'Connect to server to perform a search'
             }
             type="search"
           />
         }
         loading={creating}
+        onKeyDown={(keyDownEvent) => {
+          const phrase = phraseForKey({
+            altKey: keyDownEvent.altKey,
+            ctrlKey: keyDownEvent.ctrlKey,
+            enabled: recallLastPhrase,
+            key: keyDownEvent.key,
+            metaKey: keyDownEvent.metaKey,
+            phrase: recalled,
+            shiftKey: keyDownEvent.shiftKey,
+            value: keyDownEvent.target.value,
+          });
+
+          if (phrase) {
+            keyDownEvent.preventDefault();
+            keyDownEvent.target.value = phrase;
+          }
+        }}
         onKeyUp={(keyUpEvent) => {
           if (keyUpEvent.key === 'Enter') onEnter(keyUpEvent.target.value);
         }}

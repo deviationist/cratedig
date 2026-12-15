@@ -1753,7 +1753,7 @@ throttling:
 
 # Search Results
 
-How the web UI presents a search's results when it is opened, and what its Search Again does. The first two are presentation only: they change neither what is searched for nor what the peers send back.
+How the web UI presents a search's results when it is opened, what its Search Again does, and what the search box offers once a search has emptied it. The first two are presentation only: they change neither what is searched for nor what the peers send back.
 
 `default_sort` is the order the results **table** opens in, as one or more `column:direction` keys, most significant first. It is the same form the table writes to its own address when a column header is clicked, so a sort read off the address bar can be pasted here. The columns are `attributes`, `ext`, `length`, `name`, `path`, `queue`, `size`, `slot`, `speed` and `user`; a key without a direction is ascending. Blank keeps the order the peers answered in. A sort picked from the headers overrides it for that view, and clicking the sorted column round to *unsorted* reaches the peers' order without changing the setting. The grouped view sorts peers rather than files and is not affected.
 
@@ -1771,13 +1771,16 @@ The Docker image sets `SLSKD_SEARCH_DEFAULT_FILTER` in its own environment, and 
 
 `search_again` decides what a search's **Search Again** button does. `new` (the default) starts a new search with the same text, so the list gains a row and the old one keeps its results. `rerun` runs the same search again in place: same id, its results replaced, one row in the list. Running it in place also keeps a watch on the search and the downloads that name it attached to it. Pressed while the search is still running, `rerun` stops it and starts it over. The API behind `rerun` is `POST /api/v0/searches/{id}/rerun`, available whichever is set.
 
-All three reach the UI over the application hub, so a change takes effect without a reload.
+`recall_last_phrase` (on by default) is for a search that is a variation of the last. A search empties the search box; with this on, the emptied box shows the last phrase searched for as its placeholder, followed by *Tab to reuse*, and Tab in the empty box puts the phrase back to be edited. Tab with something typed, or with Shift, moves focus as usual. The phrase is kept per browser tab, shared by the Dashboard's box and the Searches page's. On a device without a hovering pointer (a phone) the box keeps its plain prompt, since there is no Tab key to press. Off, the box just empties.
+
+All four reach the UI over the application hub, so a change takes effect without a reload.
 
 | Command-Line              | Environment Variable          | Description                                                        |
 | ------------------------- | ----------------------------- | ------------------------------------------------------------------ |
 | `--search-default-sort`   | `SLSKD_SEARCH_DEFAULT_SORT`   | The order the results table opens in, as `column:direction` keys   |
 | `--search-default-filter` | `SLSKD_SEARCH_DEFAULT_FILTER` | The filter the search results open with. Empty by default; images hidden in the Docker image and the `desktop` profile |
 | `--search-again`          | `SLSKD_SEARCH_AGAIN`          | What Search Again does: `new` (a new search) or `rerun` (in place) |
+| `--search-recall-last-phrase` | `SLSKD_SEARCH_RECALL_LAST_PHRASE` | Offer the last phrase back in the emptied search box, put back with Tab (default true) |
 
 #### **YAML**
 ```yaml
@@ -1785,6 +1788,7 @@ searches:
   default_sort: size:desc
   default_filter: islossless
   search_again: rerun
+  recall_last_phrase: true
 ```
 
 # Search Limits
