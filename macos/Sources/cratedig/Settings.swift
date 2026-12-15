@@ -167,6 +167,10 @@ struct DesktopSettings: Codable, Equatable {
     /// images hidden) when not set. Empty is no filter: it is sent as it is, and an empty variable replaces the preset.
     var searchDefaultFilter: String?
 
+    /// Whether the search box, emptied by a search, shows the last phrase and puts it back on Tab
+    /// (`searches.recall_last_phrase`). On, as the server has it.
+    var recallLastPhrase = true
+
     /// The desktop preset's `searches.default_filter`: `Profiles.ImageFilter` in src/slskd/Core/Profiles.cs, which this
     /// must match. What Settings shows while nothing else is chosen.
     static let presetSearchFilter = "-.jpg -.jpeg -.png -.gif -.webp -.bmp -.tif -.tiff -.heic -.jfif"
@@ -203,6 +207,7 @@ struct DesktopSettings: Codable, Equatable {
         if let profileDescription { environment["SLSKD_SLSK_DESCRIPTION"] = profileDescription }
         if let profilePicture, fileExists(profilePicture) { environment["SLSKD_SLSK_PICTURE"] = profilePicture }
         if let searchDefaultFilter { environment["SLSKD_SEARCH_DEFAULT_FILTER"] = searchDefaultFilter }
+        if !recallLastPhrase { environment["SLSKD_SEARCH_RECALL_LAST_PHRASE"] = "false" }
 
         // how long finished transfers and searches stay listed, in the minutes the server counts in; a transfer's every
         // finished state alike: succeeded, errored, cancelled and failed
@@ -254,6 +259,7 @@ struct DesktopSettings: Codable, Equatable {
         compare("deleteFileOnRemoval", "transfers.download.deleteFileOnRemoval", deleteFileOnRemoval)
         compare("downloadRetries", "transfers.download.retry.attempts", downloadRetries ?? 3)
         compare("writeBpm", "player.analysis.builtin.writeBpm", writeBpm)
+        compare("recallLastPhrase", "searches.recallLastPhrase", recallLastPhrase)
         compare("helpOthersSearch", "soulseek.distributedNetwork.disableChildren", !helpOthersSearch)
         compare("conversionEnabled", "transfers.conversion.enabled", conversion.enabled)
         if conversion.enabled {
@@ -635,6 +641,7 @@ struct DesktopSettings: Codable, Equatable {
         profilePicture = try c.decodeIfPresent(String.self, forKey: .profilePicture)
         rooms = try c.decodeIfPresent([String].self, forKey: .rooms) ?? []
         searchDefaultFilter = try c.decodeIfPresent(String.self, forKey: .searchDefaultFilter)
+        recallLastPhrase = try c.decodeIfPresent(Bool.self, forKey: .recallLastPhrase) ?? true
         keepDownloadsDays = try c.decodeIfPresent(Int.self, forKey: .keepDownloadsDays)
         keepUploadsDays = try c.decodeIfPresent(Int.self, forKey: .keepUploadsDays)
         keepSearchesDays = try c.decodeIfPresent(Int.self, forKey: .keepSearchesDays)

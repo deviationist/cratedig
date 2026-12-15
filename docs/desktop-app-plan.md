@@ -647,7 +647,9 @@ nothing else, not even the other folders' names.
   start (Account), and the filter search results open with (General, *Default
   search filter*: the preset's, images hidden, until changed; empty is no
   filter, sent as an empty `SLSKD_SEARCH_DEFAULT_FILTER`, which replaces the
-  preset's). The Mac's time zone goes with them, unasked, so search
+  preset's), and whether the emptied search box offers the last search back
+  on Tab (General, *Search box*; on, as the server has it, and only off is
+  sent, as `SLSKD_SEARCH_RECALL_LAST_PHRASE=false`). The Mac's time zone goes with them, unasked, so search
   watches are not scheduled in UTC. Where `slskd.yml` overrides one of these
   (it sits above the environment), Settings says so under it, with the
   value the server has, from `GET /api/v0/options`. Not brought over, and

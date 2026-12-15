@@ -146,6 +146,12 @@ public sealed class DesktopSettings
     public string? SearchDefaultFilter { get; set; }
 
     /// <summary>
+    ///     Whether the search box, emptied by a search, shows the last phrase and puts it back on Tab
+    ///     (<c>searches.recall_last_phrase</c>). On, as the server has it. As the Mac's <c>recallLastPhrase</c>.
+    /// </summary>
+    public bool RecallLastPhrase { get; set; } = true;
+
+    /// <summary>
     ///     How many days finished downloads, finished uploads and searches stay in their lists before they are taken
     ///     off; kept until removed when not set. Only the lists: no file is deleted.
     /// </summary>
@@ -263,6 +269,11 @@ public sealed class DesktopSettings
             environment["SLSKD_SEARCH_DEFAULT_FILTER"] = SearchDefaultFilter;
         }
 
+        if (!RecallLastPhrase)
+        {
+            environment["SLSKD_SEARCH_RECALL_LAST_PHRASE"] = "false";
+        }
+
         // how long finished transfers and searches stay listed, in the minutes the server counts in; a transfer's
         // every finished state alike: succeeded, errored, cancelled and failed
         const int minutesPerDay = 24 * 60;
@@ -345,6 +356,7 @@ public sealed class DesktopSettings
         CompareSwitch("deleteFileOnRemoval", "transfers.download.deleteFileOnRemoval", DeleteFileOnRemoval);
         Compare("downloadRetries", "transfers.download.retry.attempts", DownloadRetries ?? 3);
         CompareSwitch("writeBpm", "player.analysis.builtin.writeBpm", WriteBpm);
+        CompareSwitch("recallLastPhrase", "searches.recallLastPhrase", RecallLastPhrase);
         CompareSwitch("helpOthersSearch", "soulseek.distributedNetwork.disableChildren", !HelpOthersSearch);
         CompareSwitch("conversionEnabled", "transfers.conversion.enabled", Conversion.Enabled);
         if (Conversion.Enabled)
