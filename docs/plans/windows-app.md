@@ -32,7 +32,8 @@ From the Mac plan (*A Windows app*) and its Phase 6:
    GitHub, as the Mac's are since 0.1.0: the Windows app's on a Linux build
    host (*Working from a Linux build host*). First planned as built by GitHub
    Actions; changed on 2026-12-11. A signed release through the SignPath
-   Foundation would move the build back to GitHub (open question 3).
+   Foundation would move the build back to GitHub (open question 3; the
+   Foundation refused the project on 2026-12-15 as not yet widely known).
 5. **The tempo helper goes into releases on the Mac's rule**: only while its
    complete source is offered through rbx-sdk's public repository at the
    pinned tag, checked before a release is published (`docs/tempo-helper.md`).
@@ -2526,8 +2527,14 @@ Ranked by how much they change the plan; each with a recommendation.
    team's roles, a privacy statement), multi-factor sign-in for the team,
    and a verifiable reputation for executables. The certificate names
    SignPath Foundation as the publisher, not cratedig. The application form
-   is at <https://signpath.org/apply>; applied on 2026-12-15, awaiting their
-   answer. The question was:
+   is at <https://signpath.org/apply>. Applied on 2026-12-15 and refused the
+   same day: the Foundation looks for public signs of trust (stars, forks,
+   contributors, articles, independent discussion, sustained activity) and
+   found too few. It welcomes a new application once the project is more
+   widely known. Until then releases stay unsigned, with SmartScreen's "Run
+   anyway". SignPath's paid subscription, a bought certificate and other
+   paid signing are the owner's call, as anything that costs money is. The
+   question was:
    Unsigned with "Run anyway", or apply to the SignPath
    Foundation? *Recommendation:* unsigned for the first friends; apply
    before handing the app to anyone who is not a friend (the Foundation signs
