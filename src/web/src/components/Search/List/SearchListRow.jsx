@@ -3,7 +3,7 @@ import Timestamp from '../../Shared/Timestamp';
 import SearchStatusIcon from '../SearchStatusIcon';
 import SearchActionIcon from './SearchActionIcon';
 import React, { useState } from 'react';
-import { Link, useRouteMatch } from 'react-router-dom';
+import { Link, useHistory, useRouteMatch } from 'react-router-dom';
 import { Icon, Label, Popup, Table } from 'semantic-ui-react';
 
 const SearchListRow = ({
@@ -16,6 +16,7 @@ const SearchListRow = ({
 }) => {
   const [working, setWorking] = useState(false);
   const match = useRouteMatch();
+  const history = useHistory();
   const badge = watchLibrary.watchBadge({ watch });
 
   const invoke = async (function_) => {
@@ -30,16 +31,49 @@ const SearchListRow = ({
     }
   };
 
+  const to = `${match.url}/${search.id}`;
+
+  // The whole row opens the search, not only its phrase: on a wide screen the
+  // counts are far from the phrase, and the row is what the eye is following.
+  const open = (event) => {
+    // a popup's content is rendered elsewhere in the page, but React still
+    // hands its clicks to the row it came from
+    if (working || !event.currentTarget.contains(event.target)) {
+      return;
+    }
+
+    // the action cell's buttons do their own thing, and a link has already
+    // gone where it points
+    if (event.target.closest('.search-list-action-cell, a')) {
+      return;
+    }
+
+    // dragging across a phrase to copy it ends in a click too
+    if (window.getSelection()?.toString()) {
+      return;
+    }
+
+    // a modified click asks for a new tab, as it would on the phrase's link
+    if (event.ctrlKey || event.metaKey) {
+      window.open(history.createHref({ pathname: to }), '_blank', 'noopener');
+      return;
+    }
+
+    history.push(to);
+  };
+
   return (
     <Table.Row
+      className="search-list-row"
       disabled={working}
-      style={{ cursor: working ? 'wait' : undefined }}
+      onClick={open}
+      style={{ cursor: working ? 'wait' : 'pointer' }}
     >
       <Table.Cell className="search-list-status-cell">
         <SearchStatusIcon state={search.state} />
       </Table.Cell>
       <Table.Cell className="search-list-phrase-cell">
-        <Link to={`${match.url}/${search.id}`}>{search.searchText}</Link>
+        <Link to={to}>{search.searchText}</Link>
         {badge && (
           <Popup
             content={`${watchLibrary.describeRecurrence(watch.rrule)} — next run ${watchLibrary.describeNextRun({ watch })}`}
