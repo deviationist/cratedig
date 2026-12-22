@@ -3,7 +3,7 @@
 
 # build static web content
 # note: pin this to amd64 to speed it up, it is prohibitively slow under QEMU
-FROM --platform=$BUILDPLATFORM node:22-alpine AS web
+FROM --platform=$BUILDPLATFORM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS web
 
 WORKDIR /slskd/src/web
 
@@ -24,7 +24,7 @@ RUN npm run test-unattended && npm run build
 # build, test, and publish application binaries
 # note: this needs to be pinned to an amd64 image in order to publish armv7 binaries
 # https://github.com/dotnet/dotnet-docker/issues/1537#issuecomment-615269150
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0-noble AS publish
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0-noble@sha256:75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e AS publish
 ARG TARGETPLATFORM
 ARG VERSION=0.0.1.65534-local
 
@@ -54,7 +54,7 @@ FROM scratch AS rbx-sdk
 # build the tempo helper, rbx-analyze, with bin/build-rbx-analyze, for the platform the image runs on: the script runs
 # the binary to check it, so this stage is not pinned to the build platform. rust is the official image; rbx-sdk's
 # rust-toolchain.toml names the version, and bookworm's C library is older than noble's, so the binary runs below
-FROM rust:1.99.0-bookworm AS rbx-analyze
+FROM rust:1.99.0-bookworm@sha256:114c7a4425406451c2866b6aafe69fe29b1b298832db1277d411ac73c82d04d6 AS rbx-analyze
 ARG TARGETARCH
 
 WORKDIR /cratedig
@@ -85,7 +85,7 @@ bin/build-rbx-analyze --verify /out/rbx --target "$target"
 SCRIPT
 
 # application
-FROM mcr.microsoft.com/dotnet/runtime-deps:10.0-noble AS slskd
+FROM mcr.microsoft.com/dotnet/runtime-deps:10.0-noble@sha256:77715ec065db6f182bcccc57fe46b35d526b81d31c0bb0ff951ade2d2adcd414 AS slskd
 ARG TARGETPLATFORM
 
 # ffmpeg is the player's: it transcodes finished downloads (mostly AIFF, which most browsers do not play) and draws
