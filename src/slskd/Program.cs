@@ -309,6 +309,7 @@ namespace slskd
         private static ILogger Log { get; set; } = new ConsoleWriteLineLogger();
         private static Mutex Mutex { get; set; }
         private static IDisposable DotNetRuntimeStats { get; set; }
+        private static byte[] HealthProofKey { get; set; }
         private static VolatileOverlayConfigurationSource<OptionsOverlay> VolatileOverlayConfigurationSource { get; set; } = new VolatileOverlayConfigurationSource<OptionsOverlay>();
 
         [Argument('g', "generate-cert", "generate X509 certificate and password for HTTPs")]
@@ -347,6 +348,9 @@ namespace slskd
         /// <param name="args">Command line arguments.</param>
         public static void Main(string[] args)
         {
+            // the desktop app's key for /health, out of the environment before anything could inherit it
+            HealthProofKey = HealthProofMiddleware.TakeKey();
+
             // populate the properties above so that we can override the default config file if needed, and to
             // check if the application is being run in command mode (run task and quit).
             EnvironmentVariables.Populate(prefix: EnvironmentVariablePrefix);
@@ -1234,6 +1238,9 @@ namespace slskd
 
             // nothing the API serves (a download, a cover from its tags) runs as a page at the UI's address
             app.UseApiResponseHeaders();
+
+            // the desktop app asks /health to show this is the server it started (HealthProofMiddleware)
+            app.UseHealthProof(HealthProofKey);
 
             // rewrite relative html links to ./static or ./favicon.ico to absolute links that include urlBase
             // this is necessary because SPA routers (like React Router) mess with the browser's current address

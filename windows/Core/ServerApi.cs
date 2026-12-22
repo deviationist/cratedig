@@ -43,11 +43,25 @@ using System.Threading.Tasks;
 
 namespace Cratedig.Desktop;
 
+/// <summary>What answered on the server's port.</summary>
+public enum ServerAnswer
+{
+    /// <summary>Nothing, or nothing healthy.</summary>
+    None,
+
+    /// <summary>The server the app started: it proved it holds this start's key (<see cref="HealthProof"/>).</summary>
+    Ours,
+
+    /// <summary>Something healthy that did not prove it holds the key: not the server the app started.</summary>
+    NotOurs,
+}
+
 /// <summary>
 ///     The server's API, as the window's login uses it: its health, the login, its state, and the few things the app
-///     asks of it. As the HTTP half of the Mac's ServerController.swift.
+///     asks of it. As the HTTP half of the Mac's ServerController.swift. The web password goes only to a server that
+///     has just proved it is the one the app started, with <paramref name="healthKey"/> (<see cref="HealthProof"/>).
 /// </summary>
-public sealed class ServerApi(HttpClient http, Uri server, string username, string password)
+public sealed class ServerApi(HttpClient http, Uri server, string username, string password, byte[] healthKey)
 {
     private string? token;
 
@@ -57,24 +71,51 @@ public sealed class ServerApi(HttpClient http, Uri server, string username, stri
     /// <summary>The UI's address for a port on this computer.</summary>
     public static Uri Address(int port) => new($"http://127.0.0.1:{port}/");
 
-    /// <summary>Whether the server answers its health check.</summary>
+    /// <summary>Whether the server the app started answers its health check.</summary>
     public async Task<bool> IsHealthyAsync(CancellationToken cancellation = default)
+        => await CheckAsync(cancellation).ConfigureAwait(false) == ServerAnswer.Ours;
+
+    /// <summary>
+    ///     What answers <c>/health</c> on the server's port: the app's own server only when it answers a fresh
+    ///     challenge with the proof for this start's key, at the address asked.
+    /// </summary>
+    public async Task<ServerAnswer> CheckAsync(CancellationToken cancellation = default)
     {
+        var challenge = HealthProof.NewChallenge();
         try
         {
-            using var response = await http.GetAsync(new Uri(Server, "health"), cancellation).ConfigureAwait(false);
-            return response.StatusCode == HttpStatusCode.OK;
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(Server, "health"));
+            request.Headers.Add(HealthProof.ChallengeHeader, challenge);
+            using var response = await http.SendAsync(request, cancellation).ConfigureAwait(false);
+            if (response.StatusCode != HttpStatusCode.OK)
+            {
+                return ServerAnswer.None;
+            }
+
+            var proof = response.Headers.TryGetValues(HealthProof.ProofHeader, out var values) ? values.FirstOrDefault() : null;
+            return HealthProof.Holds(healthKey, challenge, Endpoint, proof) ? ServerAnswer.Ours : ServerAnswer.NotOurs;
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
         {
-            return false;
+            return ServerAnswer.None;
         }
     }
 
-    /// <summary>Logs in to the UI as the login page would, for the window to use: the token.</summary>
-    /// <exception cref="HttpRequestException">The server did not log the window in.</exception>
+    /// <summary>
+    ///     Logs in to the UI as the login page would, for the window to use: the token. The password is sent only once
+    ///     the server has proved it is the one the app started (<see cref="CheckAsync"/>).
+    /// </summary>
+    /// <exception cref="HttpRequestException">The server did not prove itself, or did not log the window in.</exception>
     public async Task<string> LoginAsync(CancellationToken cancellation = default)
     {
+        var answer = await CheckAsync(cancellation).ConfigureAwait(false);
+        if (answer != ServerAnswer.Ours)
+        {
+            throw new HttpRequestException(answer == ServerAnswer.NotOurs
+                ? $"something other than cratedig's server answers on port {Server.Port}"
+                : "the server did not answer");
+        }
+
         var body = JsonSerializer.Serialize(new Dictionary<string, string> { ["username"] = username, ["password"] = password });
         using var content = new StringContent(body, Encoding.UTF8, "application/json");
         using var response = await http.PostAsync(new Uri(Server, "api/v0/session"), content, cancellation).ConfigureAwait(false);
@@ -84,8 +125,8 @@ public sealed class ServerApi(HttpClient http, Uri server, string username, stri
             throw new HttpRequestException($"the server refused the window's login ({(int)response.StatusCode})", null, response.StatusCode);
         }
 
-        var answer = JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellation).ConfigureAwait(false));
-        var given = answer?["token"]?.GetValueKind() == JsonValueKind.String ? answer["token"]!.GetValue<string>() : null;
+        var login = JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellation).ConfigureAwait(false));
+        var given = login?["token"]?.GetValueKind() == JsonValueKind.String ? login["token"]!.GetValue<string>() : null;
         token = string.IsNullOrEmpty(given) ? throw new HttpRequestException("the server's login had no token") : given;
         return token;
     }
@@ -192,4 +233,7 @@ public sealed class ServerApi(HttpClient http, Uri server, string username, stri
 
         return null;
     }
+
+    /// <summary>The address and port asked, as the proof names them: <c>127.0.0.1:5030</c>.</summary>
+    private string Endpoint => $"{Server.Host}:{Server.Port}";
 }

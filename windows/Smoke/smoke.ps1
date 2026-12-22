@@ -269,6 +269,67 @@ try {
   if ($left.Count -gt 0) { $left | Format-Table Id, Name, Path | Out-Host; throw 'a server or ffmpeg outlived the app' }
   Write-Host "ok: killing the app ended its server ($([int]((Get-Date) - $killed).TotalMilliseconds) ms)"
 
+  Step 'The password goes only to the server the app started'
+  # the app sends the web password only to a server that proves it holds the key of this start (HealthProof): with a
+  # stand-in on the UI's port while the server restarts, it asks /health and sends nothing more
+  Remove-Item -LiteralPath (Join-Path $appHome 'debug-token') -ErrorAction SilentlyContinue
+  $shellPid = Start-App
+  Mjs 'running'
+  $port = (Get-Content -LiteralPath (Join-Path $appHome 'desktop.json') -Raw | ConvertFrom-Json).port
+  $server = [int](Get-Content -LiteralPath (Join-Path $appHome 'smoke-server.pid') -Raw).Trim()
+  Stop-Process -Id $server -Force
+  $standIn = $null
+  $deadline = (Get-Date).AddSeconds(5)
+  while (-not $standIn -and (Get-Date) -lt $deadline) {
+    try {
+      $standIn = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port)
+      $standIn.Start()
+    } catch {
+      $standIn = $null
+      Start-Sleep -Milliseconds 20
+    }
+  }
+  if (-not $standIn) { throw "could not take port $port after the server was killed" }
+  Write-Host "a stand-in on port $port, answering /health without the proof"
+  $asked = [Collections.Generic.List[string]]::new()
+  try {
+    $deadline = (Get-Date).AddSeconds(60)
+    do {
+      while ($standIn.Pending()) {
+        $client = $standIn.AcceptTcpClient()
+        try {
+          $client.ReceiveTimeout = 2000
+          $reader = [IO.StreamReader]::new($client.GetStream(), [Text.Encoding]::ASCII)
+          $request = @()
+          while (($line = $reader.ReadLine()) -and $line.Length -gt 0) { $request += $line }
+          $asked.Add($request -join ' | ')
+          $answer = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Type: text/plain`r`nContent-Length: 7`r`nConnection: close`r`n`r`nHealthy")
+          $client.GetStream().Write($answer, 0, $answer.Length)
+        } catch {
+        } finally {
+          $client.Close()
+        }
+      }
+      Start-Sleep -Milliseconds 50
+      $state = try { (Bridge 'GET' '/server').state } catch { $null }
+    } while ($state -ne 'failed' -and (Get-Date) -lt $deadline)
+  } finally {
+    $standIn.Stop()
+  }
+  $asked | ForEach-Object { Write-Host "  asked: $_" }
+  if ($state -ne 'failed') { throw "the app is $state with the stand-in on its port, not failed" }
+  if ($asked.Count -eq 0) { throw 'the app never asked the stand-in' }
+  $sent = @($asked | Where-Object { $_ -notmatch '^GET /health HTTP/1\.1' -or $_ -match 'Authorization' })
+  if ($sent.Count -gt 0) { throw "the app sent the stand-in more than health checks: $($sent -join '; ')" }
+  if (@($asked | Where-Object { $_ -notmatch 'X-Cratedig-Challenge: [0-9a-f]{32}' }).Count -gt 0) { throw 'a health check went without a challenge' }
+  $log = Get-Content -LiteralPath (Join-Path $appHome 'logs\cratedig-shell.log')
+  if (-not ($log | Select-String -SimpleMatch "something other than cratedig's server answers on port $port")) { throw 'the app did not say something other than its server answers on its port' }
+  Write-Host "ok: $($asked.Count) health checks with a challenge, no login, and the app stopped with the stand-in on its port"
+  Stop-Process -Id $shellPid -Force
+  Wait-Process -Id $shellPid -Timeout 20 -ErrorAction SilentlyContinue
+  $left = Running @('slskd', 'ffmpeg')
+  if ($left.Count -gt 0) { $left | Format-Table Id, Name, Path | Out-Host; throw 'a server or ffmpeg outlived the app' }
+
   if ($UpdateFeed) {
     Step 'An update from the feed: found, downloaded, installed, and the app started again with it'
     if ($Launch -ne 'Task') { throw '-UpdateFeed needs -Launch Task: Velopack starts the app again in the desktop session' }
