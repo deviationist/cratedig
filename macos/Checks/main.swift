@@ -3,7 +3,9 @@
 // Command Line Tools have no XCTest. Prints each failure, and exits non-zero if there is one.
 
 import AVFoundation
+import CryptoKit
 import Foundation
+import Network
 import UserNotifications
 
 var failures = 0
@@ -795,6 +797,157 @@ check(loginGuard.asked(at: 162) == .showAfresh, "and a third is not")
 var patientGuard = PageLoginGuard()
 check((0..<20).allSatisfy { patientGuard.asked(at: Double($0) * 30) == .answer },
       "requests half a minute apart, as the page asks while the app has no login to give, are each answered")
+
+// MARK: - the server the app started, told from anything else on its port
+
+// the same known answers as the server's and the Windows app's (tests/slskd.Tests.Unit/Common, windows/Tests)
+let proofKey = SymmetricKey(data: Data(0..<32))
+let challenge = "00112233445566778899aabbccddeeff"
+let knownProof = "17622443d9817c8dffff17b3f10d9b0d6559ba06d0bfa95c23916af8e9b00129"
+let knownAppHeader = "e53b12d913cfe179a2d04af7296e6c69ce433cc9039ea47bc7a6c1fccbce7f4e"
+
+func holds(_ proof: String?, key: SymmetricKey = proofKey, challenge asked: String = challenge, endpoint: String = "127.0.0.1:5030") -> Bool {
+    HealthProof.holds(key, challenge: asked, endpoint: endpoint, proof: proof)
+}
+
+check(HealthProof.proof(proofKey, challenge: challenge, endpoint: "127.0.0.1:5030") == knownProof, "the proof is the server's known answer")
+check(HealthProof.appHeaderValue(proofKey) == knownAppHeader, "the app header is the server's known answer")
+check(holds(knownProof), "the right proof holds")
+for wrong in [nil, "", "1762", String(knownProof.dropLast()) + "8", knownProof + "0"] {
+    check(!holds(wrong), "\(wrong ?? "no proof") does not hold")
+}
+check(!holds(knownProof, challenge: "ffeeddccbbaa99887766554433221100"), "a proof is for one challenge")
+check(!holds(knownProof, endpoint: "127.0.0.1:5031"), "a proof is for one address")
+check(!holds(knownProof, key: HealthProof.newKey()), "a proof is for one key")
+check(HealthProof.keyText(proofKey) == "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "a key is given as 64 lowercase hexadecimal digits")
+check(HealthProof.keyText(HealthProof.newKey()) != HealthProof.keyText(HealthProof.newKey()), "each key is new")
+check(HealthProof.newChallenge().range(of: "^[0-9a-f]{32}$", options: .regularExpression) != nil, "a challenge is 16 bytes in lowercase hexadecimal")
+check(HealthProof.newChallenge() != HealthProof.newChallenge(), "each challenge is new")
+
+/// What answers on the server's port in these checks: `/health` with a proof made with `key`, or none without one; a
+/// login with a token; anything else with an empty object. It keeps every request it was sent.
+final class StandIn: @unchecked Sendable {
+    private let listener: NWListener
+    private let queue = DispatchQueue(label: "stand-in")
+    private var received: [String] = []
+    private var key: SymmetricKey?
+    private var refusals = 0
+
+    init(key: SymmetricKey?) throws {
+        self.key = key
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        listener = try NWListener(using: parameters)
+        listener.newConnectionHandler = { [weak self] connection in
+            guard let self else { return }
+            connection.start(queue: self.queue)
+            self.receive(connection, Data())
+        }
+        let ready = DispatchSemaphore(value: 0)
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
+        listener.start(queue: queue)
+        _ = ready.wait(timeout: .now() + 5)
+    }
+
+    var port: Int { Int(listener.port?.rawValue ?? 0) }
+    var requests: [String] { queue.sync { received } }
+
+    /// From now on another program: it has no key. And the next request but `/health` and the login is refused (401).
+    func becomeAnother() { queue.sync { key = nil; refusals = 1 } }
+
+    func stop() { listener.cancel() }
+
+    private func receive(_ connection: NWConnection, _ buffer: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, done, error in
+            guard let self else { return }
+            let buffer = buffer + (data ?? Data())
+            let text = String(decoding: buffer, as: UTF8.self)
+            let length = Self.header("Content-Length", in: text).flatMap(Int.init) ?? 0
+            if let end = text.range(of: "\r\n\r\n"), text[end.upperBound...].utf8.count >= length {
+                self.received.append(text)
+                connection.send(content: Data(self.answer(text).utf8), completion: .contentProcessed { _ in connection.cancel() })
+            } else if done || error != nil {
+                connection.cancel()
+            } else {
+                self.receive(connection, buffer)
+            }
+        }
+    }
+
+    private func answer(_ request: String) -> String {
+        var status = "200 OK"
+        var headers = ""
+        var body = "{}"
+        if request.hasPrefix("GET /health ") {
+            if let key, let challenge = Self.header(HealthProof.challengeHeader, in: request) {
+                headers = "\(HealthProof.proofHeader): \(HealthProof.proof(key, challenge: challenge, endpoint: "127.0.0.1:\(port)"))\r\n"
+            }
+        } else if request.hasPrefix("POST /api/v0/session ") {
+            body = "{\"token\":\"a-token\"}"
+        } else if refusals > 0 {
+            refusals -= 1
+            status = "401 Unauthorized"
+        }
+        return "HTTP/1.1 \(status)\r\n\(headers)Content-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+    }
+
+    static func header(_ name: String, in request: String) -> String? {
+        request.components(separatedBy: "\r\n").first { $0.lowercased().hasPrefix(name.lowercased() + ":") }
+            .map { $0.dropFirst(name.count + 1).trimmingCharacters(in: .whitespaces) }
+    }
+}
+
+func controller(on port: Int, key: SymmetricKey) -> ServerController {
+    ServerController(
+        paths: paths,
+        settings: DesktopSettings(port: port, webUsername: "cratedig", webPassword: "the-web-password", jwtKey: "x"),
+        healthKey: key)
+}
+
+do {
+    let own = try StandIn(key: proofKey)
+    let server = controller(on: own.port, key: proofKey)
+    let first = try? await server.login()
+    let second = try? await server.login()
+    check(first == "a-token" && second == "a-token", "the server that proves itself is logged in to")
+    check(own.requests.map { $0.prefix { $0 != " " } } == ["GET", "POST", "GET", "POST"], "each login asks for a proof first")
+    let challenges = own.requests.compactMap { StandIn.header(HealthProof.challengeHeader, in: $0) }
+    check(challenges.count == 2 && Set(challenges).count == 2, "with a new challenge each time")
+
+    let took = await server.registerFolderForCopies("/Volumes/STICK")
+    check(took, "the folder for the copies is registered")
+    let registered = own.requests.last ?? ""
+    check(registered.hasPrefix("POST /api/v0/conversions/folders "), "at its own address")
+    check(StandIn.header(HealthProof.appHeader, in: registered) == knownAppHeader, "with the app header")
+    let sent = registered.components(separatedBy: "\r\n\r\n").last.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
+    check(sent as? [String: String] == ["path": "/Volumes/STICK"], "and its path")
+
+    // another program takes the port, and refuses the login the app has
+    let before = own.requests.count
+    own.becomeAnother()
+    let status = await server.status()
+    check(status == nil, "another program that takes the port later is not logged in to")
+    check(!own.requests.dropFirst(before).contains { $0.contains("the-web-password") }, "nor sent the password")
+    own.stop()
+
+    let other = try StandIn(key: nil)
+    for (standIn, what) in [(other, "without a proof"), (try StandIn(key: HealthProof.newKey()), "with another key's proof")] {
+        do {
+            _ = try await controller(on: standIn.port, key: proofKey).login()
+            check(false, "a program \(what) is not logged in to")
+        } catch {
+            check(error as? ServerController.LoginError == .notOurs(port: standIn.port), "a program \(what) is told from the server")
+        }
+        check(standIn.requests.count == 1, "a program \(what) is only asked for its health")
+        standIn.stop()
+    }
+} catch {
+    check(false, "the stand-in for the server listens: \(error)")
+}
+
+let taken = ServerController.noAnswer(port: 5031, other: true)
+check(taken.contains("port 5031") && taken.contains("Quit cratedig and open it again"), "a port something else answers on is named, with the way out")
+check(!ServerController.noAnswer(port: 5031, other: false).contains("5031"), "a server that never answers is not blamed on another program")
 
 print(failures == 0 ? "all checks passed" : "\(failures) check(s) failed")
 exit(failures == 0 ? 0 : 1)

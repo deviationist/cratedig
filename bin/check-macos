@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs macos/Checks: the folder rules and the Nicotine+ reader, compiled with the app's own sources.
+# Runs macos/Checks: the folder rules, the Nicotine+ reader, the login only to the app's own server and
+# more, compiled with the app's own sources.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -21,6 +22,8 @@ swiftc -O -o "$work/checks" \
   "$root/macos/Sources/cratedig/KeepAwake.swift" \
   "$root/macos/Sources/cratedig/DockBadge.swift" \
   "$root/macos/Sources/cratedig/Notifications.swift" \
-  "$root/macos/Sources/cratedig/FileDrag.swift"
+  "$root/macos/Sources/cratedig/FileDrag.swift" \
+  "$root/macos/Sources/cratedig/HealthProof.swift" \
+  "$root/macos/Sources/cratedig/ServerController.swift"
 
 "$work/checks"

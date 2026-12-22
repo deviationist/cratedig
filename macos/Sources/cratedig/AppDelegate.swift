@@ -93,6 +93,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return self.settings?.conversion.enabled ?? false
         }
         window.onFiles = { [weak self] files in self?.convert(files) }
+        window.onFolderForCopies = { [weak self] path in
+            guard let server = self?.server else { return }
+            if await !server.registerFolderForCopies(path) {
+                ServerController.log.error("the server did not take the folder chosen for the copies")
+            }
+        }
         makeStatusItem()
         handleTerminationSignal()
         quitWhenWindowClosesIfChosen()

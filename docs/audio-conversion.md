@@ -1065,11 +1065,12 @@ option keeps all of this out of the Docker image, where the server is shared
 and the paths are inside a container anyway.
 
 A server started by an app that gave it a key (`CRATEDIG_HEALTH_KEY`, as the
-Windows app does) takes these paths only from the app itself: the app's own
-requests carry `X-Cratedig-App`, made with that key, and the page never sees
-it (`DesktopApp`). Without the header, `POST /conversions/files` answers 403.
-A server started without a key, as the Docker image and the Mac app start it,
-takes them as before.
+Mac and Windows apps do) takes these paths only from the app itself: the
+app's own requests carry `X-Cratedig-App`, made with that key, and the page
+never sees it (`DesktopApp`). Without the header, `POST /conversions/files`
+answers 403.
+A server started without a key, as the Docker image starts it, takes them
+as before.
 
 ### Where the results go
 
