@@ -115,8 +115,11 @@ namespace slskd.Tests.Unit.Transfers.Uploads
 
         public class ReturnBytes
         {
-            [Theory, AutoData]
-            public void Returns_Bytes_To_Bucket(string username, int attemptedBytes)
+            // fixed sizes: with a random one, 1 byte would grant 0 and waste 0, and nothing is returned
+            [Theory]
+            [InlineAutoData(4)]
+            [InlineAutoData(1000)]
+            public void Returns_Bytes_To_Bucket(int attemptedBytes, string username)
             {
                 var (governor, _) = GetFixture();
 
@@ -131,6 +134,22 @@ namespace slskd.Tests.Unit.Transfers.Uploads
 
                 // assert that the difference between granted and actual was returned
                 bucket.Verify(m => m.Return((attemptedBytes / 2) - (attemptedBytes / 4)), Times.Once);
+            }
+
+            [Theory, AutoData]
+            public void Returns_Nothing_When_Nothing_Was_Wasted(string username)
+            {
+                var (governor, _) = GetFixture();
+
+                var bucket = new Mock<ITokenBucket>();
+                governor.SetProperty("TokenBuckets", new Dictionary<string, ITokenBucket>()
+                {
+                    { Application.DefaultGroup, bucket.Object },
+                });
+
+                governor.ReturnBytes(username, attemptedBytes: 1, grantedBytes: 0, actualBytes: 0);
+
+                bucket.Verify(m => m.Return(It.IsAny<int>()), Times.Never);
             }
 
             [Theory, AutoData]
