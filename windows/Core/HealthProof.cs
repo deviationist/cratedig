@@ -53,6 +53,19 @@ public static class HealthProof
     /// <summary>The response header with the proof.</summary>
     public const string ProofHeader = "X-Cratedig-Proof";
 
+    /// <summary>
+    ///     The request header the app sends on its own requests to the server, so that the server tells them from the
+    ///     page's: what only the app may ask, files to convert and the folder for their copies, it takes only with it.
+    /// </summary>
+    public const string AppHeader = "X-Cratedig-App";
+
+    /// <summary>
+    ///     The value of <see cref="AppHeader"/>: HMAC-SHA256 with the key over <c>cratedig-app</c>, in lowercase
+    ///     hexadecimal, as the server makes it (src/slskd/Common/DesktopApp.cs).
+    /// </summary>
+    public static string AppHeaderValue(byte[] key)
+        => Convert.ToHexString(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes("cratedig-app"))).ToLowerInvariant();
+
     /// <summary>A new key, 32 random bytes.</summary>
     public static byte[] NewKey() => RandomNumberGenerator.GetBytes(32);
 

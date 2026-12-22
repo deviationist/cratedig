@@ -176,6 +176,16 @@ public sealed class ServerApi(HttpClient http, Uri server, string username, stri
     }
 
     /// <summary>
+    ///     The folder chosen in the app for the copies of files that are not downloads, registered with the server
+    ///     (<c>POST /api/v0/conversions/folders</c>), which takes no other for them: true when it took it.
+    /// </summary>
+    public async Task<bool> RegisterFolderForCopiesAsync(string path, CancellationToken cancellation = default)
+    {
+        var body = new JsonObject { ["path"] = path };
+        return await TryAsync(HttpMethod.Post, "api/v0/conversions/folders", body.ToJsonString(), cancellation).ConfigureAwait(false) is not null;
+    }
+
+    /// <summary>
     ///     The server's options as it has them now (<c>GET /api/v0/options</c>), for Settings to say where
     ///     <c>slskd.yml</c> overrides a setting it shows; null when it cannot be asked.
     /// </summary>
@@ -207,6 +217,7 @@ public sealed class ServerApi(HttpClient http, Uri server, string username, stri
 
                 using var request = new HttpRequestMessage(method, new Uri(Server, path));
                 request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+                request.Headers.Add(HealthProof.AppHeader, HealthProof.AppHeaderValue(healthKey));
                 if (json is not null)
                 {
                     request.Content = new StringContent(json, Encoding.UTF8, "application/json");

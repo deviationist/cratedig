@@ -178,6 +178,9 @@ public sealed class ServerApiTests
     {
         public List<(HttpMethod Method, string Path, string? Authorization, string? Body)> Asked { get; } = [];
 
+        /// <summary>The app header on each request, as <see cref="Asked"/> lists them; null where there was none.</summary>
+        public List<string?> AppHeaders { get; } = [];
+
         /// <summary>The key it proves itself with on /health; null for a program that does not know it.</summary>
         public byte[]? Key { get; set; } = ServerApiTests.Key;
 
@@ -194,6 +197,7 @@ public sealed class ServerApiTests
         {
             var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
             Asked.Add((request.Method, request.RequestUri!.AbsolutePath, request.Headers.Authorization?.ToString(), body));
+            AppHeaders.Add(request.Headers.TryGetValues(HealthProof.AppHeader, out var app) ? app.Single() : null);
 
             if (request.RequestUri.AbsolutePath == "/api/v0/session" && request.Method == HttpMethod.Post)
             {
@@ -279,6 +283,42 @@ public sealed class ServerApiTests
         Assert.Equal(HttpMethod.Delete, asked.Method);
         Assert.Equal("/api/v0/application", asked.Path);
         Assert.Equal("Bearer token-1", asked.Authorization);
+    }
+
+    [Fact]
+    public async Task The_apps_own_requests_carry_the_app_header_made_with_its_key()
+    {
+        var (api, server) = Make();
+        server.Answer = _ => new HttpResponseMessage(HttpStatusCode.NoContent);
+
+        Assert.True(await api.ShutDownAsync());
+
+        Assert.Equal("/api/v0/application", server.Asked.Last().Path);
+        Assert.Equal(HealthProof.AppHeaderValue(Key), server.AppHeaders.Last());
+    }
+
+    [Fact]
+    public async Task The_folder_for_the_copies_is_registered_with_the_server()
+    {
+        var (api, server) = Make();
+        server.Answer = _ => new HttpResponseMessage(HttpStatusCode.NoContent);
+
+        Assert.True(await api.RegisterFolderForCopiesAsync(@"D:\Copies"));
+
+        var asked = server.Asked.Last();
+        Assert.Equal(HttpMethod.Post, asked.Method);
+        Assert.Equal("/api/v0/conversions/folders", asked.Path);
+        Assert.Equal(@"D:\Copies", System.Text.Json.Nodes.JsonNode.Parse(asked.Body!)!["path"]!.GetValue<string>());
+        Assert.Equal(HealthProof.AppHeaderValue(Key), server.AppHeaders.Last());
+    }
+
+    [Fact]
+    public async Task A_folder_the_server_does_not_take_is_false()
+    {
+        var (api, server) = Make();
+        server.Answer = _ => new HttpResponseMessage(HttpStatusCode.Forbidden);
+
+        Assert.False(await api.RegisterFolderForCopiesAsync(@"D:\Copies"));
     }
 
     [Fact]

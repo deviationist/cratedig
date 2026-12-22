@@ -87,6 +87,18 @@ public class ConversionFilesRequest
 }
 
 /// <summary>
+///     A folder chosen in the app for the copies of files that are not downloads.
+/// </summary>
+public class ConversionFolderRequest
+{
+    /// <summary>
+    ///     Gets or sets its absolute path.
+    /// </summary>
+    [Required]
+    public string Path { get; set; }
+}
+
+/// <summary>
 ///     What became of a request to register files: each file's id, and the paths refused.
 /// </summary>
 /// <param name="Files">The files registered, a folder's in name order.</param>
@@ -260,14 +272,17 @@ public class ConversionsController : ControllerBase
     /// </summary>
     /// <param name="conversionService">The conversion service.</param>
     /// <param name="conversionFiles">The files that are not downloads registered to be converted.</param>
-    public ConversionsController(ConversionService conversionService, ConversionFiles conversionFiles = null)
+    /// <param name="desktopApp">The app that started the server, where one gave it a key.</param>
+    public ConversionsController(ConversionService conversionService, ConversionFiles conversionFiles = null, DesktopApp desktopApp = null)
     {
         Conversions = conversionService;
         Files = conversionFiles;
+        App = desktopApp ?? new DesktopApp();
     }
 
     private ConversionService Conversions { get; }
     private ConversionFiles Files { get; }
+    private DesktopApp App { get; }
 
     /// <summary>
     ///     Queues finished downloads for conversion, for the target asked for or the configured one.
@@ -373,18 +388,26 @@ public class ConversionsController : ControllerBase
     /// <returns>The files registered, and the paths refused.</returns>
     /// <response code="200">The request completed successfully.</response>
     /// <response code="400">The body names no paths.</response>
+    /// <response code="403">The server was started by an app that gave it a key, and this request is not the app's
+    /// (<see cref="DesktopApp"/>).</response>
     /// <response code="404">Conversion, or the conversion of files that are not downloads, is off.</response>
     [HttpPost("files")]
     [Authorize(Policy = AuthPolicy.Any, Roles = AuthRole.AdministratorOnly)]
     [Consumes("application/json")]
     [ProducesResponseType(typeof(ConversionFilesResponse), 200)]
     [ProducesResponseType(typeof(string), 400)]
+    [ProducesResponseType(typeof(string), 403)]
     [ProducesResponseType(404)]
     public IActionResult RegisterFiles([FromBody] ConversionFilesRequest request)
     {
         if (Conversions is null || Files is null || !Conversions.FilesEnabled)
         {
             return NotFound();
+        }
+
+        if (!App.Allows(Request))
+        {
+            return StatusCode(403, "Files to convert are sent by the desktop app: drop them on its window, or choose them in it");
         }
 
         if (request?.Paths is null || request.Paths.Count == 0)
@@ -394,6 +417,38 @@ public class ConversionsController : ControllerBase
 
         var (files, refused) = Files.Register(request.Paths, MaximumIds);
         return Ok(new ConversionFilesResponse(files, refused));
+    }
+
+    /// <summary>
+    ///     Registers a folder chosen in the app for the copies of files that are not downloads. On a server started by an
+    ///     app that gave it a key, a conversion or preview names only a folder registered here (<see cref="DesktopApp"/>).
+    /// </summary>
+    /// <param name="request">The folder's absolute path.</param>
+    /// <returns>Nothing.</returns>
+    /// <response code="204">The folder is registered.</response>
+    /// <response code="400">The path is not an absolute path to a folder that exists.</response>
+    /// <response code="403">The server was started by an app that gave it a key, and this request is not the app's.</response>
+    /// <response code="404">Conversion, or the conversion of files that are not downloads, is off.</response>
+    [HttpPost("folders")]
+    [Authorize(Policy = AuthPolicy.Any, Roles = AuthRole.AdministratorOnly)]
+    [Consumes("application/json")]
+    [ProducesResponseType(204)]
+    [ProducesResponseType(typeof(string), 400)]
+    [ProducesResponseType(typeof(string), 403)]
+    [ProducesResponseType(404)]
+    public IActionResult RegisterFolder([FromBody] ConversionFolderRequest request)
+    {
+        if (Conversions is null || Files is null || !Conversions.FilesEnabled)
+        {
+            return NotFound();
+        }
+
+        if (!App.Allows(Request))
+        {
+            return StatusCode(403, "The folder for the copies is chosen in the desktop app");
+        }
+
+        return Files.RegisterFolder(request?.Path) is { } problem ? BadRequest(problem) : NoContent();
     }
 
     /// <summary>
@@ -464,6 +519,12 @@ public class ConversionsController : ControllerBase
         if (!System.IO.Path.IsPathFullyQualified(directory) || !System.IO.Directory.Exists(directory))
         {
             return $"'{directory}' is not an absolute path to a folder that exists";
+        }
+
+        // started by an app that gave a key: only a folder chosen in the app (RegisterFolder)
+        if (App.Started && Files?.HasFolder(directory) != true)
+        {
+            return $"'{directory}' was not chosen in the desktop app: choose the folder for the copies there";
         }
 
         return null;

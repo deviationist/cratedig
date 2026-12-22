@@ -99,6 +99,33 @@ public class ConversionFiles
     private ConcurrentDictionary<Guid, Entry> Entries { get; } = new();
     private ConcurrentDictionary<string, Guid> Ids { get; } = new(StringComparer.Ordinal);
 
+    // the folders the app's picker chose for copies; Windows names a folder in any case
+    private ConcurrentDictionary<string, bool> Folders { get; } = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+    /// <summary>
+    ///     Registers a folder chosen in the app for the copies of files that are not downloads.
+    /// </summary>
+    /// <param name="path">The folder's absolute path.</param>
+    /// <returns>Null when it is registered, or else why not.</returns>
+    public string RegisterFolder(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path) || !Directory.Exists(path))
+        {
+            return $"'{path}' is not an absolute path to a folder that exists";
+        }
+
+        Folders[Normal(path)] = true;
+        return null;
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="path"/> is a folder registered with <see cref="RegisterFolder"/>.
+    /// </summary>
+    /// <param name="path">The folder's absolute path.</param>
+    /// <returns>True when it is.</returns>
+    public bool HasFolder(string path)
+        => !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path) && Folders.ContainsKey(Normal(path));
+
     /// <summary>
     ///     Registers files and the audio files under folders, up to a number of files.
     /// </summary>
@@ -252,6 +279,9 @@ public class ConversionFiles
         Ids[path] = file.Id;
         return file;
     }
+
+    private static string Normal(string folder)
+        => Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
 
     private static long? SizeOf(string path)
     {

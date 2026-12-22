@@ -44,6 +44,13 @@ public sealed class HealthProofTests
     private const string KnownProof = "17622443d9817c8dffff17b3f10d9b0d6559ba06d0bfa95c23916af8e9b00129";
 
     [Fact]
+    public void The_app_header_is_the_servers_known_answer()
+    {
+        // the same as tests/slskd.Tests.Unit/Common/DesktopAppTests.cs
+        Assert.Equal("e53b12d913cfe179a2d04af7296e6c69ce433cc9039ea47bc7a6c1fccbce7f4e", HealthProof.AppHeaderValue(Key));
+    }
+
+    [Fact]
     public void The_proof_is_the_servers_known_answer()
     {
         Assert.Equal(KnownProof, HealthProof.Proof(Key, Challenge, "127.0.0.1:5030"));
