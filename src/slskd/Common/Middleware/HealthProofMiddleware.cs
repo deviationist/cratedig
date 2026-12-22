@@ -137,7 +137,8 @@ public class HealthProofMiddleware
     /// <summary>
     ///     The proof for <paramref name="challenge"/> asked at <paramref name="endpoint"/>: HMAC-SHA256 with the key
     ///     over <c>cratedig-health</c>, the challenge and the endpoint (<c>127.0.0.1:5030</c>), one per line, in
-    ///     lowercase hexadecimal. The app makes the same (windows/Core/HealthProof.cs).
+    ///     lowercase hexadecimal. The app makes the same (windows/Core/HealthProof.cs,
+    ///     macos/Sources/cratedig/HealthProof.swift).
     /// </summary>
     /// <param name="key">The key.</param>
     /// <param name="challenge">The challenge.</param>

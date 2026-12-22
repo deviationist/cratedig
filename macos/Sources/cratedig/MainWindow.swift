@@ -204,6 +204,9 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     /// handed to the page (docs/audio-conversion.md, "Files that are not downloads").
     var onFiles: (([URL]) -> Void)?
 
+    /// The folder chosen for the copies, to be registered with the server before the page is handed it.
+    var onFolderForCopies: ((String) async -> Void)?
+
     /// File > Convert Files, and the page's own button for it: the files and folders to convert, chosen in a sheet.
     func chooseFilesToConvert() {
         guard webView != nil, takesFiles() else { return }
@@ -230,12 +233,20 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         panel.message = "Choose the folder the copies go in."
         panel.beginSheetModal(for: window) { [weak self] answer in
             let path = answer == .OK ? panel.url?.path : nil
-            self?.webView?.callAsyncJavaScript(
-                "window.cratedigFolderChosen && window.cratedigFolderChosen(path)",
-                arguments: ["path": path ?? NSNull()],
-                in: nil,
-                in: .page)
+            Task { @MainActor in
+                if let path { await self?.onFolderForCopies?(path) }
+                self?.tellPageFolderChosen(path)
+            }
         }
+    }
+
+    /// The folder chosen for the copies, handed to the page; nil where none was.
+    private func tellPageFolderChosen(_ path: String?) {
+        webView?.callAsyncJavaScript(
+            "window.cratedigFolderChosen && window.cratedigFolderChosen(path)",
+            arguments: ["path": path ?? NSNull()],
+            in: nil,
+            in: .page)
     }
 
     /// The server's answer for files to convert, `{ files, refused }`, handed to the page, which opens the Convert

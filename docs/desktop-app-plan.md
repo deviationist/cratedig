@@ -108,7 +108,10 @@ At launch the shell:
    stay the same: the UI keeps its settings (sort order, columns, views) per
    address, and a new port at every launch would reset them.
 3. Waits for `/health`, then logs the window in with credentials generated at
-   first run and kept in a file only the user can read. The friend never sees a
+   first run and kept in a file only the user can read. Each start gives the
+   server a new key (`CRATEDIG_HEALTH_KEY`), and before every login the server
+   must prove on `/health` that it holds it (`HealthProof.swift`): another
+   program on the port is never sent the password. The friend never sees a
    login page, and the web interface is not open to anyone else on the network.
    (Without the profile it listens on every network the Mac is on, with login
    `slskd`/`slskd`: the defaults of `web.ip_address` and

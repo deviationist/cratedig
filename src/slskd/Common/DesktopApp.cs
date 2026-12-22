@@ -45,7 +45,7 @@ using Microsoft.AspNetCore.Http;
 ///     A few things are only the app's to ask, because they name places on the computer the user chose in the app:
 ///     files and folders to convert that are not downloads, and the folder their copies go to. The app sends
 ///     <see cref="Header"/> on its own requests, made with the key; the page never sees it. A server started without a
-///     key, as the Docker image is and the Mac app's is, takes those requests as before.
+///     key, as the Docker image is, takes those requests as before.
 /// </remarks>
 public sealed class DesktopApp
 {
@@ -72,7 +72,8 @@ public sealed class DesktopApp
 
     /// <summary>
     ///     The value of <see cref="Header"/> for <paramref name="key"/>: HMAC-SHA256 with the key over
-    ///     <c>cratedig-app</c>, in lowercase hexadecimal. The app makes the same (windows/Core/HealthProof.cs).
+    ///     <c>cratedig-app</c>, in lowercase hexadecimal. The app makes the same (windows/Core/HealthProof.cs,
+    ///     macos/Sources/cratedig/HealthProof.swift).
     /// </summary>
     /// <param name="key">The key.</param>
     /// <returns>The value.</returns>
