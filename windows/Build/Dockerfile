@@ -5,9 +5,9 @@
 #
 # Used through bin/container-windows, which builds this image and runs a command in it with the checkout mounted.
 
-FROM node:22-bookworm-slim AS node
+FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS node
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0-noble
+FROM mcr.microsoft.com/dotnet/sdk:10.0-noble@sha256:75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e
 
 # ffmpeg's cross compiler and its build tools (windows.yml's list), a host C compiler for the tools ffmpeg's build runs
 # on the build machine itself (the runner has one already), zip for bin/build-windows's zip, and zstd, which vpk runs

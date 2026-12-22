@@ -1,0 +1,26 @@
+# Keeps the pinned build inputs current: the GitHub Actions, pinned by commit, and the Docker base images, pinned by
+# digest. Each week brings at most one pull request per kind, which runs through CI like any other.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # the base images move within their tag (new digest) and by patch versions only: a new major or minor (Node.js,
+  # .NET, Rust, whose version rbx-sdk's rust-toolchain.toml names) is a change made by hand
+  - package-ecosystem: docker
+    directories:
+      - /
+      - /windows/Build
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+    groups:
+      images:
+        patterns: ["*"]

@@ -121,6 +121,12 @@ A release carries both apps, on one GitHub Release `desktop-v<version>`: each re
 
 A trial runs the same with a tag `desktop-v<version>-test` (`--tag` on both scripts), and afterwards its draft and tag are deleted: `gh release delete desktop-v<version>-test --cleanup-tag`, then `git tag -d desktop-v<version>-test`. In a clone where `gh` picks another repository (such as upstream's), add `-R <owner>/<repo>` to each `gh` command.
 
+## Pinned versions
+
+The GitHub Actions in `.github/workflows` are pinned by commit, with the release they are in as a comment, and the Docker base images in `Dockerfile` and `windows/Build/Dockerfile` by digest, after their tag. Dependabot (`.github/dependabot.yml`) opens a pull request each week that moves them: one for the Actions, one for the images. For the images it moves the digest within the tag, or the patch version, never to a new major or minor version (Node.js, .NET, Rust), which is changed by hand. Rust's version follows rbx-sdk's `rust-toolchain.toml`.
+
+To move a pin by hand, take the new commit or digest from the source, never from memory: `gh api repos/<owner>/<action>/commits/<tag> --jq .sha` for an Action, `docker buildx imagetools inspect <image>:<tag>` for an image (the digest of the whole index, not of one platform).
+
 ## Hard Way
 
 Your best bet will be to review the scripts in the `/bin` directory, but if your goal is to do this the hard way you've probably seen those and don't trust them for some reason.
