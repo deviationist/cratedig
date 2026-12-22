@@ -171,10 +171,18 @@ public sealed class ServerTests
 
 public sealed class ServerApiTests
 {
+    private static readonly byte[] Key = Enumerable.Range(0, 32).Select(i => (byte)i).ToArray();
+
     /// <summary>A server that answers as slskd would, and keeps what it was asked.</summary>
     private sealed class FakeServer : HttpMessageHandler
     {
         public List<(HttpMethod Method, string Path, string? Authorization, string? Body)> Asked { get; } = [];
+
+        /// <summary>The key it proves itself with on /health; null for a program that does not know it.</summary>
+        public byte[]? Key { get; set; } = ServerApiTests.Key;
+
+        /// <summary>The address it names in its proof, as the server names the one a request arrived at.</summary>
+        public string Endpoint { get; set; } = "127.0.0.1:5030";
 
         public string Token { get; set; } = "token-1";
 
@@ -194,7 +202,13 @@ public sealed class ServerApiTests
 
             if (request.RequestUri.AbsolutePath == "/health")
             {
-                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("Healthy") };
+                var healthy = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("Healthy") };
+                if (Key is not null && request.Headers.TryGetValues(HealthProof.ChallengeHeader, out var challenge))
+                {
+                    healthy.Headers.Add(HealthProof.ProofHeader, HealthProof.Proof(Key, challenge.Single(), Endpoint));
+                }
+
+                return healthy;
             }
 
             if (request.Headers.Authorization?.Parameter != Token)
@@ -209,7 +223,7 @@ public sealed class ServerApiTests
     private static (ServerApi Api, FakeServer Server) Make()
     {
         var server = new FakeServer();
-        return (new ServerApi(new HttpClient(server), ServerApi.Address(5030), "cratedig", "pw"), server);
+        return (new ServerApi(new HttpClient(server), ServerApi.Address(5030), "cratedig", "pw", Key), server);
     }
 
     [Fact]
@@ -218,7 +232,8 @@ public sealed class ServerApiTests
         var (api, server) = Make();
 
         Assert.Equal("token-1", await api.LoginAsync());
-        var (method, path, _, body) = server.Asked.Single();
+        Assert.Equal(["GET /health", "POST /api/v0/session"], server.Asked.Select(a => $"{a.Method} {a.Path}"));
+        var (method, path, _, body) = server.Asked.Last();
         Assert.Equal(HttpMethod.Post, method);
         Assert.Equal("/api/v0/session", path);
         Assert.Equal("""{"username":"cratedig","password":"pw"}""", body);
@@ -248,7 +263,7 @@ public sealed class ServerApiTests
         var status = await api.StatusAsync();
         Assert.True(status!.LoggedIn);
         Assert.Equal(
-            ["POST /api/v0/session", "GET /api/v0/application", "POST /api/v0/session", "GET /api/v0/application"],
+            ["GET /health", "POST /api/v0/session", "GET /api/v0/application", "GET /health", "POST /api/v0/session", "GET /api/v0/application"],
             server.Asked.Select(a => $"{a.Method} {a.Path}"));
         Assert.Equal("Bearer token-2", server.Asked.Last().Authorization);
     }
@@ -269,7 +284,7 @@ public sealed class ServerApiTests
     [Fact]
     public async Task A_server_that_does_not_answer_is_no_status_and_no_shutdown()
     {
-        var api = new ServerApi(new HttpClient(new Unreachable()), ServerApi.Address(5030), "cratedig", "pw");
+        var api = new ServerApi(new HttpClient(new Unreachable()), ServerApi.Address(5030), "cratedig", "pw", Key);
 
         Assert.Null(await api.StatusAsync());
         Assert.False(await api.ShutDownAsync());
@@ -294,11 +309,83 @@ public sealed class ServerApiTests
     }
 
     [Fact]
-    public async Task Health_is_an_ok_from_health()
+    public async Task Health_is_an_ok_from_health_with_the_proof()
     {
         var (api, server) = Make();
         Assert.True(await api.IsHealthyAsync());
         Assert.Equal("/health", server.Asked.Single().Path);
+        Assert.Equal(ServerAnswer.Ours, await api.CheckAsync());
+    }
+
+    [Fact]
+    public async Task A_program_without_the_key_is_not_ours_and_gets_no_password()
+    {
+        var (api, server) = Make();
+        server.Key = null;
+
+        Assert.False(await api.IsHealthyAsync());
+        Assert.Equal(ServerAnswer.NotOurs, await api.CheckAsync());
+        var refused = await Assert.ThrowsAsync<HttpRequestException>(() => api.LoginAsync());
+        Assert.Contains("port 5030", refused.Message);
+
+        // nothing but health checks: the password was never sent, nor by a request that logs in again
+        Assert.Null(await api.StatusAsync());
+        Assert.All(server.Asked, asked => Assert.Equal("/health", asked.Path));
+    }
+
+    [Fact]
+    public async Task A_proof_made_with_another_key_is_not_ours()
+    {
+        var (api, server) = Make();
+        server.Key = HealthProof.NewKey();
+
+        Assert.Equal(ServerAnswer.NotOurs, await api.CheckAsync());
+        await Assert.ThrowsAsync<HttpRequestException>(() => api.LoginAsync());
+        Assert.DoesNotContain(server.Asked, asked => asked.Path == "/api/v0/session");
+    }
+
+    [Fact]
+    public async Task A_proof_for_another_address_is_not_ours()
+    {
+        // the proof holds only for the address the app asked
+        var (api, server) = Make();
+        server.Endpoint = "[::1]:5030";
+
+        Assert.Equal(ServerAnswer.NotOurs, await api.CheckAsync());
+        await Assert.ThrowsAsync<HttpRequestException>(() => api.LoginAsync());
+        Assert.DoesNotContain(server.Asked, asked => asked.Path == "/api/v0/session");
+    }
+
+    [Fact]
+    public async Task Each_check_is_a_new_challenge()
+    {
+        var challenges = new List<string>();
+        var handler = new Recording(request =>
+        {
+            challenges.Add(request.Headers.GetValues(HealthProof.ChallengeHeader).Single());
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+        var api = new ServerApi(new HttpClient(handler), ServerApi.Address(5030), "cratedig", "pw", Key);
+
+        await api.CheckAsync();
+        await api.CheckAsync();
+
+        Assert.Equal(2, challenges.Distinct().Count());
+        Assert.All(challenges, challenge => Assert.Matches("^[0-9a-f]{32}$", challenge));
+    }
+
+    [Fact]
+    public async Task A_health_check_that_fails_is_no_answer()
+    {
+        var api = new ServerApi(new HttpClient(new Recording(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable))), ServerApi.Address(5030), "cratedig", "pw", Key);
+
+        Assert.Equal(ServerAnswer.None, await api.CheckAsync());
+    }
+
+    private sealed class Recording(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(answer(request));
     }
 
     private sealed class Unreachable : HttpMessageHandler

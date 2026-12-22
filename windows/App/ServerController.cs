@@ -76,7 +76,9 @@ internal sealed class ServerController : IDisposable
         this.paths = paths;
         this.dispatcher = dispatcher;
         Settings = settings;
-        Api = new ServerApi(Http, ServerApi.Address(settings.Port), settings.WebUsername, settings.WebPassword);
+
+        // a key no server holds, until one is started with its own (Start)
+        Api = NewApi(settings, HealthProof.NewKey());
     }
 
     /// <summary>Called on the UI thread whenever <see cref="State"/> changes.</summary>
@@ -84,7 +86,7 @@ internal sealed class ServerController : IDisposable
 
     public DesktopSettings Settings { get; private set; }
 
-    /// <summary>The server's API, with the window's login.</summary>
+    /// <summary>The server's API, with the window's login and the running server's key (<see cref="HealthProof"/>).</summary>
     public ServerApi Api { get; private set; }
 
     /// <summary>Why it failed, when it has.</summary>
@@ -163,6 +165,12 @@ internal sealed class ServerController : IDisposable
                 info.Environment[name] = value;
             }
 
+            // a key for this start only, which the server takes out of its environment as it starts: the password goes
+            // only to the server that proves it holds it (HealthProof)
+            var key = HealthProof.NewKey();
+            info.Environment[HealthProof.KeyVariable] = HealthProof.KeyText(key);
+            Api = NewApi(Settings, key);
+
             var started = new Process { StartInfo = info, EnableRaisingEvents = true };
             started.OutputDataReceived += (_, e) => output.Add(e.Data);
             started.ErrorDataReceived += (_, e) => output.Add(e.Data);
@@ -209,14 +217,26 @@ internal sealed class ServerController : IDisposable
         return ServerEnvironment.Build(Settings, paths, Downloads, inherited, TimeZones.Iana(TimeZoneInfo.Local, RegionInfo.CurrentRegion.TwoLetterISORegionName), File.Exists);
     }
 
+    private static ServerApi NewApi(DesktopSettings settings, byte[] key)
+        => new(Http, ServerApi.Address(settings.Port), settings.WebUsername, settings.WebPassword, key);
+
     private async Task WaitUntilHealthyAsync(Process started)
     {
         // by the time that has passed, not Windows' clock, which may be set meanwhile (SteadyClock)
         var deadline = SteadyClock.App.Now.AddMinutes(2);
+        var api = Api;
+        var other = false;
 
         while (SteadyClock.App.Now < deadline && !started.HasExited)
         {
-            if (await Api.IsHealthyAsync().ConfigureAwait(false))
+            var answer = await api.CheckAsync().ConfigureAwait(false);
+            if (answer == ServerAnswer.NotOurs && !other)
+            {
+                other = true;
+                ShellLog.Write($"something other than cratedig's server answers on port {Settings.Port}");
+            }
+
+            if (answer == ServerAnswer.Ours)
             {
                 await dispatcher.InvokeAsync(() =>
                 {
@@ -237,7 +257,11 @@ internal sealed class ServerController : IDisposable
             {
                 if (process == started)
                 {
-                    Fail("cratedig's server started but did not answer within two minutes.", folderRefused: false);
+                    Fail(
+                        other
+                            ? $"Another program answers on port {Settings.Port}, the port cratedig's server uses. Quit cratedig and open it again: it then moves to a free port."
+                            : "cratedig's server started but did not answer within two minutes.",
+                        folderRefused: false);
                 }
             });
         }
@@ -387,7 +411,6 @@ internal sealed class ServerController : IDisposable
         State = ServerState.Starting;
         await StopAsync(TimeSpan.FromSeconds(10));
         Settings = settings;
-        Api = new ServerApi(Http, ServerApi.Address(settings.Port), settings.WebUsername, settings.WebPassword);
         Start();
     }
 
