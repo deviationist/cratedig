@@ -37,6 +37,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using slskd.Transfers.Conversion;
 using slskd.Transfers.Conversion.API;
@@ -204,6 +205,79 @@ public class ConversionFilesTests : ConversionTestBase
     }
 
     [Fact]
+    public void On_a_server_an_app_started_with_a_key_only_the_app_registers_files_and_folders()
+    {
+        Touch("a.flac");
+        var key = Key();
+        var registry = new ConversionFiles();
+        var service = Service(new() { Enabled = true, Files = true }, files: registry);
+        var paths = new ConversionFilesRequest { Paths = [Path.Combine(Library, "a.flac")] };
+        var folder = new ConversionFolderRequest { Path = Root };
+
+        var page = Controller(service, registry, key, header: null);
+        var forged = Controller(service, registry, key, header: DesktopApp.HeaderValue(Key(7)));
+        var app = Controller(service, registry, key, header: DesktopApp.HeaderValue(key));
+
+        Assert.Equal(403, Assert.IsType<ObjectResult>(page.RegisterFiles(paths)).StatusCode);
+        Assert.Equal(403, Assert.IsType<ObjectResult>(page.RegisterFolder(folder)).StatusCode);
+        Assert.Equal(403, Assert.IsType<ObjectResult>(forged.RegisterFiles(paths)).StatusCode);
+        Assert.Empty(registry.All());
+        Assert.False(registry.HasFolder(Root));
+
+        Assert.Single(Assert.IsType<ConversionFilesResponse>(Assert.IsType<OkObjectResult>(app.RegisterFiles(paths)).Value).Files);
+        Assert.IsType<NoContentResult>(app.RegisterFolder(folder));
+        Assert.True(registry.HasFolder(Root));
+    }
+
+    [Fact]
+    public void On_a_server_an_app_started_with_a_key_the_copies_go_only_to_a_folder_chosen_in_the_app()
+    {
+        Touch("a.flac");
+        var key = Key();
+        var registry = new ConversionFiles();
+        var service = Service(new() { Enabled = true, Files = true }, files: registry);
+        var app = Controller(service, registry, key, header: DesktopApp.HeaderValue(key));
+        var page = Controller(service, registry, key, header: null);
+        var id = registry.Register([Path.Combine(Library, "a.flac")], 1000).Files[0].Id;
+
+        var unchosen = Assert.IsType<BadRequestObjectResult>(page.Convert(new ConversionRequest { Ids = [id], Directory = Root }));
+        Assert.Equal($"'{Root}' was not chosen in the desktop app: choose the folder for the copies there", unchosen.Value);
+
+        Assert.IsType<NoContentResult>(app.RegisterFolder(new ConversionFolderRequest { Path = Root }));
+        Assert.False(page.Convert(new ConversionRequest { Ids = [id], Directory = Root }) is BadRequestObjectResult);
+    }
+
+    [Fact]
+    public void Without_a_key_files_and_a_folder_for_the_copies_are_taken_as_before()
+    {
+        Touch("a.flac");
+        var registry = new ConversionFiles();
+        var service = Service(new() { Enabled = true, Files = true }, files: registry);
+        var page = Controller(service, registry, key: null, header: null);
+
+        var registered = Assert.IsType<ConversionFilesResponse>(Assert.IsType<OkObjectResult>(page.RegisterFiles(new ConversionFilesRequest { Paths = [Path.Combine(Library, "a.flac")] })).Value);
+
+        Assert.False(page.Convert(new ConversionRequest { Ids = [registered.Files[0].Id], Directory = Root }) is BadRequestObjectResult);
+        Assert.IsType<NoContentResult>(page.RegisterFolder(new ConversionFolderRequest { Path = Root }));
+    }
+
+    [Fact]
+    public void A_folder_for_the_copies_is_registered_only_where_it_exists_and_is_found_with_or_without_a_trailing_separator()
+    {
+        var registry = new ConversionFiles();
+
+        Assert.Equal("'stick' is not an absolute path to a folder that exists", registry.RegisterFolder("stick"));
+        Assert.NotNull(registry.RegisterFolder(Path.Combine(Root, "gone")));
+        Assert.NotNull(registry.RegisterFolder(null));
+        Assert.Null(registry.RegisterFolder(Root + Path.DirectorySeparatorChar));
+
+        Assert.True(registry.HasFolder(Root));
+        Assert.True(registry.HasFolder(Root + Path.DirectorySeparatorChar));
+        Assert.False(registry.HasFolder(Path.Combine(Root, "other")));
+        Assert.False(registry.HasFolder("stick"));
+    }
+
+    [Fact]
     public async Task Clearing_forgets_the_files_whose_conversion_ended_and_keeps_the_rest_and_the_copies()
     {
         if (!HaveFfmpeg())
@@ -226,6 +300,25 @@ public class ConversionFilesTests : ConversionTestBase
         Assert.Null(service.StatusOf(files[0].Id));
         Assert.True(File.Exists(status.Output));
         Assert.True(File.Exists(converted));
+    }
+
+    private static byte[] Key(byte start = 0)
+        => Enumerable.Range(start, 32).Select(b => (byte)b).ToArray();
+
+    // a controller as a request reaches it: from the page (no header), or from the app with the header it sends
+    private static ConversionsController Controller(ConversionService service, ConversionFiles registry, byte[] key, string header)
+    {
+        var context = new DefaultHttpContext();
+
+        if (header is not null)
+        {
+            context.Request.Headers[DesktopApp.Header] = header;
+        }
+
+        return new ConversionsController(service, registry, new DesktopApp(key))
+        {
+            ControllerContext = new ControllerContext { HttpContext = context },
+        };
     }
 
     // empty files under the library folder: enough for registering, which goes by name

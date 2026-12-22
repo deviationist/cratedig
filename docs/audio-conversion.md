@@ -578,7 +578,8 @@ always run there.
 |---|---|---|
 | `POST /api/v0/conversions` `{ "ids": [...], "target": {...}, "directory": "..." }` | read/write | Queue downloads, and registered files that are not downloads, by id (`directory`: see *Files that are not downloads*), for `target` or, without one, the configured target. 202 with `queued` (queued now, or already queued or converting) and `refused` (`id`, `reason`: no such download, not finished, file gone, not an audio file in the downloads directory). 400 for a body that is not ids, more than 1000, or a target that cannot be met (below). 404 while conversion is off. |
 | `POST /api/v0/conversions/preview` `{ "ids": [...], "target": {...} }` | read/write | What converting each would do for `target` (or the configured one), without converting: `outcome` (`convert`, `leave`, `refuse`, or null where it cannot be converted at all), `reason`, `source` and `copy` summaries (each with what a size is estimated from: see *Sizes*). A probe per file, so at most 100 per request. 400 as above. |
-| `POST /api/v0/conversions/files` `{ "paths": [...] }` | administrator | Register files that are not downloads, and the audio files under folders, to convert by id. 200 with `files` (`id`, `path`, `name`; a folder's in name order, at most 1000 in all) and `refused` (`path`, `reason`: not an absolute path, no such file or folder, not an audio file conversion reads, no audio files in it, more than 1000 files). 400 for a body with no paths. 404 unless `enabled` and `files` are on. |
+| `POST /api/v0/conversions/files` `{ "paths": [...] }` | administrator | Register files that are not downloads, and the audio files under folders, to convert by id. 200 with `files` (`id`, `path`, `name`; a folder's in name order, at most 1000 in all) and `refused` (`path`, `reason`: not an absolute path, no such file or folder, not an audio file conversion reads, no audio files in it, more than 1000 files). 400 for a body with no paths. 403 on a server started with the app's key, for a request without the app header (*Files that are not downloads*). 404 unless `enabled` and `files` are on. |
+| `POST /api/v0/conversions/folders` `{ "path": "..." }` | administrator | Register a folder chosen in the desktop app for the copies of files that are not downloads. 204 when registered; 400 unless an absolute path to a folder that exists; 403 on a server started with the app's key, for a request without the app header (*Files that are not downloads*); 404 unless `enabled` and `files` are on. |
 | `GET /api/v0/conversions/files` | read/write | The registered files, each with `conversion`, where its conversion stands (null before one is asked for), with `progress` (0 to 1) while it converts, and `startedAt` (when it began converting) and `endedAt` (when it became done or failed), both UTC and null until they happen, kept through later changes. Each file carries its `size` in bytes, as it was when it was registered. Each file also says whether it is still there, checked with `File.Exists` when the list is answered: `originalExists` for the file at `path`, and `copyExists` for the copy at `conversion.output` (null while there is no copy). The same `startedAt` and `endedAt` are on the `conversion` of a download's row. 404 as above. |
 | `DELETE /api/v0/conversions/files` | read/write | Forget the registered files whose conversion has ended, and their statuses: Convert's History, cleared. Those waiting or converting stay; the copies are never touched. 200 with how many. 404 as above. |
 | `GET /api/v0/conversions/profiles` | any | The device profiles, sorted by label (case ignored), each in full (shape below). Answered whether conversion is on or not. |
@@ -1063,6 +1064,13 @@ an hour after it was last used, and registered again it keeps its id. The
 option keeps all of this out of the Docker image, where the server is shared
 and the paths are inside a container anyway.
 
+A server started by an app that gave it a key (`CRATEDIG_HEALTH_KEY`, as the
+Windows app does) takes these paths only from the app itself: the app's own
+requests carry `X-Cratedig-App`, made with that key, and the page never sees
+it (`DesktopApp`). Without the header, `POST /conversions/files` answers 403.
+A server started without a key, as the Docker image and the Mac app start it,
+takes them as before.
+
 ### Where the results go
 
 - **Always a copy.** Never `replace` or `remove`: these are the user's own
@@ -1072,7 +1080,9 @@ and the paths are inside a container anyway.
 - **Or into a folder chosen in the dialog** ("Save to"), flat, for a batch
   bound for a USB stick: `directory` in `POST /conversions` and the preview, an
   absolute path to a folder that exists. It is used for these files only, never
-  for downloads, and refused where `files` is off.
+  for downloads, and refused where `files` is off. On a server started with the
+  app's key, it must also be a folder the app registered when the user chose it
+  in its folder picker (`POST /conversions/folders`, with the app header).
 
 ### The record
 

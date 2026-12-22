@@ -945,6 +945,8 @@ namespace slskd
             services.AddSingleton<slskd.Transfers.Conversion.IConversionTool, slskd.Transfers.Conversion.ConversionTool>();
             services.AddSingleton<slskd.Transfers.Conversion.ConversionHistory>();
             services.AddSingleton<slskd.Transfers.Conversion.ConversionFiles>();
+            // the app that started the server, where one gave it a key: what only the app may ask (DesktopApp)
+            services.AddSingleton(new DesktopApp(HealthProofKey));
             services.AddSingleton<slskd.Transfers.Conversion.ConversionService>();
 
             // Send: the core, and its connectors by kind. A connector is added here, as one more ISendConnector

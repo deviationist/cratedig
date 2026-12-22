@@ -160,7 +160,7 @@ internal sealed partial class AppShell
                 _ = Dispatcher.InvokeAsync(ChooseFiles);
                 break;
             case PageRequest.ChooseFolder:
-                _ = Dispatcher.InvokeAsync(() => window.FolderChosen(window.HasPage ? Pickers.FolderForCopies(window) : null));
+                _ = Dispatcher.InvokeAsync(ChooseFolderAsync);
                 break;
             case PageRequest.ConversionsEnded { Id: null } ended:
                 notifier.Send(ended.Note);
@@ -176,6 +176,22 @@ internal sealed partial class AppShell
                 window.TellNotificationsAllowed(toldAllowed.Value);
                 break;
         }
+    }
+
+    /// <summary>
+    ///     The folder for the copies of files that are not downloads, chosen in the picker: registered with the server,
+    ///     which takes no folder for them the page names alone, then handed to the page.
+    /// </summary>
+    private async Task ChooseFolderAsync()
+    {
+        var chosen = window.HasPage && !quitting ? Pickers.FolderForCopies(window) : null;
+
+        if (chosen is not null && server is { } running && !await running.Api.RegisterFolderForCopiesAsync(chosen))
+        {
+            ShellLog.Write($"the server did not take {chosen} as the folder for the copies");
+        }
+
+        window.FolderChosen(chosen);
     }
 
     /// <summary>
