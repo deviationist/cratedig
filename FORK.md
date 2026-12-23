@@ -40,9 +40,9 @@ adds* have the detail, branch by branch; the options are in
 - **A phone layout** and an installable web app (manifest, offline page,
   update prompt, pull to refresh, bottom navigation).
 - **A Mac app**, which runs the server as its child process under a `desktop`
-  profile: see [The Mac app](#the-mac-app). A Windows app on the same terms is
-  being built: [`windows/README.md`](windows/README.md) and
-  [`docs/plans/windows-app.md`](docs/plans/windows-app.md).
+  profile: see [The Mac app](#the-mac-app). **A Windows app** on the same
+  terms, released with it since 0.1.4: [`windows/README.md`](windows/README.md)
+  and [`docs/plans/windows-app.md`](docs/plans/windows-app.md).
 - **Its own identity**, as slskd's licence requires: see *Name and identity*.
 
 ## Name and identity
