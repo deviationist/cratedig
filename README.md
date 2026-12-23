@@ -10,8 +10,7 @@ Please do not report problems with cratedig to the slskd project. They are this 
 
 ## Running it
 
-There are two ways to run cratedig: as a server in Docker, and as a Mac app. A Windows app is being built in
-[`windows/`](windows/README.md); it is built from source and has no release yet.
+There are three ways to run cratedig: as a server in Docker, as a Mac app, and as a Windows app.
 
 ### As a server
 
@@ -51,6 +50,10 @@ To build from source without Docker, see [`docs/build.md`](docs/build.md).
 cratedig also runs as an app on a Mac, Apple silicon or Intel (macOS 14 or later), for people who want no terminal and no configuration file. It starts the server as a child process under `--profile desktop`, shows the web UI in its own window, and updates itself. It measures each download's BPM with the tempo helper, which releases carry from 0.1.0 ([`docs/tempo-helper.md`](docs/tempo-helper.md)). Each version is a signed `.dmg` and an update feed, published as a release of this repository on a tag named `desktop-v<version>`; the latest is at [Releases](https://github.com/deviationist/cratedig/releases/latest). It is not notarized by Apple, so the first launch needs *Open Anyway* in System Settings. What it is and how it is built: [FORK.md](FORK.md#the-mac-app) and [`docs/desktop-app-plan.md`](docs/desktop-app-plan.md).
 
 To install it, step by step: [`docs/install-mac.md`](docs/install-mac.md).
+
+### As a Windows app
+
+The same app for Windows 10 and 11 (x64), released together with the Mac's since 0.1.4: download `cratedig-win-Setup.exe` from [Releases](https://github.com/deviationist/cratedig/releases/latest) and open it. It installs for you alone, with no administrator prompt, and updates itself. It is not signed, so the first launch needs *More info*, then *Run anyway*. How it is built: [`windows/README.md`](windows/README.md).
 
 ## Configuration
 
