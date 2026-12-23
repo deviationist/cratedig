@@ -81,7 +81,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # the server's version comes from upstream's tags
+          # the version comes from the release tags (bin/version)
           fetch-depth: 0
           persist-credentials: false
 

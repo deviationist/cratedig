@@ -45,9 +45,7 @@ if [ -z "$version" ]; then
     exit 1
   fi
 
-  tag=$(git describe --tags --abbrev=0)
-  sha=$(git rev-parse --short HEAD)
-  version=$tag+$sha
+  version=$("$(dirname "$0")/version")
 fi
 
 if [ "$dotnet_only" == true ]; then

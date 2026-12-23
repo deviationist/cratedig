@@ -67,9 +67,7 @@ fi
 
 
 if [ -z "$version" ]; then 
-  tag=$(git describe --tags --abbrev=0)
-  sha=$(git rev-parse --short HEAD)
-  version=$tag+$sha
+  version=$("$(dirname "$0")/version")
 fi
 
 if [ -z "$runtime" ]; then
@@ -83,7 +81,7 @@ fi
 
 if [ "$prebuild" == true ]; then
     echo $'\n\t🛠️  bin/build --version '$version$'\n'
-    bin/build
+    bin/build --version $version
 else
     echo $'\n\t⏩  pre-build skipped\n'
 fi

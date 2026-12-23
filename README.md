@@ -18,7 +18,7 @@ There are two ways to run cratedig: as a server in Docker, and as a Mac app. A W
 No Docker image of cratedig is published. Build the image from this repository:
 
 ```shell
-docker build --build-arg VERSION=<upstream version>.65534-fork -t cratedig:local .
+docker build --build-arg VERSION="$(bin/version)" -t cratedig:local .
 ```
 
 The image turns on Compare and track analysis by itself; what it sets, and how to turn each off, is in [`docs/config.md`](docs/config.md) under [Compare](docs/config.md#compare) and [Audio Analysis](docs/config.md#audio-analysis). To measure tempo

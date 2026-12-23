@@ -879,8 +879,8 @@ W9 follows as planned, on a friend's PC.
 - **`--runtime win-x64` is needed**: without it `vpk` warned that it took
   x86 and wrote that architecture into the package.
 - **`bin/build-windows --app-version`** gives the app its own version, three
-  numbers, as the Mac's `--app-version`; the server keeps upstream's tag and
-  commit.
+  numbers, as the Mac's `--app-version`; the server gets the
+  same version with the commit (`bin/version` without it).
 - **What Velopack's `Setup.exe` does with a folder already there** (read in
   its source at the tag, `src/bins/src/commands/install.rs`): a non-empty
   `%LOCALAPPDATA%\cratedig`, such as WebView2's data from a zip run, gets a

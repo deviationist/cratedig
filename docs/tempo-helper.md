@@ -440,7 +440,7 @@ build context named `rbx-sdk`:
 ```
 git clone --depth 1 --branch "$(bin/build-rbx-analyze --print-tag)" <rbx-sdk> ../rbx-sdk
 docker build --build-context rbx-sdk=../rbx-sdk \
-  --build-arg VERSION=<upstream version>.65534-fork -t cratedig:local .
+  --build-arg VERSION="$(bin/version)" -t cratedig:local .
 ```
 
 - The stage runs on the platform the image is for, not the build machine's,

@@ -315,8 +315,8 @@ namespace slskd
             try
             {
                 var latestVersion = await GitHub.GetLatestReleaseVersion(
-                    organization: Program.AppName,
-                    repository: Program.AppName,
+                    organization: "deviationist",
+                    repository: "cratedig",
                     userAgent: $"{Program.AppName} v{Program.FullVersion}");
 
                 if (latestVersion > Version.Parse(Program.SemanticVersion))

@@ -115,14 +115,18 @@ while test $# -gt 0; do
   esac
 done
 
-if [ -z "$version" ]; then
-  # upstream's release it is built on: its tags are numbers, the desktop app's own are desktop-v...
-  version=$(git -C "$root" describe --tags --abbrev=0 --match '[0-9]*')+$(git -C "$root" rev-parse --short HEAD)
-fi
-
 if [ -n "$app_version" ] && ! echo "$app_version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
   echo "error: --app-version is three numbers, such as 1.2.0"
   exit 1
+fi
+
+# a release's own version (bin/release-windows), which the server gets with the commit; else the checkout's
+if [ -z "$version" ]; then
+  if [ -n "$app_version" ]; then
+    version=$app_version+$(git -C "$root" rev-parse --short HEAD)
+  else
+    version=$("$root/bin/version")
+  fi
 fi
 
 mkdir -p "$out"

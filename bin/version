@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# The version of this checkout: cratedig's own, for the server and the desktop apps alike. It is the newest release
+# tag reachable from the commit, desktop-v<version>, trials (desktop-v<version>-test) left out. Upstream slskd's tags,
+# which are bare numbers, are not versions of cratedig.
+#
+#   bin/version                  <version>+<commit>, such as 0.1.5+2659f933
+#   bin/version --build-number   <version>.<commits since that release>, such as 0.1.5.12: the Mac app's CFBundleVersion
+#                                in a build that is not a release. Sparkle ranks 0.1.5+<commit> below 0.1.5, and would
+#                                offer such a build the release it was made from; this ranks between 0.1.5 and 0.1.6
+#
+# Needs the repository's tags: a shallow clone has none (fetch-depth: 0 in a workflow).
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+
+if ! tag=$(git -C "$root" describe --tags --abbrev=0 --match 'desktop-v[0-9]*' --exclude '*-*-*' 2> /dev/null); then
+  echo "error: no release tag (desktop-v<version>) is reachable from this commit; git fetch --tags, or give --version" >&2
+  exit 1
+fi
+version=${tag#desktop-v}
+
+case "${1:-}" in
+  "") echo "$version+$(git -C "$root" rev-parse --short HEAD)" ;;
+  --build-number) echo "$version.$(git -C "$root" rev-list --count "$tag..HEAD")" ;;
+  -h|--help) awk 'NR > 1 && !/^#/ { exit } NR > 1' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) echo "error: unknown option $1" >&2; exit 1 ;;
+esac

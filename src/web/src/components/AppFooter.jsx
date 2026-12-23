@@ -17,7 +17,7 @@ const formatSpeed = (bytesPerSecond) => {
 
 /**
  * The release a version string names, without the build and the suffix after
- * it: 0.26.2 for 0.26.2.65534-fork. The rest is in the version modal.
+ * it: 0.1.5 for 0.1.5.65534-local. The rest is in the version modal.
  * @param {string} version - The full version.
  * @returns {string} The short version, or the full one if it has no such shape.
  */
@@ -225,9 +225,9 @@ const AppFooter = ({
           {current && (
             <span className="footer-version">{shortVersion(current)}</span>
           )}
-          {/* a mark, not a menu entry: every build of ours is a canary by
-              upstream's definition (the .65534 revision), so a whole menu
-              item said the same thing on every page; the modal names it */}
+          {/* a mark, not a menu entry: a build is a canary by its
+              version's .65534 revision, and a whole menu item said the
+              same thing on every page; the modal names it */}
           {build && (
             <Icon
               className="footer-build"
