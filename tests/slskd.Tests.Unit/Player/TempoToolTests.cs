@@ -621,8 +621,22 @@ public sealed class TempoToolTests : IDisposable
             .Append(measure).Append('\n')
             .ToString();
 
-        File.WriteAllText(path, script);
-        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        WriteExecutable(path, script);
         return path;
+    }
+
+    // Linux refuses to run a file that any process holds open for writing ("text file busy"), and a child that another
+    // test starts while this process writes the file holds that handle for a moment. so cp writes the file that is run:
+    // this process never has it open, and no child of it can
+    private static void WriteExecutable(string path, string content)
+    {
+        var source = path + ".src";
+        File.WriteAllText(source, content);
+
+        using var copy = Process.Start(new ProcessStartInfo("/bin/cp", [source, path]));
+        Assert.True(copy.WaitForExit(TimeSpan.FromSeconds(10)), "cp did not finish");
+        Assert.Equal(0, copy.ExitCode);
+
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 }
