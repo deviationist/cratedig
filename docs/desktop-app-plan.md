@@ -780,9 +780,10 @@ install.
     app's user defaults); it is shown only where the build has an updater.
   - **A failed check in the background is silent** (Sparkle shows an error only
     once it has shown an update); "Check for Updates…" shows Sparkle's error.
-  - **A local build is never offered a release:** its version is the server's,
-    such as `0.26.0+<commit>`, which Sparkle ranks above every release so far
-    (0.1.0). To try an update, install a release's `.dmg`.
+  - **A local build is offered only a later release:** its `CFBundleVersion` is
+    the release it follows plus the commits since (`bin/version --build-number`,
+    such as `0.1.5.12`), which Sparkle ranks above 0.1.5 and below 0.1.6.
+    `0.1.5+<commit>` would rank below 0.1.5.
   - **Installing by itself** would be one key: with `SUAllowsAutomaticUpdates`
     on, Sparkle's update window gets its own "Automatically download and install
     updates in the future" box, the user's choice. Off, by the decision above.
@@ -927,10 +928,10 @@ install.
   certificate's requirement, the strict check in the `.dmg`, and Sparkle's own
   `sign_update --verify` of the signature in the feed.
 - **Versions:** the app's is the release's (`CFBundleShortVersionString` and
-  `CFBundleVersion`, which Sparkle compares); the server's stays upstream's
-  release it is built on plus the commit. `git describe` now matches upstream's
-  number tags only (`--match '[0-9]*'`), so `desktop-v...` tags do not become the
-  server's version.
+  `CFBundleVersion`, which Sparkle compares); the server's is the
+  same plus the commit (since the release after 0.1.5; before that it was
+  slskd's, 0.26.0). A build that is not a release takes both from `bin/version`,
+  which reads the `desktop-v...` tags and not slskd's number tags.
 - **The feed** is the latest release's `appcast.xml`, and GitHub's latest release
   is the newest that is neither a draft nor a pre-release: the app's releases
   must stay the repo's only full releases.

@@ -40,6 +40,27 @@ namespace slskd
 
     public static class GitHub
     {
+        /// <summary>
+        ///     What a release's tag has before its version: desktop-v0.1.5.
+        /// </summary>
+        private const string ReleaseTagPrefix = "desktop-v";
+
+        /// <summary>
+        ///     Gets the version a release's tag names.
+        /// </summary>
+        /// <param name="tag">The tag, such as desktop-v0.1.5.</param>
+        /// <returns>The version.</returns>
+        /// <exception cref="FormatException">Thrown when the tag is not a release's.</exception>
+        public static Version ParseReleaseTag(string tag)
+        {
+            if (tag?.StartsWith(ReleaseTagPrefix, StringComparison.Ordinal) != true || !Version.TryParse(tag[ReleaseTagPrefix.Length..], out var version))
+            {
+                throw new FormatException($"The tag '{tag}' is not a release's ({ReleaseTagPrefix}<version>)");
+            }
+
+            return version;
+        }
+
         public static async Task<Version> GetLatestReleaseVersion(string organization, string repository, string userAgent)
         {
             var url = $"https://api.github.com/repos/{organization}/{repository}/releases/latest";
@@ -50,7 +71,7 @@ namespace slskd
                 http.DefaultRequestHeaders.UserAgent.TryParseAdd(userAgent);
 
                 var response = await http.GetFromJsonAsync<JsonDocument>(url);
-                return Version.Parse(response.RootElement.GetProperty("tag_name").GetString());
+                return ParseReleaseTag(response.RootElement.GetProperty("tag_name").GetString());
             }
             catch (Exception ex)
             {

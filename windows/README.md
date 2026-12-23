@@ -104,7 +104,7 @@ release/
 ```
 
 `--app-version` is the app's own version, three numbers, which Velopack
-compares; the server keeps upstream's version, as on the Mac. Every other
+compares; the server gets the same version with the commit, as on the Mac. Every other
 option goes to `bin/build-windows`; `--no-build` packs `dist/windows/cratedig`
 as it is; `--notes FILE` packs what changed, which the update dialog shows
 as written, under "Show details" (plain text; a list of `- ` lines reads well). Nothing is signed or uploaded: SmartScreen

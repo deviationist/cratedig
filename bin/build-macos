@@ -97,13 +97,9 @@ if [ "$(uname -s)" != Darwin ]; then
   exit 1
 fi
 
-# the server's version: upstream's release it is built on (its tags are numbers; the app's own are desktop-v...)
-if [ -z "${version:-}" ]; then
-  version=$(git -C "$root" describe --tags --abbrev=0 --match '[0-9]*')+$(git -C "$root" rev-parse --short HEAD)
-fi
-
-# the app's: a release's own (bin/release-macos), which is what Sparkle compares to decide what is newer; else the
-# server's, for a build of one's own. CFBundleShortVersionString takes three numbers at most
+# the version: a release's own (bin/release-macos), which the server gets with the commit; else the checkout's
+# (bin/version). bundle_version is what Sparkle compares to decide what is newer. CFBundleShortVersionString takes
+# three numbers at most
 if [ -n "${app_version:-}" ]; then
   if ! echo "$app_version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
     echo "error: --app-version is three numbers, such as 1.2.0"
@@ -111,9 +107,15 @@ if [ -n "${app_version:-}" ]; then
   fi
   short_version=$app_version
   bundle_version=$app_version
+  version=${version:-$app_version+$(git -C "$root" rev-parse --short HEAD)}
 else
+  if [ -z "${version:-}" ]; then
+    version=$("$root/bin/version")
+    bundle_version=$("$root/bin/version" --build-number)
+  else
+    bundle_version=$version
+  fi
   short_version=$(echo "$version" | grep -oE '^[0-9]+(\.[0-9]+){0,2}' || echo 0.0.0)
-  bundle_version=$version
 fi
 
 cd "$root"

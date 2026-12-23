@@ -75,13 +75,10 @@ contact, the default Soulseek profile description is cratedig's, and the pages
 shown when cratedig cannot be reached and when a share link is opened show
 cratedig's icon rather than slskd's logo.
 
-The update check is upstream's, unchanged: at startup it compares this fork's
-version against slskd's releases and links to them. It is not shown in practice:
-a build with the local-build version suffix (`.65534`, as this fork's images are
-built) counts as a canary build and skips it, and the Mac app switches it off
-(`flags.no_version_check`), since it takes its own updates from this
-repository's releases. Anyone running another build of this fork would see
-slskd's releases there; `--no-version-check` turns it off.
+The update check follows this repository's releases, not slskd's: at startup it
+compares the server's version against the latest one and links to them. The
+desktop apps switch it off (`flags.no_version_check`), since they have updaters
+of their own, and `--no-version-check` turns it off anywhere else.
 
 ## Branches
 
@@ -400,13 +397,16 @@ fixtures the web stage's tests read, and labels naming this fork:
 
 ```sh
 git clone https://github.com/deviationist/cratedig && cd cratedig
-docker build --build-arg VERSION=<upstream version>.65534-fork \
+docker build --build-arg VERSION="$(bin/version)" \
   --build-arg REVISION=$(git rev-parse HEAD) -t cratedig:local .
 ```
 
 `REVISION` fills the image's `org.opencontainers.image.revision` label, which is
 `0` without it.
 
-The `.65534-` version suffix is upstream's own convention for a local build.
+`VERSION` is cratedig's own version, with the commit: `bin/version` takes it from
+the newest release tag (`desktop-v<version>`), for the server and the desktop apps
+alike. slskd's version numbers are no longer used. A version whose fourth number
+is `65534` still marks a canary build, which skips the update check.
 Configuration is upstream's too, plus the options this fork adds, all
 documented in [`docs/config.md`](docs/config.md).
